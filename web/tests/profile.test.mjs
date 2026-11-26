@@ -2,15 +2,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { isDisabled, enabledData, requireProfile, prepareWorld } from "../js/world.js";
+import { isDisabled, enabledData, requireProfile, prepareWorld, setActiveProfile, activeProfile } from "../js/world.js";
 import { activeModules } from "../js/ext/index.js";
 import { Camera, cameraLimits } from "../js/camera.js";
 import { onPlateau, inGreatBasin, pivotCountry, geoTable } from "../js/render/art/terrain.js";
 import { minimapSize } from "../js/ui/minimap.js";
 import { toggleSpec, layersFor } from "../js/ext/layers/index.js";
 
+// Start values of P10b (= the constants the JS had before), the calibrated ones are in world.json.
+const PROFILE_CITY = {
+  dot: [[9, null], [18, 250000], [26, 100000]], tile_visible: [[6, 1000000], [9, 250000]],
+  class_min: { town: 150000, city: 400000, metropolis: 1500000, megalopolis: 5000000 },
+  spill_min_pop: 1500000, landkreis_weight: 1,
+};
+const PROFILE_BANNER = {
+  pop_floor: [[5, 2000000], [8, 700000], [14, 250000], [24, 150000], [40, 100000], [70, 40000]],
+  yields_rpx: 24, compact_rpx: 8, budget: 0.3,
+};
 const WEB = {
   max_rpx: 150, portrait_zoom: 1.3, focus_city_min_rpx: 20, focus_state_max_rpx: 55, port_tiers_t: [50e6, 10e6],
+  city: PROFILE_CITY, banner: PROFILE_BANNER,
 };
 const DE = {
   id: "de", radius: 8,
@@ -46,7 +57,10 @@ test("requireProfile prüft jeden Schlüssel, den das Web liest, und nennt ihn",
     delete keys.reduce((o, k) => o[k], p)[last];
     return { profile: p };
   };
-  for (const key of ["disabled", "terms", "art", "art.us_regions", "web", "web.max_rpx", "web.portrait_zoom", "web.focus_city_min_rpx", "web.focus_state_max_rpx"]) {
+  for (const key of ["disabled", "terms", "art", "art.us_regions", "web", "web.max_rpx", "web.portrait_zoom", "web.focus_city_min_rpx", "web.focus_state_max_rpx",
+    "web.city", "web.city.dot", "web.city.tile_visible", "web.city.class_min", "web.city.class_min.town", "web.city.class_min.city",
+    "web.city.class_min.metropolis", "web.city.class_min.megalopolis", "web.city.spill_min_pop", "web.city.landkreis_weight",
+    "web.banner", "web.banner.pop_floor", "web.banner.yields_rpx", "web.banner.compact_rpx", "web.banner.budget"]) {
     assert.throws(() => requireProfile(without(key)), (e) => e.message.includes(`„${key}“`), `Schlüssel ${key}`);
   }
   // falscher Typ: Zahl als Text, NaN, 0, Text statt Wahrheitswert, Liste mit Nicht-Text
@@ -57,6 +71,13 @@ test("requireProfile prüft jeden Schlüssel, den das Web liest, und nennt ihn",
   assert.throws(() => requireProfile(bad({ art: { us_regions: "false" } })), /art\.us_regions/);
   assert.throws(() => requireProfile(bad({ disabled: ["military", 3] })), /disabled/);
   assert.throws(() => requireProfile(bad({ terms: "Bundesland" })), /terms/);
+  // Stufenlisten: aufsteigende Rpx, positive Einwohnerzahl (null nur bei city.dot)
+  const city = (patch) => bad({ web: { ...WEB, city: { ...PROFILE_CITY, ...patch } } });
+  assert.throws(() => requireProfile(city({ dot: [] })), /web\.city\.dot/);
+  assert.throws(() => requireProfile(city({ dot: [[18, 1], [9, null]] })), /web\.city\.dot/);
+  assert.throws(() => requireProfile(city({ tile_visible: [[6, null]] })), /web\.city\.tile_visible/);
+  assert.throws(() => requireProfile(city({ landkreis_weight: 1.5 })), /landkreis_weight/);
+  assert.throws(() => requireProfile(bad({ web: { ...WEB, banner: { ...PROFILE_BANNER, pop_floor: [[5, "2e6"]] } } })), /pop_floor/);
 });
 
 test("prepareWorld legt w.profile ab", () => {
@@ -161,4 +182,78 @@ test("Schalter der Kartenebenen: abgeschaltete Dateien erzeugen weder Schalter n
   // "plates" gehört zu military und wonders: bleibt, solange einer von beiden an ist
   const militaryOnly = { profile: { ...DE, disabled: ["wonders", "trade"] } };
   assert.deepEqual(layersFor(militaryOnly, layers).map((l) => l.id), ["roads", "rail", "restricted", "hubs", "forts", "plates"]);
+});
+
+// --- Städte und Banner (P10b) -----------------------------------------------------------------------------------
+import { cityIsDot, cityTileVisible, cityClass, classOf, rankPop, metroSpill, CITY_CLASSES } from "../js/render/art/city.js";
+import { popFloor, bannerOrder, drawBanners } from "../js/render/banners.js";
+import { COVER } from "../js/terrain.js";
+
+test("cityIsDot und popFloor lesen die Profilwerte (Startwerte = die alten JS-Konstanten)", () => {
+  assert.equal(cityIsDot({ population: 2e5 }, 10, PROFILE_CITY), true);
+  assert.equal(cityIsDot({ population: 2e5 }, 10, { ...PROFILE_CITY, dot: [[9, null]] }), false);
+  assert.equal(cityIsDot({ population: 2e5 }, 8, PROFILE_CITY), true); // unter 9 Rpx alles Punkt
+  assert.equal(cityIsDot({ population: 2e5 }, 30, PROFILE_CITY), false);
+  assert.equal(popFloor(10, PROFILE_BANNER), 250000);
+  assert.equal(popFloor(4, PROFILE_BANNER), 2e6);
+  assert.equal(popFloor(80, PROFILE_BANNER), 0);
+  assert.equal(cityTileVisible({ population: 5e5 }, 5, PROFILE_CITY), false);
+  assert.equal(cityTileVisible({ population: 5e5 }, 7, PROFILE_CITY), true);
+  assert.equal(cityClass(2e5, PROFILE_CITY).id, "town");
+  assert.equal(cityClass(6e6, { ...PROFILE_CITY, class_min: { ...PROFILE_CITY.class_min, megalopolis: 7e6 } }).id, "metropolis");
+  assert.ok(CITY_CLASSES.every((k) => k.min === undefined), "keine eingebauten Klassengrenzen");
+});
+
+test("ohne Profil werfen city.js und banners.js eine klare Meldung (kein eingebauter Wertesatz)", () => {
+  setActiveProfile(null);
+  assert.throws(() => activeProfile(), /Profil/);
+  assert.throws(() => cityIsDot({ population: 1 }, 10), /Profil/);
+  assert.throws(() => cityTileVisible({ population: 1 }, 10), /Profil/);
+  assert.throws(() => popFloor(10), /Profil/);
+  assert.throws(() => drawBanners({}, { scale: 1, w: 10, h: 10 }, { grid: { R: 8 } }, { cities: [] }, []), /Profil/);
+});
+
+test("das geladene Profil hat Vorrang: prepareWorld setzt es, die Funktionen lesen es", () => {
+  const world = JSON.parse(readFileSync(new URL("../data/world.json", import.meta.url)));
+  prepareWorld(world, [], {});
+  assert.equal(activeProfile(), world.profile);
+  const c = world.profile.web.city, b = world.profile.web.banner;
+  const big = { population: 1e9 };
+  assert.equal(cityIsDot(big, c.dot[0][0] - 0.01), c.dot[0][1] === null || big.population < c.dot[0][1]);
+  assert.equal(popFloor(b.pop_floor[0][0] - 0.01), b.pop_floor[0][1]);
+  assert.equal(popFloor(1e6), 0);
+});
+
+test("Rang: Landkreis-Banner zählen mit landkreis_weight, die kreisfreie Stadt vor dem Landkreis um sie", () => {
+  const cfg = { ...PROFILE_CITY, landkreis_weight: 0.2 };
+  const passau = { id: "DE222", population: 53039, county_kind: "kreisfrei" };
+  const lkr = { id: "DE228", population: 194699, county_kind: "landkreis" };
+  const metro = { id: "DE001MC", population: 5.4e6, county_kind: null };
+  assert.equal(rankPop(lkr, cfg), 194699 * 0.2);
+  assert.equal(rankPop(passau, cfg), 53039);
+  assert.deepEqual(bannerOrder([metro, lkr, passau], cfg).map((o) => o.city.id), ["DE001MC", "DE222", "DE228"]);
+  // Ein Landkreis wird nie als Großstadt gezeichnet
+  assert.equal(classOf({ population: 4.5e5, county_kind: "landkreis" }, cfg).id, "village");
+  assert.equal(classOf({ population: 4.5e5, county_kind: "kreisfrei" }, cfg).id, "city");
+});
+
+test("Spill folgt dem Footprint: nur urbane Footprint-Hexe ohne eigene Stadt, ab spill_min_pop", () => {
+  const n = 10;
+  const U = COVER.URBAN;
+  const mk = (cities, cover) => ({
+    grid: { size: n }, water: new Array(n).fill(0), cover, pct: { developed: [0, 0, 90, 40, 80, 0, 0, 0, 0, 0] },
+    cityByCell: new Map(cities.map((c) => [c.cell, c])),
+  });
+  const cover = [U, 7, U, U, U, U, 7, 7, U, 7];
+  const ruhr = { id: "DE038M", cell: 0, population: 5.1e6, footprint: [0, 1, 2, 3, 4, 5] };
+  const dus = { id: "DE011M", cell: 5, population: 1.2e6, footprint: [5, 8] };
+  const rural = { id: "DE80J", cell: 6, population: 2e6, county_kind: "landkreis", footprint: [6, 7, 9] };
+  const s = metroSpill(mk([ruhr, dus, rural], cover), PROFILE_CITY);
+  // Ruhr: urbane Footprint-Zellen 2, 3, 4 (nicht 1: Acker; nicht 5: eigene Stadt), nach Bebauung 2 (90), 4 (80), 3 (40)
+  assert.deepEqual([...s.keys()].sort(), [2, 3, 4]);
+  assert.equal(s.get(2).population, 5.1e6 / 6);
+  assert.equal(s.get(4).population, 5.1e6 / 12);
+  assert.equal(s.get(3).of, ruhr);
+  // Düsseldorf liegt unter spill_min_pop (1,5 Mio.), der ländliche Kreis hat keine urbane Zelle
+  assert.ok(!s.has(8) && !s.has(7) && !s.has(9));
 });

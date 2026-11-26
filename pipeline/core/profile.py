@@ -157,7 +157,23 @@ DE = Profile(
            "metro": "Metropolregion", "metros": "Metropolregionen", "nation": "Deutschland", "code": "NUTS"},
     art={"us_regions": False},
     web={"max_rpx": 150, "portrait_zoom": 1.3, "focus_city_min_rpx": 20,
-         "focus_state_max_rpx": 55, "port_tiers_t": [50_000_000, 10_000_000]},
+         "focus_state_max_rpx": 55, "port_tiers_t": [50_000_000, 10_000_000],
+         # City tiles and banners (web/js/render/art/city.js, render/banners.js; calibrated by P10b). Zoom is the hex
+         # radius in screen px (Rpx), populations are rankPop: a Landkreis banner counts with landkreis_weight.
+         # Step lists [[Rpx, pop], ...]: the first step whose Rpx is above the current zoom applies.
+         "city": {
+             "dot": [[9, None], [18, 250_000], [26, 100_000]],  # Rpx < r and (pop < p or p None) → a dot, no tile
+             "tile_visible": [[6, 1_000_000], [9, 250_000]],  # Rpx < r and pop < p → not drawn
+             "class_min": {"town": 150_000, "city": 400_000, "metropolis": 1_500_000, "megalopolis": 5_000_000},
+             "spill_min_pop": 1_500_000,  # skyline spills into the urban footprint hexes from here
+             "landkreis_weight": 1.0,  # rank weight of a Landkreis banner (an area, not a town)
+         },
+         "banner": {
+             "pop_floor": [[5, 2_000_000], [8, 700_000], [14, 250_000], [24, 150_000], [40, 100_000], [70, 40_000]],
+             "yields_rpx": 24,  # yield row above this Rpx
+             "compact_rpx": 8,  # compact plates below this Rpx
+             "budget": 0.3,  # plates per plate-sized patch of screen (collisions thin them out further)
+         }},
     # Summit and city-centre coordinates as publicly listed. These are the test set: P3d chose the thresholds
     # on other points and on the per-Land distribution (see the P3d report for what was known when).
     calibration_relief=(

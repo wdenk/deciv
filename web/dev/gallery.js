@@ -5,8 +5,10 @@
 // drawStatic (coast, lake, river, borders, cities), city tiles by population, water pieces, the static map layers
 // (roads, rail, ports, airports, forts, ranges, wonders, trade) on the landscape, every site glyph, citizen figures,
 // every icon, banners.
-// Everything here is synthetic except the banners, which use real cities from data/cities.json.
-import { prepareWorld, applyLens, terrainColors } from "../js/world.js";
+// Everything here is synthetic except the banners, which use real cities from data/cities.json. City and banner
+// thresholds come from the real map's profile (data/world.json `profile`), as in the app; without it the gallery says
+// so instead of drawing cities.
+import { prepareWorld, applyLens, terrainColors, requireProfile, setActiveProfile } from "../js/world.js";
 import { resolveTables, COVER } from "../js/terrain.js";
 import { STATE_PALETTE } from "../js/color.js";
 import { drawStatic } from "../js/render/map.js";
@@ -429,7 +431,7 @@ async function renderBanners() {
     { c: big.find((c) => Number.isFinite(c.growth) && c.growth > 0.05) || big[3], note: "fast growth" },
     { c: big.find((c) => Number.isFinite(c.growth) && c.growth < 0) || big[5], note: "shrinking" },
     { c: { ...big[1], id: `${big[1].id}-nogrowth`, growth: null }, note: "no growth data" },
-    { c: cities.find((c) => c.capital) || cities.find((c) => c.id === "47900"), note: "capital" },
+    { c: cities.find((c) => c.capital), note: "capital" },
     { c: big[0], note: "selected", selected: true },
   ].filter((p) => p.c);
   for (const Rpx of [6, 16, 30]) {
@@ -681,9 +683,24 @@ function renderCitizens() {
 
 // --- go ------------------------------------------------------------------------------------------------------------
 
+/** The profile block of the real data/world.json, set as the active profile (city.js and banners.js read it). */
+async function loadProfile() {
+  const r = await fetch("../data/world.json");
+  if (!r.ok) throw new Error(`data/world.json: HTTP ${r.status}`);
+  const world = await r.json();
+  setActiveProfile(requireProfile(world));
+}
+
 async function renderAll() {
   const main = document.getElementById("gallery");
   main.innerHTML = '<p class="muted" id="status">Rendering…</p>';
+  try {
+    await loadProfile();
+  } catch (err) {
+    console.error(err);
+    main.insertAdjacentHTML("beforeend", `<p class="err">No map profile (${String(err.message || err)}): city tiles, ` +
+      "banners and everything drawn with cities need the profile of data/world.json and are left out.</p>");
+  }
   const t0 = performance.now();
   const steps = [renderTerrain, renderScene, renderCities, renderWater, renderLayers, renderSites, renderCitizens, renderIcons, renderBanners];
   for (const step of steps) {

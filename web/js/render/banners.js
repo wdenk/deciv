@@ -11,18 +11,21 @@
 //                                                         when state.cityBadges has one: the City View extension
 //                                                         fills it from districts.json once the map is zoomed in)
 //
-// De-cluttering: the selected and hovered cities go first, then cities by population, down to a population floor
-// that falls with zoom and a count budget that scales with the screen area. Only the biggest few cities in view
-// (plus the selected and hovered ones) get the yield tier. Plates keep a margin from each other, so they never sit
-// edge to edge. state.bannerFocus fades every other banner (see drawBanners).
+// De-cluttering: the selected and hovered cities go first, then cities by rank (population; a Landkreis banner
+// counts with profile city.landkreis_weight, so a kreisfreie Stadt beats the Landkreis around it), down to a rank
+// floor that falls with zoom and a count budget that scales with the screen area (both from world.json
+// profile.web.banner). A plate stands above its city, slid sideways or below it when that spot is taken; one plate in
+// the way may move to another spot of its own. Only the biggest few cities in view (plus the selected and hovered
+// ones) get the yield tier. Plates keep a margin from each other, so they never sit edge to edge. state.bannerFocus
+// fades every other banner (see drawBanners).
 //
 // Each banner is painted once into an offscreen sprite (per city, layout, selection and device scale) and then
 // blitted, so panning costs one drawImage per banner.
 import { css, luminance, shade } from "../color.js";
 import { drawIcon, hasIcon } from "../icons.js";
-import { compact, popShort } from "../ext/cityView/fmt.js"; // format.js plus a 1000K → 1.0M roll-over fix
-import { isCapital } from "../world.js";
-import { cityIsDot } from "./art/city.js";
+import { compact, popShort } from "../format.js";
+import { isCapital, activeProfile } from "../world.js";
+import { cityIsDot, cityProfile, rankPop } from "./art/city.js";
 
 const SERIF = '"Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif';
 const SANS = "-apple-system, system-ui, sans-serif";
@@ -320,7 +323,7 @@ function paintTab(ctx, ox, oy, W, badge) {
 /**
  * Paint one banner with its upper-left plate corner at (ox, oy). W = plate width, H = total height (both tiers).
  */
-function paintBanner(ctx, ox, oy, W, m, L, col, { selected, showYields, ptr = null, badge = null }) {
+function paintBanner(ctx, ox, oy, W, m, L, col, { selected, showYields, ptr = null, ptrUp = false, badge = null }) {
   const NH = L.h;
   if (badge) paintTab(ctx, ox, oy, W, badge); // first: the plate covers its foot
   const metal = selected ? GOLD : BRONZE;
@@ -352,14 +355,15 @@ function paintBanner(ctx, ox, oy, W, m, L, col, { selected, showYields, ptr = nu
     ctx.restore();
   }
 
-  // pointer down to the city
+  // pointer down to the city (up to it for a plate below the city)
   const pcx = ox + (ptr == null ? W / 2 : ptr);
+  const pBase = ptrUp ? oy + 1 : bottom - 1, tip = ptrUp ? oy - POINTER : bottom + POINTER;
   ctx.beginPath();
-  ctx.moveTo(pcx - 4.5, bottom - 1);
-  ctx.lineTo(pcx + 4.5, bottom - 1);
-  ctx.lineTo(pcx, bottom + POINTER);
+  ctx.moveTo(pcx - 4.5, pBase);
+  ctx.lineTo(pcx + 4.5, pBase);
+  ctx.lineTo(pcx, tip);
   ctx.closePath();
-  ctx.fillStyle = vGrad(ctx, bottom - 1, bottom + POINTER, [metal[1], metal[2]]);
+  ctx.fillStyle = vGrad(ctx, Math.min(pBase, tip), Math.max(pBase, tip), ptrUp ? [metal[0], metal[1]] : [metal[1], metal[2]]);
   ctx.fill();
   ctx.lineWidth = 0.8;
   ctx.strokeStyle = INK;
@@ -518,7 +522,7 @@ function bannerSprite(key, m, L, col, W, H, scale, flags) {
     sprites.set(key, sp);
     return sp;
   }
-  const top = flags.badge ? TAB_H : 0; // the tab stands above the plate
+  const top = flags.badge ? TAB_H : flags.ptrUp ? POINTER : 0; // the tab, or an upward pointer, stands above the plate
   const cssW = W + PAD * 2, cssH = H + PAD * 2 + POINTER + top;
   const canvas = newCanvas(Math.ceil(cssW * scale), Math.ceil(cssH * scale));
   const c = canvas && canvas.getContext("2d");
@@ -556,10 +560,42 @@ function badgeFor(badges, city) {
   return { label: b.label, color: b.color, rgb };
 }
 
-/** Population floor for a hex radius in screen px: national view shows the big metros, close zoom everything. */
-function popFloor(Rpx) {
-  return Rpx < 5 ? 2e6 : Rpx < 8 ? 7e5 : Rpx < 14 ? 2.5e5 : Rpx < 24 ? 1.5e5 : Rpx < 40 ? 1e5 : Rpx < 70 ? 4e4 : 0;
+// --- ranking and thresholds (world.json profile.web.banner, Entwurf §6.1) -------------------------------------------
+
+/** profile.web.banner of the loaded map (throws without a profile). */
+export const bannerProfile = () => activeProfile().web.banner;
+
+/**
+ * Rank floor for a hex radius in screen px (profile banner.pop_floor [[Rpx, pop], ...]: under Rpx only cities
+ * whose rankPop reaches pop get a banner; past the last step every city): the national view shows the big
+ * cities, close zoom everything.
+ */
+export function popFloor(Rpx, cfg = bannerProfile()) {
+  const s = cfg.pop_floor.find(([r]) => Rpx < r);
+  return s ? s[1] : 0;
 }
+
+const orders = new WeakMap(); // cities array → {cfg, list}: the cities by rankPop, highest first
+/** The cities in banner order: by rankPop (a Landkreis counts with profile city.landkreis_weight), then population. */
+export function bannerOrder(cities, cityCfg = cityProfile()) {
+  const o = orders.get(cities);
+  if (o && o.cfg === cityCfg && o.n === cities.length) return o.list;
+  const list = cities
+    .map((c, k) => [c, rankPop(c, cityCfg), k])
+    .sort((a, b) => b[1] - a[1] || (b[0].population || 0) - (a[0].population || 0) || a[2] - b[2])
+    .map(([c, r]) => ({ city: c, rank: r }));
+  orders.set(cities, { cfg: cityCfg, n: cities.length, list });
+  return list;
+}
+
+// Where a plate may stand, in order of preference: above the city (centred, then slid right or left so the pointer
+// sits near one end), then below it (pointer up). A plate that fits nowhere may push one already placed plate to
+// another of its spots (see drawBanners).
+const SPOTS = ["up", "upR", "upL", "down", "downR", "downL"];
+const SLIDE = 14; // px from the plate's end to the pointer of a slid plate
+
+/** Do two rects overlap? */
+const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /**
  * Draw the banners and return the hit list: [{x, y, w, h, city, specialty}] in screen css px.
@@ -573,37 +609,62 @@ function popFloor(Rpx) {
  * above the plate (the hit rect includes it).
  * bannerBounds (optional {x0, x1} css px): plates of cities near or just past those edges (default: the screen) are
  * slid inside them, with the pointer still aimed at the city.
+ *
+ * Thresholds (profile.web.banner): pop_floor (rank floor by zoom), yields_rpx (yield tier above this hex radius in
+ * px), compact_rpx (compact plates below it), budget (plates per plate-sized patch of screen).
  */
 export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
+  const cfg = bannerProfile();
+  const cityCfg = cityProfile();
   const { grid } = w;
   const Rpx = grid.R * cam.scale;
-  const minPop = popFloor(Rpx);
-  const showYields = Rpx > 24;
-  const L = Rpx < 8 ? LAYOUTS.compact : LAYOUTS.full;
-  // count budget: about 0.3 plates per plate-sized patch of screen (the plates themselves stay well under that)
+  const minPop = popFloor(Rpx, cfg);
+  const showYields = Rpx > cfg.yields_rpx;
+  const L = Rpx < cfg.compact_rpx ? LAYOUTS.compact : LAYOUTS.full;
+  // count budget: profile budget plates per plate-sized patch of screen; collisions thin them out further
   const unit = L === LAYOUTS.compact ? 170 * 50 : 320 * 90;
-  const budget = Math.max(6, Math.round(((cam.w * cam.h) / unit) * 0.3));
+  const budget = Math.max(6, Math.round(((cam.w * cam.h) / unit) * cfg.budget));
   const tierMax = Math.max(3, Math.min(TIER_MAX, Math.round((cam.w * cam.h) / TIER_AREA)));
   const t = typeof ctx.getTransform === "function" ? ctx.getTransform() : null;
   const scale = t ? Math.max(0.5, Math.round(Math.hypot(t.a, t.b) * 4) / 4) : 1;
-  const placed = [];
-  const hits = [];
   const sel = state.selectedCity || null;
   const hov = state.hoverCell >= 0 ? w.cityByCell?.get(state.hoverCell) ?? null : null;
   const focus = state.bannerFocus || null;
-  const cities = state.cities;
+  const order = bannerOrder(state.cities, cityCfg);
   // Horizontal room for plates: the screen, or state.bannerBounds {x0, x1} (css px) beside an open dock.
   const bx0 = state.bannerBounds?.x0 ?? 0, bx1 = state.bannerBounds?.x1 ?? cam.w;
   const badges = state.cityBadges || null; // Map id → {label, color}: the city-type tab on tiered banners
-  const blocked = (r) => placed.some((p) => r.x < p.x + p.w && p.x < r.x + r.w && r.y < p.y + p.h && p.y < r.y + r.h);
+  const placed = []; // plates in placing order: {city, pinned, m, sx, sy, dot, tiered, spot, x, y, width, height, ptr, ptrUp, tab, rect}
+  const free = (r, skip = null) => !placed.some((p) => p !== skip && hit(r, p.rect));
   let shown = 0, tiers = 0;
 
-  for (let k = sel ? -1 : 0; k < cities.length; k++) {
+  /** The plate of city at spot (one of SPOTS), tiered or not: its box, pointer and collision rect. */
+  function layout(c, tiered, spot) {
+    const { m, sx, sy, dot, badge0 } = c;
+    const width = Math.ceil(tiered ? Math.max(m.plateW, m.tierW + 12) : m.plateW);
+    const height = L.h + (tiered ? L.yieldH - 2 : 0);
+    const up = spot.startsWith("up");
+    let x = spot.endsWith("R") ? Math.round(sx - SLIDE) : spot.endsWith("L") ? Math.round(sx - width + SLIDE) : Math.round(sx - width / 2);
+    // A city near the screen edge keeps its whole plate on screen; the pointer still aims at the city.
+    if (sx >= bx0 - 24 && sx <= bx1 + 24 && bx1 - bx0 > width + 16) x = Math.max(bx0 + EDGE, Math.min(bx1 - EDGE - width, x));
+    const ptr = Math.round(sx - x) === Math.round(width / 2) ? null : Math.round(Math.max(9, Math.min(width - 9, sx - x)));
+    // Full city tiles (towers, the capitol dome) stand taller than a dot: lift the plate clear of them. Below the
+    // city the plate clears the dot or the lower half of the tile.
+    const y = up
+      ? Math.round(sy - Math.max(10, Rpx * (dot ? 0.55 : 0.75)) - height)
+      : Math.round(sy + Math.max(7, Rpx * (dot ? 0.45 : 0.6)) + POINTER);
+    const tab = up && tiered && badge0 ? TAB_H : 0;
+    const top = up ? tab : POINTER; // what stands above the plate: the tab, or the pointer of a plate below the city
+    const rect = { x: x - GAP_X, y: y - GAP_Y - top, w: width + 2 * GAP_X, h: height + 2 * GAP_Y + top + (up ? POINTER : 0) };
+    return { tiered, spot, x, y, width, height, ptr, ptrUp: !up, tab, rect };
+  }
+
+  for (let k = sel ? -1 : 0; k < order.length; k++) {
     const pinned = k < 0; // the selected city goes first, whatever its size
-    const city = pinned ? sel : cities[k];
+    const city = pinned ? sel : order[k].city;
     if (!pinned) {
       if (city === sel) continue; // already placed
-      if (city.population < minPop || shown >= budget) break; // cities are sorted by population
+      if (order[k].rank < minPop || shown >= budget) break; // the order is by rank
     }
     if (city.cell == null) continue;
     const [sx, sy] = cam.toScreen(grid.cx(city.cell), grid.cy(city.cell));
@@ -613,51 +674,62 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
     const m = measure(ctx, city, yields, nation, L);
     // the yield tier: the selected and hovered cities, then the biggest few in view (or the focus cities)
     const tierOk = pinned || city === hov || (focus != null ? focused : tiers < tierMax);
-    let tiered = showYields && m.parts.length > 0 && tierOk;
     const badge0 = badges && showYields ? badgeFor(badges, city) : null;
-    let width, height, x, y, rect, ptr, tab;
-    const layout = () => {
-      width = Math.ceil(tiered ? Math.max(m.plateW, m.tierW + 12) : m.plateW);
-      height = L.h + (tiered ? L.yieldH - 2 : 0);
-      x = Math.round(sx - width / 2);
-      // A city near the screen edge keeps its whole plate on screen; the pointer still aims at the city.
-      ptr = null;
-      if (sx >= bx0 - 24 && sx <= bx1 + 24 && bx1 - bx0 > width + 16) {
-        const cx = Math.max(bx0 + EDGE, Math.min(bx1 - EDGE - width, x));
-        if (cx !== x) {
-          x = cx;
-          ptr = Math.round(Math.max(9, Math.min(width - 9, sx - x))); // at the plate's end when the city is just off screen
-        }
-      }
-      // Full city tiles (towers, the capitol dome) stand taller than a dot: lift the plate clear of them.
-      y = Math.round(sy - Math.max(10, Rpx * (cityIsDot(city, Rpx) ? 0.55 : 0.75)) - height);
-      tab = tiered && badge0 ? TAB_H : 0;
-      rect = { x: x - GAP_X, y: y - GAP_Y - tab, w: width + 2 * GAP_X, h: height + POINTER + 2 * GAP_Y + tab };
-    };
-    layout();
-    if (blocked(rect) && tiered) {
-      tiered = false; // no room for the yield row: try the one-line plate
-      layout();
+    const c = { city, pinned, focused, m, sx, sy, badge0, dot: cityIsDot(city, Rpx, cityCfg) };
+    let at = null;
+    if (showYields && m.parts.length > 0 && tierOk) {
+      const p = layout(c, true, "up");
+      if (free(p.rect)) at = p;
     }
-    if (blocked(rect)) continue;
-    placed.push(rect);
-    const onScreen = x + width > 0 && x < cam.w && y + height > 0 && y < cam.h;
+    // the one-line plate, at the first free spot (the selected city only above itself)
+    for (const spot of pinned ? ["up"] : SPOTS) {
+      if (at) break;
+      const p = layout(c, false, spot);
+      if (free(p.rect)) at = p;
+    }
+    // No free spot: move one plate that alone blocks a spot to another free spot of its own.
+    if (!at && !pinned) {
+      for (const spot of SPOTS) {
+        const p = layout(c, false, spot);
+        const blockers = placed.filter((q) => hit(p.rect, q.rect));
+        const b = blockers.length === 1 ? blockers[0] : null;
+        if (!b || b.pinned || b.tiered) continue;
+        for (const s2 of SPOTS) {
+          if (s2 === b.spot) continue;
+          const q = layout(b, false, s2);
+          if (!hit(q.rect, p.rect) && free(q.rect, b)) {
+            Object.assign(b, q);
+            at = p;
+            break;
+          }
+        }
+        if (at) break;
+      }
+    }
+    if (!at) continue;
+    Object.assign(c, at);
+    placed.push(c);
+    const onScreen = c.x + c.width > 0 && c.x < cam.w && c.y + c.height > 0 && c.y < cam.h;
     if (!pinned && onScreen) {
       shown++;
-      if (tiered && city !== hov) tiers++;
+      if (c.tiered && city !== hov) tiers++;
     }
+  }
 
+  const hits = [];
+  for (const c of placed) {
+    const { city, m, x, y, width, height, tab, ptr, ptrUp, tiered } = c;
     const col = w.stateColor[w.raw.owner[city.cell]] || [190, 190, 190];
     const selected = sel === city;
     const dimmed = !selected && w.dim && w.dim[city.cell];
-    const alpha = Math.min(focused || city === hov ? 1 : FOCUS_FADE, dimmed ? 0.5 : 1);
-    const badge = tab ? badge0 : null;
-    const flags = { selected, showYields: tiered, ptr, badge };
-    const key = `${city.id}|${L.name}|${tiered ? 1 : 0}|${selected ? 1 : 0}|${scale}|${col.join(",")}|${width}|${ptr ?? ""}|${badge ? `${badge.label}|${badge.color}` : ""}`;
+    const alpha = Math.min(c.focused || city === hov ? 1 : FOCUS_FADE, dimmed ? 0.5 : 1);
+    const badge = tab ? c.badge0 : null;
+    const flags = { selected, showYields: tiered, ptr, ptrUp, badge };
+    const key = `${city.id}|${L.name}|${tiered ? 1 : 0}|${selected ? 1 : 0}|${scale}|${col.join(",")}|${width}|${ptr ?? ""}|${ptrUp ? 1 : 0}|${badge ? `${badge.label}|${badge.color}` : ""}`;
     const sp = bannerSprite(key, m, L, col, width, height, scale, flags);
     if (alpha < 1) ctx.globalAlpha = alpha;
     if (sp) {
-      let dx = x - PAD, dy = y - PAD - tab;
+      let dx = x - PAD, dy = y - PAD - (ptrUp ? POINTER : tab);
       if (t && t.b === 0 && t.c === 0 && t.a > 0 && t.d > 0) {
         dx = (Math.round(t.a * dx + t.e) - t.e) / t.a;
         dy = (Math.round(t.d * dy + t.f) - t.f) / t.d;
@@ -669,7 +741,6 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
       ctx.restore();
     }
     ctx.globalAlpha = 1;
-
     hits.push({ x, y: y - tab, w: width, h: height + tab, city, specialty: m.spec?.key ?? null });
   }
   return hits;
