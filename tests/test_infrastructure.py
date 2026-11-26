@@ -171,6 +171,7 @@ class RoadsTest(unittest.TestCase):
     def test_rules_name_the_water_rule(self):
         for key in ("roads", "rail"):
             self.assertIn("Wasser-Hex", infra.RULES[key])
+            self.assertIn("Zahl seiner Verbindungen", infra.RULES[key])  # Korrekturrunde 1: wie erkannt wird
 
     def test_rail_stops_at_foreign_land(self):
         owner = [0] * GRID.size

@@ -58,7 +58,10 @@ def _n(v: int) -> str:
 # durchquert (Brücke, Damm, Uferstraße am Bodensee oder an der Weser), bleibt.
 WATER_RULE = ("Eine Verbindung in ein Wasser-Hex bleibt nur, wenn die Linie es zwischen zwei Landhexen durchquert "
               "(Brücke, Damm zu einer Insel, Uferstrecke über ein Bucht- oder Seehex); endet sie im Wasser-Hex "
-              "(Fähranleger, Hafenbecken, eine Insel, die auf der Karte kein Landhex hat), entfällt diese Verbindung.")
+              "(Fähranleger, Hafenbecken, eine Insel, die auf der Karte kein Landhex hat), entfällt diese Verbindung. "
+              "Erkannt wird das nur an der Zahl seiner Verbindungen im Netz der Ebene: ein Wasser-Hex mit einer "
+              "Verbindung ist eine Sackgasse, eines mit zwei oder mehr ein Durchgang; zwei Linien, die beide im "
+              "selben Wasser-Hex enden, gelten daher ebenfalls als Durchgang.")
 
 RULES = {
     "roads": "Natural Earth 1:10m Straßen, alle 4 km abgetastet und auf Verbindungen zwischen Hexmittelpunkten "
