@@ -84,10 +84,12 @@ def dataset():
                             "state": "BW", "cbsa": "DE001MC"}],
                  "summary": {"note": "nur kartierte Standorte", "national": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}},
                              "states": {"BW": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}}}}}
-    county_fields = [{"key": k, "label": k, "format": f, "unit": None, "higher_is": "neutral", "source": "nuts_stats",
+    county_fields = [{"key": k, "label": label, "format": f, "unit": None, "higher_is": "neutral", "source": "nuts_stats",
                       "description": "d", "resolution": None if k in TEXT_COLUMNS else "nuts3"}
-                     for k, f in [("geoid", "text"), ("name", "text"), ("state", "text"), ("population", "int"),
-                                  ("land_km2", "km2"), ("density", "float"), ("poverty", "pct"), ("cbsa", "text")]]
+                     for k, label, f in [("geoid", "NUTS-Code", "text"), ("name", "Name", "text"), ("state", "Land", "text"),
+                                         ("population", "Einwohner", "int"), ("land_km2", "Landfläche", "km2"),
+                                         ("density", "Dichte", "float"), ("poverty", "Armutsgefährdung", "pct"),
+                                         ("cbsa", "Metropolregion", "text")]]
     county_fields[6].update(resolution="nuts2", note="Wert der NUTS-2-Region")
     counties = {"vintage": "Eurostat 2025", "fields": county_fields, "columns": [f["key"] for f in county_fields],
                 "rows": [["DE111", "Stuttgart, Stadtkreis", "BW", 1000, 100.0, 10.0, 0.12, "DE001MC"],
@@ -302,6 +304,74 @@ class CheckTest(unittest.TestCase):
         rep = self.run_check(web, interim)
         self.assertTrue(any("density conservation" in m and "100.00%" in m for m in self.levels(rep, "PASS")))
         self.assertFalse(any("hit by no sample" in m for lv, m in rep.lines))
+
+    # ------------------------------------------------ v3: NUTS 2024 and leftover US terms
+
+    def test_county_not_in_nuts_2024_fails(self):
+        web, interim = dataset()
+        old = "DEG0F"  # Thüringen, NUTS 2021 (DEG0T in 2024)
+        web["world.json"]["counties"][1]["geoid"] = old
+        web["counties.json"]["rows"][1][0] = old
+        web["cities.json"][1]["counties"] = [old]
+        interim["_world"]["data"]["counties"][1] = old
+        rep = self.run_check(web, interim)
+        self.assertTrue(any("NUTS 2024" in m and old in m for m in self.levels(rep, "FAIL")))
+
+    def test_nuts_version_other_than_2024_fails(self):
+        web, interim = dataset()
+        interim["gisco_nuts"]["data"]["nuts_version"] = 2021
+        self.assertTrue(any("NUTS 2024" in m for m in self.levels(self.run_check(web, interim), "FAIL")))
+
+    def test_nuts_version_passes(self):
+        rep = self.run_check(*dataset())
+        self.assertIn("all 2 geoids in NUTS 2024 (gisco_nuts)", self.levels(rep, "PASS"))
+
+    def test_nuts_version_note_without_interim(self):
+        web, interim = dataset()
+        del interim["gisco_nuts"]
+        rep = self.run_check(web, interim)
+        self.assertFalse(rep.failed)
+        self.assertTrue(any("gisco_nuts" in m for m in self.levels(rep, "NOTE")))
+
+    def test_missing_nuts_stats_is_a_note(self):
+        web, interim = dataset()
+        del interim["nuts_stats"]
+        rep = self.run_check(web, interim)
+        self.assertFalse(rep.failed)
+        self.assertTrue(any("nuts_stats" in m for m in self.levels(rep, "NOTE")))
+
+    def test_us_terms_warn(self):
+        web, interim = dataset()
+        web["lenses.json"]["lenses"][0]["description"] = "Residents per county (ACS)"
+        warns = self.levels(self.run_check(web, interim), "WARN")
+        self.assertTrue(any("US-Restbegriffe" in m and "lenses.json" in m for m in warns))
+        self.assertFalse(any("US-Restbegriffe" in m and "counties.json" in m for m in warns))
+
+    def test_us_terms_are_whole_words(self):
+        web, interim = dataset()
+        web["nation.json"]["vintage"] = "Faacs, Censuses, U.S.-Daten, the United States"
+        warns = [m for m in self.levels(self.run_check(web, interim), "WARN") if "US-Restbegriffe" in m]
+        self.assertEqual(len(warns), 1)
+        self.assertIn("nation.json: 2", warns[0])  # U.S. and United States; not Faacs or Censuses
+
+    def test_keys_are_not_scanned(self):
+        """F8: field names stay (fips, geoid, cbsa as JSON keys, and "cbsa" as a counties.json column/field key)."""
+        web, interim = dataset()
+        self.assertIn("cbsa", web["counties.json"]["columns"])
+        self.assertIn("cbsa", [f["key"] for f in web["counties.json"]["fields"]])
+        rep = self.run_check(web, interim)
+        self.assertFalse(any("US-Restbegriffe" in m for m in self.levels(rep, "WARN")))
+        # the same word as text (a label) is reported
+        web["counties.json"]["fields"][7]["label"] = "CBSA"
+        warns = self.levels(self.run_check(web, interim), "WARN")
+        self.assertTrue(any("US-Restbegriffe in counties.json: 1" in m for m in warns))
+
+    def test_nuts2_lens_needs_note(self):
+        web, interim = dataset()
+        web["lenses.json"]["lenses"][0]["resolution"] = "nuts2"
+        self.assertTrue(any("note" in m for m in self.levels(self.run_check(web, interim), "FAIL")))
+        web["lenses.json"]["lenses"][0]["note"] = "Wert der NUTS-2-Region"
+        self.assertFalse(self.run_check(web, interim).failed)
 
     def test_null_growth_is_fine(self):
         web, interim = dataset()

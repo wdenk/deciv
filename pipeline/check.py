@@ -69,6 +69,13 @@ CITY_RANK_BASE = ["population", "gdp", "gdp_per_capita", "growth"]
 PEERS = 5
 COUNTY_FORMATS = (LENS_FORMATS - {"category"}) | {"text", "km2"}  # categorical county columns are "text"
 NOT_ADDITIVE = {"oil", "gas"}  # resource types whose item values are play areas (summary value is null)
+# Leftover US terms in published texts (Entwurf §6.14). (?<!\w)…(?!\w) instead of \b…\b so that "U.S." also
+# matches before "-" or at the end of a string. Only string values are scanned, never JSON keys.
+US_TERMS = re.compile(r"(?<!\w)(county|counties|ACS|BEA|Interstate|CBSA|FIPS|Census|EIA|USACE|FAA|U\.S\.|United States|lower 48)(?!\w)",
+                      re.IGNORECASE)
+# Values under these keys are field names (counties.json columns, fields[].key, nation.json yields[].key):
+# fips/geoid/cbsa stay as field names in v3 (Entwurf §6.3), so they are not texts to scan.
+US_TERMS_SKIP = {"key", "columns"}
 
 
 # ---------------------------------------------------------------- reporting
@@ -940,6 +947,53 @@ def quality_counties(r: Report, ctx: dict, world_interim: dict | None, county_po
         r.ok("county coverage: every unsampled county's centre is on a land cell")
 
 
+def quality_nuts_version(r: Report, ctx: dict, gisco: dict | None) -> None:
+    """Every world.json county is a code of the profile's NUTS version (gisco_nuts interim, data part)."""
+    version = profile.get().nuts_version
+    if not gisco:
+        r.note(f"NUTS {version}: gisco_nuts interim missing, geoids not compared")
+        return
+    geoids = [c.get("geoid") for c in ctx["counties"] if isinstance(c, dict)]
+    if gisco.get("nuts_version") != version:
+        r.fail(f"geoid not in NUTS {version} (gisco_nuts): the interim is NUTS {gisco.get('nuts_version')!r}")
+        return
+    known = {c.get("geoid") for c in gisco.get("counties") or [] if isinstance(c, dict)}
+    missing = [g for g in geoids if g not in known]
+    if missing:
+        r.fail(f"geoid not in NUTS {version} (gisco_nuts): {len(missing)} ({_sample(missing)})")
+    else:
+        r.ok(f"all {len(geoids)} geoids in NUTS {version} (gisco_nuts)")
+
+
+def _strings(doc):
+    """(path, string) for every string value in doc; dict keys are not values, US_TERMS_SKIP values are skipped."""
+    stack = [("", doc)]
+    while stack:
+        path, v = stack.pop()
+        if isinstance(v, str):
+            yield path, v
+        elif isinstance(v, dict):
+            stack.extend((f"{path}.{k}" if path else str(k), x) for k, x in v.items() if k not in US_TERMS_SKIP)
+        elif isinstance(v, list):
+            stack.extend((f"{path}[{i}]", x) for i, x in enumerate(v) if isinstance(x, (str, dict, list)))
+
+
+def quality_us_terms(r: Report, docs: dict[str, object]) -> None:
+    """WARN per file whose string values still use US terms (county, ACS, CBSA, …); field names are not texts."""
+    scanned, hit = 0, False
+    for name, doc in docs.items():
+        if doc is None:
+            continue
+        scanned += 1
+        found = [(path, m.group(0)) for path, text in _strings(doc) for m in US_TERMS.finditer(text)]
+        if found:
+            hit = True
+            found.sort()
+            r.warn(f"US-Restbegriffe in {name}: {len(found)} ({_sample(f'{p}: {t}' for p, t in found)})")
+    if not hit:
+        r.ok(f"leftover US terms: none in the texts of {scanned} files")
+
+
 def quality_lens_nulls(r: Report, ctx: dict, lenses: dict) -> None:
     if not ctx["owner"]:
         return
@@ -1065,6 +1119,7 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
         ratio = quality_density(r, ctx, docs["lenses.json"], samples, county_pop)
         quality_lens_nulls(r, ctx, docs["lenses.json"])
     quality_counties(r, ctx, world_interim, county_pop, gisco, ratio)
+    quality_nuts_version(r, ctx, gisco)
     if isinstance(docs["cities.json"], list):
         cities = [c for c in docs["cities.json"] if isinstance(c, dict)]
         quality_cities(r, ctx, cities)
@@ -1075,6 +1130,7 @@ def run(web_dir: Path = WEB_DATA, interim_dir: Path = INTERIM, quiet: bool = Fal
         quality_null_yields(r, "states", states)
         quality_growth(r, "states", states)
     quality_rivers(r, ctx)
+    quality_us_terms(r, docs)
     run_builder_checks(r, web_dir, builder_checks_)
     return r
 
