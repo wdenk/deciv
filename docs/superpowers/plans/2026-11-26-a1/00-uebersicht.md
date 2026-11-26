@@ -10,10 +10,10 @@ Diese Datei ist die **eine Stelle** für alles, was mehrere Pakete teilen: Arbei
 
 1. **Start:** Der Orchestrator hat alle Pakete aus „hängt ab von“ (§2) nach `main` gemerged. Dann:
    ```bash
-   cd /Users/jol/workspace/civ-eu
+   cd <Projektordner>
    mkdir -p data
    git worktree add ../civ-eu-wt/<ID> -b a1/<ID> main
-   cd ../civ-eu-wt/<ID> && ln -s /Users/jol/workspace/civ-eu/data data
+   cd ../civ-eu-wt/<ID> && ln -s <Projektordner>/data data
    ```
    `data/` (Downloads und Interims) ist so zwischen allen Worktrees geteilt; `/data` steht nach P0 in `.gitignore`. `<ID>` ist die Paketkennung aus §2 (z. B. `P3c`), der Branch heißt `a1/<ID>`.
 2. **Ausgangslage prüfen:** `uv run python -m unittest discover -s tests 2>&1 | tail -1` muss vor der ersten Änderung die Zeile aus §6 für das Vorgängerpaket zeigen (nach P1 durchgehend `OK (skipped=7)`).

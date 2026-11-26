@@ -6,8 +6,9 @@ euciv ist ein Fork von **usaciv** von Andrej Karpathy (https://karpathy.ai/usaci
 Der unveränderte Originalstand ist der erste Commit dieses Repositorys. Die Anpassung an Deutschland beschreibt
 `docs/superpowers/specs/2026-11-26-deutschland-karte-design.md`.
 
-Arbeitsname „euciv“; eine veröffentlichte Fassung gibt es noch nicht. Die Adresse `example.invalid/euciv` in
-`web/index.html`, `web/js/app/share.js` und `web/dev/trailer/storyboard.js` ist ein Platzhalter, der nie auflöst.
+Arbeitsname „euciv“. Die veröffentlichte Fassung liegt unter https://wdenk.github.io/deciv/ (GitHub Pages,
+gebaut von `.github/workflows/pages.yml`). Wer eine eigene Kopie hostet, ändert diese Adresse in `web/index.html`,
+`web/js/app/share.js` und `web/dev/trailer/storyboard.js`.
 
 ![Deutschland als Hex-Strategiekarte: Gelände, Bundesländer, Stadtbanner mit Einwohnerzahlen und Kraftwerkssymbole](docs/abnahme/a1/A1-deutschland.jpg)
 

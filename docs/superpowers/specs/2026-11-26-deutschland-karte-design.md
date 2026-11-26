@@ -64,7 +64,7 @@ Der Auftraggeber will „dasselbe wie karpathy.ai/usaciv für Deutschland“ **[
   - Daten mit Dezimalkomma werden explizit geparst.
   - Nichts gilt als geprüft ohne einen Beleg aus demselben Schritt (Testlauf, Screenshot im Browser).
 - **Projektform [F 12]:**
-  - Eigenes Git-Repository in `/Users/jol/workspace/civ-eu`.
+  - Eigenes Git-Repository in `<Projektordner>`.
   - Der erste Commit ist der unveränderte Originalstand.
   - MIT-Lizenz und Urheberhinweis von Andrej Karpathy bleiben (`LICENSE`: „Copyright (c) 2026 Andrej Karpathy“). Das README nennt die Herkunft.
   - Alle Adressen `karpathy.ai/usaciv` werden ersetzt. Fundstellen [V, grep]:
