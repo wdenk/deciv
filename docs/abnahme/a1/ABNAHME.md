@@ -276,6 +276,28 @@ Darstellung und Texte:
    berichtigen.
 4. Die Bezeichnung „STADT“ im Teilen-Bild für Landkreise.
 
+**Erledigt im Paket P12 (Branch `a1/P12`, Belege aus dem Lauf vom 2026-11-26; das Urteil oben bleibt unverändert):**
+
+1. Kunstgalerie: Die künstlichen Welten der Galerie tragen jetzt den Profilblock der echten `world.json`
+   (`web/dev/gallery.js`), `createModel` meldet ein fehlendes Profil mit Klartext statt `TypeError`
+   (`web/js/ext/layers/model.js`); Beleg: `/dev/art.html` im Browser zeigt alle 9 Abschnitte, 0 Fehlerzeilen auf der
+   Seite, 0 Konsolenmeldungen. (Nach dem Quelltext von `edb1589^` hatte die Galerie auch vorher kein Profil in der künstlichen
+   Welt; `portTiersT` hätte dort mit einer Fehlermeldung abgebrochen, seit `edb1589` bricht es mit dem `TypeError` ab;
+   der Lauf davor wurde nicht ausgeführt.)
+2. Hilfe: `web/js/app/help.js` blendet Zeilen abgeschalteter Module über `isDisabled` aus; der Eintrag „Stadtansicht
+   öffnen“ bleibt im Wörterbuch und erscheint wieder, sobald `cityView` nicht mehr in `profile.disabled` steht. Alle 13
+   Hilfezeilen wurden im Browser durchgespielt, nur diese führte ins Leere; der Dialog zeigt jetzt 12 Zeilen (Node-Test
+   `web/tests/help.test.mjs`).
+3. Vorschaubild: `web/og-image.png` ist ein Bildschirmfoto der Startansicht Deutschlands aus der laufenden App ohne
+   Bedienelemente, 1200×630 wie zuvor (`sips`); Kommentar in `web/index.html` berichtigt, `og:locale` ergänzt; die fünf
+   Bilder in `docs/images/` sind gelöscht (`git grep` fand keinen Verweis).
+4. Teilen-Bild: Die Beschriftung über dem Namen lautet je nach Ort „Metropolregion“, „Landkreis“ oder „Kreisfreie
+   Stadt“ (`selectionLabel` in `web/js/app/share.js`, gleiche Wörter wie das Panel; Node-Test
+   `web/tests/share.test.mjs` über alle 260 Banner); Beleg: heruntergeladene 1600×900-Bilder für Berlin, Celle,
+   Wilhelmshaven, Niedersachsen, eine Linse und die Karte ohne Auswahl, alle deutsch beschriftet.
+5. (Zusatz) Die Titel der Dev-Seiten nennen nicht mehr die USA; `web/dev/trailer.html` zeigt einen deutschen Hinweis,
+   dass der Trailer-Generator in dieser Fassung nicht gepflegt wird (0 × 404), `web/dev/trailer/` blieb unverändert.
+
 Alle übrigen offenen Punkte sind harmlos oder Folgearbeit (Tabelle unten).
 
 ## Zurückgestellte Punkte aus dem Protokoll
