@@ -596,16 +596,14 @@ export function bannerOrder(cities, cityCfg = cityProfile()) {
 const SPOTS = ["up", "upR", "upL", "down", "downR", "downL"];
 const SLIDE = 14; // px from the plate's end to the pointer of a slid plate
 
-// Screen area of one plate with its share of room around it (css px²): compact plates, full (one-line) plates.
-const PLATE_AREA = { compact: 170 * 50, full: 200 * 62 };
-
 /**
- * How many plates a view gets: profile budget.min, plus budget.per_area plates per plate area (PLATE_AREA) of the
- * map's own land on screen (`landPx`, css px²). The budget grows with the visible land, not with the window, so a
- * phone that shows all of Germany small gets a few plates and a zoomed-in view more.
+ * How many plates a view gets: profile budget.min, plus budget.per_area plates per plate area (profile
+ * budget.plate_area: css px² of a compact or full plate with its share of room around it) of the map's own land on
+ * screen (`landPx`, css px²). The budget grows with the visible land, not with the window, so a phone that shows all
+ * of Germany small gets a few plates and a zoomed-in view more.
  */
 export function bannerBudget(landPx, compact, cfg = bannerProfile()) {
-  return Math.round(cfg.budget.min + (landPx / PLATE_AREA[compact ? "compact" : "full"]) * cfg.budget.per_area);
+  return Math.round(cfg.budget.min + (landPx / cfg.budget.plate_area[compact ? "compact" : "full"]) * cfg.budget.per_area);
 }
 
 const landCache = { key: "", px: 0 };

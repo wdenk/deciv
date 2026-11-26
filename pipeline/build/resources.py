@@ -1,7 +1,7 @@
 """Kraftwerke auf der Hex-Karte: große Kraftwerke und die Ballungen von Wind, Solar, Batterie, Biomasse, Geothermie.
 
 Wie strategische Ressourcen auf einem Civ-Feld, aber nur bedeutende Standorte: jeder Typ hat eine Schwelle aus dem
-Profil (`plant_min_mw`, `cluster_min_mw`, `offshore_rings`), die in seiner Beschreibung steht.
+Profil (`plant_min_mw`, `cluster_min_mw`), die in seiner Beschreibung steht.
 
 Zwei Quellen mit verschiedenem Datenstand (Datenvertrag, Abschnitt resources.json):
   * `mastr` (Marktstammdatenregister, aktuell): Wind an Land und auf See, Solar, Wasser, Biomasse, Geothermie,
@@ -82,10 +82,6 @@ def type_of(p: dict, fuel: str) -> str | None:
     if p.get("offshore"):
         return OFFSHORE_TYPE.get(key)
     return FUEL_TYPE.get(key)
-
-# Das Profil kennt keine Schwelle für Öl und Biomasse (`plant_min_mw`/`cluster_min_base_mw` sind in A1 fest und
-# gehören P2a): Öl nimmt die Schwelle von Gas, Biomasse die von Wind. Ein Profil mit eigenem Schlüssel gewinnt.
-FALLBACK_KEY = {"oil": "gas", "biomass": "wind"}
 
 FUEL_DE = {"coal": "Kohle", "gas": "Gas", "oil": "Öl", "hydro": "Wasserkraft", "pumped_storage": "Pumpspeicher",
            "wind": "Wind", "solar": "Solar", "battery": "Batterie", "geothermal": "Geothermie", "bio": "Biomasse",
@@ -281,8 +277,11 @@ def thresholds(prof=None) -> dict[str, int]:
     prof = prof or profile.get()
     out = {}
     for t in TYPES:
-        pool = prof.plant_min_mw if t["mode"] == "site" else prof.cluster_min_mw
-        out[t["id"]] = pool[t["key"]] if t["key"] in pool else pool[FALLBACK_KEY[t["key"]]]
+        name, pool = ("plant_min_mw", prof.plant_min_mw) if t["mode"] == "site" else \
+            ("cluster_min_base_mw", prof.cluster_min_mw)
+        if t["key"] not in pool:
+            raise ValueError(f"Profil {prof.id}: {name} hat keinen Schlüssel {t['key']!r} (Typ {t['id']})")
+        out[t["id"]] = pool[t["key"]]
     return out
 
 

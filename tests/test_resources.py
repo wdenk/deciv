@@ -38,8 +38,13 @@ def plant(id, col, row, fuels, source="mastr", name=None, operator=None, offshor
             "source": source}
 
 
+# Die Fixtures prüfen den Mechanismus mit Bündelschwelle 51 MW für Wind und Solar (Basis 500 bei R = 8 km), unabhängig
+# vom kalibrierten Profilwert (P10d: 1000 → 102 MW); test_thresholds_from_profile prüft den Profilwert selbst.
+PROF51 = dataclasses.replace(profile.DE, cluster_min_base_mw={**profile.DE.cluster_min_base_mw, "wind": 500, "solar": 500})
+
+
 def run(plants, water=(), prof=None):
-    prof = prof or profile.get()
+    prof = prof or PROF51
     place = resources.Placer(world(water))
     return resources.power_plants(place, plants, resources.thresholds(prof))
 
@@ -56,9 +61,13 @@ class TypesTest(unittest.TestCase):
         self.assertEqual({k: t[k] for k in ("hydro", "coal_plant", "gas_plant", "pumped_storage")},
                          {"hydro": 100, "coal_plant": 500, "gas_plant": 500, "pumped_storage": 300})
         self.assertEqual({k: t[k] for k in ("wind", "solar", "battery", "geothermal")},
-                         {"wind": 51, "solar": 51, "battery": 41, "geothermal": 10})
+                         {"wind": 102, "solar": 102, "battery": 41, "geothermal": 10})
 
-    def test_oil_and_biomass_have_no_profile_key_and_follow_gas_and_wind(self):
+    def test_oil_and_biomass_have_their_own_profile_keys(self):
+        # P10d: eigene Profilschlüssel statt FALLBACK_KEY (Öl wie Gas, Biomasse wie bisher 500 MW Basis)
+        self.assertFalse(hasattr(resources, "FALLBACK_KEY"))
+        self.assertEqual(profile.DE.plant_min_mw["oil"], 500)
+        self.assertEqual(profile.DE.cluster_min_base_mw["biomass"], 500)
         t = resources.thresholds(profile.get())
         self.assertEqual((t["oil_plant"], t["biomass"]), (500, 51))
         own = dataclasses.replace(profile.get(), plant_min_mw={**profile.get().plant_min_mw, "oil": 300},
@@ -66,9 +75,15 @@ class TypesTest(unittest.TestCase):
         t = resources.thresholds(own)
         self.assertEqual((t["oil_plant"], t["biomass"]), (300, 102))  # 1000 × (8/25)²
 
+    def test_missing_profile_key_stops_with_its_name(self):
+        own = dataclasses.replace(profile.get(), plant_min_mw={k: v for k, v in profile.get().plant_min_mw.items()
+                                                               if k != "oil"})
+        with self.assertRaisesRegex(ValueError, "plant_min_mw.*oil"):
+            resources.thresholds(own)
+
     def test_thresholds_follow_the_radius(self):
         big = dataclasses.replace(profile.get(), radius_km=25.0)
-        self.assertEqual(resources.thresholds(big)["wind"], 500)
+        self.assertEqual(resources.thresholds(big)["wind"], 1000)
 
 
 class NamesTest(unittest.TestCase):
@@ -297,7 +312,7 @@ class TypeDocsTest(unittest.TestCase):
                         plant("W2", 6, 6, {"wind": 30})]  # unter der Bündelschwelle (51 MW)
         self.items, _ = run(self.plants, water=self.WATER)
         resources.locate(self.items, world(self.WATER), [{"id": "DE001MC", "counties": ["DE111"]}])
-        self.types = {t["id"]: t for t in resources.build_types(profile.get(), resources.thresholds(), SOURCES,
+        self.types = {t["id"]: t for t in resources.build_types(PROF51, resources.thresholds(PROF51), SOURCES,
                                                                 self.plants, self.items)}
 
     def test_all_types_with_source_and_vintage_even_without_sites(self):
@@ -389,6 +404,7 @@ class BuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "cities.json").write_text(json.dumps([{"id": "DE001MC", "counties": ["DE111"]}]))
             with mock.patch.object(resources, "WEB_DATA", Path(tmp)), \
+                    mock.patch.dict(profile.PROFILES, {"de": PROF51}), \
                     mock.patch.object(resources, "load_interim", side_effect=synthetic_interim), \
                     mock.patch.object(resources, "write_web", side_effect=lambda n, d: wrote.update({n: d})), \
                     mock.patch("builtins.print"):

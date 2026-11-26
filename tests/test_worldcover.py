@@ -323,6 +323,17 @@ class WindowTest(unittest.TestCase):
         self.assertGreater(w2[3], self.win[3])
         self.assertTrue(wide.bbox_lonlat[0] <= w2[0] and w2[2] <= wide.bbox_lonlat[2])  # nie über das Profilfenster
 
+    def test_country_box_comes_from_the_profile(self):
+        # P10d: das Landesrechteck steht im Profil (country_bbox_lonlat), nicht im Code
+        import dataclasses
+        self.assertFalse(hasattr(worldcover, "COUNTRY_BBOX"))
+        none = dataclasses.replace(self.p, country_bbox_lonlat=None)
+        self.assertEqual(worldcover.window(none), tuple(self.p.bbox_lonlat))
+        small = dataclasses.replace(self.p, country_bbox_lonlat=(9.0, 50.0, 10.0, 51.0))
+        w = worldcover.window(small)
+        self.assertGreater(w[0], self.win[0])
+        self.assertLess(w[3], self.win[3])
+
     def test_tile_names(self):
         names = worldcover.tile_names((4.0, 46.5, 17.1, 55.7))
         self.assertEqual(names[0], ("N45E003", 3, 45))

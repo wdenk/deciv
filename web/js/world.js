@@ -144,6 +144,8 @@ const PROFILE_KEYS = [
   ["web.portrait_zoom", posNum],
   ["web.focus_city_min_rpx", posNum],
   ["web.focus_state_max_rpx", posNum],
+  // port glyph tiers in t of annual handling, [big, medium], descending (ext/layers/model.js, render/art/improvements.js)
+  ["web.port_tiers_t", (v) => Array.isArray(v) && v.length === 2 && v.every(posNum) && v[0] > v[1]],
   // city tiles and banners (render/art/city.js, render/banners.js; calibrated by P10b)
   ["web.city", isObj],
   ["web.city.dot", (v) => steps(v, true)],
@@ -163,6 +165,9 @@ const PROFILE_KEYS = [
   ["web.banner.budget", isObj],
   ["web.banner.budget.min", posNum],
   ["web.banner.budget.per_area", posNum],
+  ["web.banner.budget.plate_area", isObj],
+  ["web.banner.budget.plate_area.compact", posNum],
+  ["web.banner.budget.plate_area.full", posNum],
 ];
 
 /** world.json's profile block, or an error naming the missing key (an old v2 file has no block: no built-in US values). */

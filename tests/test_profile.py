@@ -128,16 +128,16 @@ class DerivedTest(unittest.TestCase):
         self.assertEqual(p.margin_km, p.margin_factor * 8.0)  # Start: 64.0
         self.assertAlmostEqual(p.raster_step_km, 0.6667, places=4)
         self.assertEqual(p.label_km, (4.48, 35.2))
-        self.assertEqual(p.cluster_min_mw, {"wind": 51, "solar": 51, "battery": 41, "geothermal": 10})
-        self.assertEqual(p.offshore_rings, 10)
+        self.assertEqual(p.cluster_min_mw, {"wind": 102, "solar": 102, "battery": 41, "geothermal": 10, "biomass": 51})
+        self.assertFalse(hasattr(p, "offshore_rings"))  # P10d: seit P8b ungenutzt, entfernt
+        self.assertFalse(hasattr(p, "offshore_reach_km"))
 
     def test_r25(self):
         p = dataclasses.replace(profile.DE, radius_km=25.0, margin_factor=8.0)
         self.assertEqual(p.margin_km, 200.0)
         self.assertAlmostEqual(p.raster_step_km, 2.0833, places=4)
         self.assertEqual(p.label_km, (14.0, 110.0))
-        self.assertEqual(p.cluster_min_mw, {"wind": 500, "solar": 500, "battery": 400, "geothermal": 100})
-        self.assertEqual(p.offshore_rings, 4)
+        self.assertEqual(p.cluster_min_mw, {"wind": 1000, "solar": 1000, "battery": 400, "geothermal": 100, "biomass": 500})
 
     def test_area_and_web(self):
         self.assertTrue(profile.DE.in_area("DE111"))
@@ -162,7 +162,8 @@ class DerivedTest(unittest.TestCase):
         self.assertTrue(0 < city["landkreis_weight"] <= 1)
         self.assertGreater(city["spill_div"], 0)
         self.assertGreater(city["spill_min_pop"], 0)
-        self.assertEqual(set(banner["budget"]), {"min", "per_area"})
+        self.assertEqual(set(banner["budget"]), {"min", "per_area", "plate_area"})
+        self.assertEqual(set(banner["budget"]["plate_area"]), {"compact", "full"})
         self.assertGreater(banner["budget"]["min"], 0)
         self.assertGreater(banner["budget"]["per_area"], 0)
         for key, steps, null_ok in (("dot", city["dot"], True), ("tile_visible", city["tile_visible"], False),
@@ -178,13 +179,23 @@ class DerivedTest(unittest.TestCase):
         self.assertEqual((p.projection, p.projection_epsg, p.nuts_version, p.capital), ("laea", 3035, 2024, "DE001MC"))
         self.assertEqual(p.bbox_lonlat, (2.0, 45.0, 19.0, 57.0))  # P10c: Ostrand der Karte bei 160 km Rand rund 18,7°
         self.assertEqual(p.etopo_stride, 1)
-        self.assertEqual(p.plant_min_mw, {"hydro": 100, "coal": 500, "gas": 500, "pumped_storage": 300})
+        self.assertEqual(p.plant_min_mw, {"hydro": 100, "coal": 500, "gas": 500, "oil": 500, "pumped_storage": 300})
         self.assertIs(p.county_banners, True)
         self.assertEqual(len(p.lenses), 22)
         self.assertEqual(p.lenses[0], "density")
         self.assertEqual(p.lenses[-1], "developed")
         # margin_factor, coast_depth_m, relief, urban_min_pct, river_max_rank kalibriert P3d: hier nicht
         # festschreiben; test_r8 rechnet margin_km deshalb mit p.margin_factor * p.radius_km.
+
+    def test_p10d_values(self):
+        # P10d: Wind/Solar 1000 MW Basis (gemessen 500/750/1000), Häfen 30/5 Mio. t (gemessen), Landesrechteck und
+        # Plattenflächen der Banner aus dem Code ins Profil.
+        p = profile.DE
+        self.assertEqual((p.cluster_min_base_mw["wind"], p.cluster_min_base_mw["solar"]), (1000, 1000))
+        self.assertEqual(p.web["port_tiers_t"], [30_000_000, 5_000_000])
+        self.assertEqual(p.country_bbox_lonlat, (5.866, 47.270, 15.042, 55.059))
+        self.assertEqual(p.web["banner"]["budget"], {"min": 6, "per_area": 0.38,
+                                                     "plate_area": {"compact": 170 * 50, "full": 200 * 62}})
 
     def test_raster_umbau_values(self):
         # P10c (docs/research/raster-umbau.md): Kreisgrenzen 1:3 Mio. (1:10 Mio.: 29 Kreise über ±10 % Rasterabweichung,
