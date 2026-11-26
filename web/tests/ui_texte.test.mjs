@@ -5,7 +5,7 @@ import core from "../js/i18n/de.js";
 import ui from "../js/i18n/de_ui.js";
 import { t, setTerms } from "../js/i18n.js";
 import { money, yieldValue } from "../js/format.js";
-import { fmtStat, statDefs, buildReport, count3 } from "../js/ui/yieldReport.js";
+import { fmtStat, statDefs, buildReport, count3, economyYears } from "../js/ui/yieldReport.js";
 import { formatLensValue, formatLensTick, lensTexts, resolutionName } from "../js/ui/lenses.js";
 import { cityTipLine, resourceSource, lensTipHtml } from "../js/ui/tooltip.js";
 import { powerText, energyHtml } from "../js/ui/statePanel.js";
@@ -368,4 +368,27 @@ test("Linsen-Tooltip: NUTS-2- und Raster-Linsen nennen ihre Auflösung unter dem
   }
   const dict = { ...core, ...ui };
   for (const k of ["nuts2", "raster_1km"]) assert.ok(`tip.lens.${k}` in dict, k);
+});
+
+test("Vorläufige Eurostat-Werte: Ertragsberichte sagen es, Jahr aus nation.json (Schlussreview I5)", () => {
+  const data = { nation, states, cities, lenses: lensFile.lenses };
+  assert.equal(economyYears(nation), "2023");
+  for (const key of ["gold", "food", "production", "science", "culture"]) {
+    const rep = buildReport(key, data);
+    const hit = rep.context.filter((c) => /vorläufig/.test(c));
+    assert.equal(hit.length, 1, key);
+    assert.match(hit[0], /2023/);
+    assert.match(hit[0], /nicht je Wert/);
+  }
+  // Einwohner sind nicht betroffen (Bevölkerung 1.1.2025 ist endgültig)
+  assert.ok(!buildReport("population", data).context.some((c) => /vorläufig/.test(c)));
+  // Jahr kommt aus den Daten, nicht aus dem Text
+  const anders = structuredClone(nation);
+  anders.nation.gdp_year = 2024;
+  assert.match(buildReport("gold", { ...data, nation: anders }).context.join("|"), /2023\/2024/);
+  assert.ok(!/20[12]\d/.test(t("rep.provisional")) && !/20[12]\d/.test(t("pedia.yields.flags")));
+  // Almanach: eigener Absatz zu vorläufigen und unsicheren Werten, auch zu den Arbeitslosenquoten
+  assert.match(t("pedia.yields.flags", { y: "2023" }), /vorläufig/);
+  assert.match(t("pedia.yields.flags", { y: "2023" }), /wenig zuverlässig/);
+  assert.match(t("pedia.lenses.flags"), /wenig zuverlässig/);
 });

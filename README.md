@@ -166,6 +166,13 @@ Die Karte ist zum Vergnügen gezeichnet, die Zahlen sind echt. Wo die Spielsprac
   Erwerbstätigen in Land- und Forstwirtschaft, Fischerei; Produktion die im Produzierenden Gewerbe und Bau. Gezählt
   wird **am Arbeitsort**, nicht am Wohnort: Kreisfreie Städte zählen ihre Einpendler mit, das Umland nicht. Eurostat
   rundet Erwerbstätige auf 10 Personen, Summen weichen daher um einige zehn Personen ab.
+- **Vorläufig und wenig zuverlässig.** Bei Eurostat tragen die Erwerbstätigen und das BIP 2023 durchweg die
+  Kennzeichnung „p“ (vorläufig), einzelne Arbeitslosenquoten die Kennzeichnung „u“ (geringe Zuverlässigkeit; 10
+  Werte der Linse). Die Pipeline liest diese Kennzeichen noch nicht mit, die Karte zeigt sie deshalb nicht je Wert;
+  Ertragsbericht und Almanach sagen es allgemein. Die Zahlen können sich bei einer späteren Ausgabe ändern.
+- **Ein Banner einer Metropolregion zeigt die Region.** „Kiel 661 Tsd.“ sind die Einwohner der ganzen Metropolregion
+  (Eurostat-Abgrenzung, mehrere Kreise) unter dem Namen ihres Kernorts, nicht die der Stadt Kiel; Tooltip, Panel und
+  Almanach sagen es („Kiel (Metropolregion)“). Kreisbanner heißen dagegen nach dem Kreis.
 - **Wissenschaft und Kultur gibt es nur für Länder und Bund.** Eurostat veröffentlicht die Branchen Information und
   Kommunikation, freiberufliche und wissenschaftliche Dienstleistungen sowie Kunst und Unterhaltung nicht für
   Kreise; der Versuch mit der Beschäftigtenstatistik der Bundesagentur für Arbeit ist gescheitert (dort nur

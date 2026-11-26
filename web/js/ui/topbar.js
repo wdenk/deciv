@@ -1,7 +1,7 @@
 import { esc } from "../format.js";
 import { t } from "../i18n.js";
 import { icon, glyph } from "./icon.js";
-import { statDefs, fmtStat } from "./yieldReport.js";
+import { statDefs, fmtStat, economyYears } from "./yieldReport.js";
 
 // Die Bundeswerte sind Knöpfe: jeder öffnet seinen Bericht (ui/yieldReport.js, in main.js verdrahtet).
 export function renderTopbar(nation) {
@@ -35,8 +35,7 @@ export function renderTopbar(nation) {
 // (Schlussreview I1); sind die Jahre verschieden, stehen beide da. Fehlt ein Jahr, wird keines erfunden.
 export function standText(nation) {
   const popY = nation.year ?? null;
-  const econ = [...new Set([nation.nation?.employment_year, nation.nation?.gdp_year].filter((y) => y != null))].sort();
-  const econY = econ.join("/");
+  const econY = economyYears(nation);
   const full = [nation.vintage, nation.gdp_vintage ? t("panel.source.gdp", { v: nation.gdp_vintage }) : ""].filter(Boolean).join("; ");
   // Je Teil eine lange und eine kurze Schreibweise (CSS wählt nach Breite: .turn-l / .turn-s); die Jahre sind dieselben.
   const part = (key, y) => ({
@@ -44,8 +43,8 @@ export function standText(nation) {
     html: `<span class="turn-l">${esc(t(key))} <b>${esc(y)}</b></span><span class="turn-s">${esc(t(`${key}.short`))} <b>${esc(y)}</b></span>`,
   });
   let parts = [];
-  if (popY != null && econ.length && econY !== String(popY)) parts = [part("topbar.stand.pop", popY), part("topbar.stand.econ", econY)];
-  else if (popY != null || econ.length) parts = [part("topbar.stand", popY ?? econY)];
+  if (popY != null && econY && econY !== String(popY)) parts = [part("topbar.stand.pop", popY), part("topbar.stand.econ", econY)];
+  else if (popY != null || econY) parts = [part("topbar.stand", popY ?? econY)];
   return { short: parts.map((p) => p.text).join(" · "), html: parts.map((p) => p.html).join(" · "), full };
 }
 

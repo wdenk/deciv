@@ -180,6 +180,7 @@ export default {
   "rep.gold.byindustry": "BIP nach Wirtschaftszweig",
   "rep.mode.gdp": "Größtes BIP",
   "rep.mode.perperson": "Je Einwohner",
+  "rep.provisional": "Bei Eurostat sind die Wirtschaftszahlen {y} (Erwerbstätige, BIP) als vorläufig gekennzeichnet; die Karte zeigt dieses Kennzeichen noch nicht je Wert.",
   "rep.gold.commuter": "BIP am Arbeitsort, Einwohner am Wohnort: Städte mit vielen Einpendlern liegen hoch.",
   "sv.J": "Information und Kommunikation (J)",
   "sv.M": "Freiberufliche, wissenschaftliche und technische Dienstleistungen (M)",
@@ -241,6 +242,8 @@ export default {
   "pedia.yields.workplace": "Alles wird am Arbeitsort gezählt, nicht am Wohnort. Kreisfreie Städte zählen deshalb auch ihre Einpendler, ihr Umland zählt sie nicht; das BIP je Einwohner fällt in Pendlerstädten entsprechend hoch aus.",
   "pedia.yields.stateonly.title": "Wissenschaft und Kultur",
   "pedia.yields.stateonly": "Eurostat veröffentlicht Information und Kommunikation, freiberufliche Dienstleistungen und Kunst, Unterhaltung und Erholung nicht für deutsche Kreise. Wissenschaft und Kultur gibt es darum nur für {l1s} und den Bund; für Städte und Kreise steht „–“, weder eine Null noch ein Rang. Eine Quelle für Beschäftigte nach Branche auf Kreisebene (Bundesagentur für Arbeit) ist in dieser Fassung nicht angeschlossen.",
+  "pedia.yields.flags.title": "Vorläufige und unsichere Werte",
+  "pedia.yields.flags": "Eurostat kennzeichnet die Wirtschaftszahlen {y} (Erwerbstätige und BIP) durchweg als vorläufig und einzelne Arbeitslosenquoten als wenig zuverlässig. Die Karte zeigt diese Kennzeichen noch nicht je Wert; die Zahlen können sich bei einer späteren Ausgabe ändern.",
   "pedia.yields.missing.title": "Fehlende Werte",
   "pedia.yields.missing": "Einkommen, Mieten, Immobilienwerte, Arbeitslosigkeit, Wachstum und BIP nach Branche liegen für Städte und Kreise in dieser Fassung nicht vor und erscheinen als „–“. Verwandte Größen zeigen die Linsen.",
 
@@ -263,6 +266,7 @@ export default {
   "pedia.terrain.foreign.p": "Die Nachbarländer liegen unter einem leichten Nebel: Sie sind zum Kontext zu sehen und nicht im Detail kartiert.",
 
   "pedia.lenses.title": "Linsen",
+  "pedia.lenses.flags": "Bei Eurostat sind einzelne Arbeitslosenquoten als wenig zuverlässig gekennzeichnet; die Karte zeigt dieses Kennzeichen noch nicht je Wert.",
   "pedia.lenses.intro": "Linsen färben die Karte nach einer Kennzahl (Datenstand: {vintage}).",
   "pedia.lenses.res": "Nicht jede Kennzahl gibt es für jedes Hex. Je nach Quelle liegt sie je {l3}, je NUTS-2-Region, je Zelle des 1-km-Rasters oder je Hex vor; die Legende nennt bei jeder Linse die <b>Auflösung</b>. Der Wert einer NUTS-2-Region gilt für alle ihre {l3s} gleichermaßen. Kreiswerte werden im Verhältnis der Probenpunkte (7 je Hex) auf die Felder verteilt; {l3s} ohne eigenes Hex erscheinen nur anteilig in der Färbung benachbarter Felder (der Vorbehalt steht bei der Linse).",
   "pedia.lenses.legend": "Die Legende zeigt, wie viele Felder auf jeden Wert fallen. Mit der Maus über die Skala fahren oder ziehen zeigt nur diesen Bereich auf der Karte.",

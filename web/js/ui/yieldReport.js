@@ -219,6 +219,17 @@ function reportUnemployment(rep, n, st, places) {
   ];
 }
 
+// Jahr(e) der Wirtschaftszahlen (Erwerbstätige employment_year, BIP gdp_year) aus nation.json: „2023“ oder „2023/2024“; "" ohne Jahr.
+export const economyYears = (nation) =>
+  [...new Set([nation?.nation?.employment_year, nation?.nation?.gdp_year].filter((y) => y != null))].sort().join("/");
+
+// Eurostat kennzeichnet Erwerbstätige und BIP des Wirtschaftsjahrs als vorläufig; die Pipeline verwirft das Kennzeichen
+// noch (Schlussreview I5), die Karte kann es nicht je Wert zeigen. Der Hinweis steht deshalb im Bericht.
+const provisionalNote = (nation) => {
+  const y = economyYears(nation);
+  return y ? t("rep.provisional", { y }) : "";
+};
+
 function reportGold(rep, nation, n, st, places) {
   const gdp = (o) => o.gdp ?? o.yields?.gold ?? null;
   const pp = ratio(rep.total, n.population);
@@ -227,6 +238,7 @@ function reportGold(rep, nation, n, st, places) {
   const years = n.gdp_year && popYear && n.gdp_year !== popYear ? t("rep.gold.years", { g: n.gdp_year, p: popYear }) : t("rep.gold.years.same");
   if (pp != null) rep.context.push(t("rep.gold.perperson", { v: money(pp), years }));
   if (n.gdp_year) rep.context.push(t("rep.gold.year", { y: n.gdp_year }));
+  if (provisionalNote(nation)) rep.context.push(provisionalNote(nation));
 
   const rows = Object.entries(n.gdp_by_industry || {})
     .filter(([, v]) => fin(v))
@@ -262,6 +274,7 @@ function reportJobs(rep, def, nation, n, st, places) {
   if (nShare != null) rep.context.push(t("rep.jobs.share", { p: pct(nShare), n: compact(n.employed) }));
   const per1k = ratio(rep.total, n.population);
   if (per1k != null) rep.context.push(t("rep.jobs.per1k", { n: int(Math.round(per1k * 1000)) }));
+  if (provisionalNote(nation)) rep.context.push(provisionalNote(nation));
   if (stateOnly) rep.boards.citiesNote = t("rep.stateonly.cities");
 
   const inds = Array.isArray(def.yield?.industries) ? def.yield.industries : [];
