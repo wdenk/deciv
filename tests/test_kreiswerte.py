@@ -114,6 +114,11 @@ class ReligionTest(unittest.TestCase):
         z = self.rel([(0.1, 0.8, 0.1), (0.1, 0.1, 0.8)])
         self.assertEqual(kreiswerte.zensus_by_county(z, GISCO, PROJ)["DE111"]["religion"], 2)
 
+    def test_index_order_is_the_category_order_of_the_lens(self):
+        """Befund F24: P6c rechnet den Index über LENS_DEFS[religion].categories in die Kategorie-id um."""
+        defn = next(d for d in lenses.LENS_DEFS if d["id"] == "religion")
+        self.assertEqual([c["id"] for c in defn["categories"]], list(kreiswerte.RELIGION_KEYS))
+
     def test_protestant_is_index_one_and_ids_follow_the_lens(self):
         z = self.rel([(0.1, 0.8, 0.1), (0.2, 0.6, 0.2)])
         v = kreiswerte.zensus_by_county(z, GISCO, PROJ)["DE111"]["religion"]
