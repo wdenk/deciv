@@ -1,25 +1,29 @@
+from ..core import profile
 from ..core.geo import bbox_intersects, geojson_lines, geojson_rings, load_geojson
 from ..core.source import Source, SourceInfo
 
 # Pinned to a release tag so the content (and sha256) cannot change under the same URL.
 TAG = "v5.1.2"
 BASE = f"https://raw.githubusercontent.com/nvkelso/natural-earth-vector/{TAG}/geojson"
-BBOX = (-132.0, 20.0, -60.0, 56.0)  # lon/lat window around the lower 48 and the map margin
+BBOX = profile.get().bbox_lonlat  # lon/lat window: map area plus margin (from the profile)
 
 
 class NaturalEarth(Source):
     info = SourceInfo(
         id="natural_earth",
-        title="Natural Earth 1:50m (countries, lakes, rivers)",
+        title="Natural Earth 1:10m (Seen und Flüsse)",
         publisher="Natural Earth",
         homepage="https://www.naturalearthdata.com/",
-        license="Public domain",
-        description="Neighbouring countries (Canada, Mexico, Cuba, the Bahamas; shown fogged), large lakes and major rivers. "
-        f"Files are pinned to the natural-earth-vector release {TAG}.",
-        used_for=["Foreign land (Canada, Mexico, Caribbean)", "Lakes", "Rivers"],
+        license="Gemeinfrei",
+        description="Große Seen und wichtige Flüsse im Kartenfenster um Deutschland, jeweils die globale Ebene und "
+        f"die ergänzende Europa-Ebene. Die Dateien sind an die natural-earth-vector-Version {TAG} gebunden. "
+        "Das Ausland kommt aus GISCO (Quelle gisco_countries).",
+        used_for=["Seen", "Flüsse"],
     )
 
-    FILES = ["ne_50m_admin_0_countries", "ne_50m_lakes", "ne_50m_rivers_lake_centerlines"]
+    FILES = ["ne_10m_lakes", "ne_10m_lakes_europe", "ne_10m_rivers_lake_centerlines", "ne_10m_rivers_europe"]
+    LAKE_FILES = FILES[:2]
+    RIVER_FILES = FILES[2:]
 
     def _path(self, name):
         return f"{TAG}/{name}.geojson"
@@ -32,32 +36,24 @@ class NaturalEarth(Source):
         return load_geojson(self.raw_dir / self._path(name))
 
     def process(self):
-        # Every non-US country with land in the window (Canada, Mexico, Cuba, the Bahamas, Bermuda...),
-        # keeping only its rings there, so foreign coasts inside the map are land rather than sea.
-        countries = []
-        for f in self._features("ne_50m_admin_0_countries"):
-            if f["properties"].get("ADM0_A3") == "USA":
-                continue
-            rings = [r for r in geojson_rings(f["geometry"]) if bbox_intersects(r, BBOX)]
-            if rings:
-                countries.append({"name": f["properties"]["ADMIN"], "rings": rings})
         lakes = []
-        for f in self._features("ne_50m_lakes"):
-            rings = geojson_rings(f["geometry"])
-            if rings and bbox_intersects(rings[0], BBOX):
-                lakes.append({"name": f["properties"].get("name"), "rings": rings})
+        for name in self.LAKE_FILES:
+            for f in self._features(name):
+                rings = geojson_rings(f["geometry"])
+                if rings and bbox_intersects(rings[0], BBOX):
+                    lakes.append({"name": f["properties"].get("name"), "rings": rings})
         rivers = []
-        for f in self._features("ne_50m_rivers_lake_centerlines"):
-            p = f["properties"]
-            for line in geojson_lines(f["geometry"]):
-                if bbox_intersects(line, BBOX):
-                    rivers.append(
-                        {"name": p.get("name"), "rank": p.get("scalerank", 10), "featurecla": p.get("featurecla"), "line": line}
-                    )
+        for name in self.RIVER_FILES:
+            for f in self._features(name):
+                p = f["properties"]
+                for line in geojson_lines(f["geometry"]):
+                    if bbox_intersects(line, BBOX):
+                        rivers.append(
+                            {"name": p.get("name"), "rank": int(p["scalerank"]) if p.get("scalerank") is not None else 10, "featurecla": p.get("featurecla"), "line": line}
+                        )
         return {
-            "vintage": f"Natural Earth {TAG} (1:50m)",
+            "vintage": f"Natural Earth {TAG} (1:10m)",
             "_files": [self._path(n) for n in self.FILES],
-            "countries": countries,
             "lakes": lakes,
             "rivers": rivers,
         }
