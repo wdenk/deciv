@@ -78,10 +78,11 @@ def dataset():
     sources = [{"id": "nuts_stats", "title": "Eurostat", "publisher": "Eurostat", "homepage": "h", "license": "cc-by",
                 "description": "d", "used_for": ["lenses"], "vintage": "2025",
                 "files": [{"file": "a", "url": "u", "retrieved": "t", "sha256": "s", "bytes": 1}]}]
-    resources = {"types": [{"id": "nuclear", "name": "Kernkraft", "category": "energy", "emoji": "*", "icon": "r-n", "color": "#e8d44d",
-                            "unit": "MW", "description": "≥ 1 MW", "source": "nuts_stats"}],
+    resources = {"vintage": "Eurostat, Stand 2025-06-30",
+                 "types": [{"id": "nuclear", "name": "Kernkraft", "category": "energy", "emoji": "*", "icon": "r-n", "color": "#e8d44d",
+                            "unit": "MW", "description": "≥ 1 MW", "source": "nuts_stats", "vintage": "Eurostat, Stand 2025-06-30"}],
                  "items": [{"type": "nuclear", "name": "P", "x": 5.0, "y": 5.0, "cell": 0, "value": 100, "detail": "",
-                            "state": "BW", "cbsa": "DE001MC"}],
+                            "state": "BW", "cbsa": "DE001MC", "source": "nuts_stats"}],
                  "summary": {"note": "nur kartierte Standorte", "national": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}},
                              "states": {"BW": {"nuclear": {"count": 1, "value": 100, "unit": "MW"}}}}}
     county_fields = [{"key": k, "label": label, "format": f, "unit": None, "higher_is": "neutral", "source": "nuts_stats",

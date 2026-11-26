@@ -20,6 +20,11 @@ in Betrieb, in Deutschland (`Land` 84; der Export enthält auch österreichische
 Anlagen) und mit Koordinate zählen mit (Kleinanlagen führen aus Datenschutzgründen oft keine). Lokationen
 mit weniger als 1 MW Summe fallen weg.
 
+Wind steht in `stats.in_operation`, `mapped` und `not_mapped` zusätzlich getrennt als `wind_onshore` und `wind_offshore`
+(`wind` bleibt die Summe; Einheiten exakt, MW auf Rundung, beim Verarbeiten geprüft). Offshore ist eine Einheit mit
+„Windenergie auf See“, Seelage oder Bundesland AWZ (wie das Anlagenkennzeichen `offshore`); Einheiten ganz ohne Lageangabe
+werden an Land gebucht und in `stats.wind_unclear` gezählt.
+
 XML-Sicherheit: Gelesen wird mit dem Expat-Parser aus der Standardbibliothek (`xml.parsers.expat`)
 unmittelbar, ohne Baum. Jede DOCTYPE-Deklaration (und damit jede Entity-Definition) bricht mit einem
 Fehler ab; externe Entities werden nie aufgelöst, die Dateien des Exports haben keinen DOCTYPE.
@@ -82,6 +87,8 @@ EXPECTED_CODES: dict[str, str] = {
 IN_OPERATION = "35"
 GERMANY = "84"
 OFFSHORE_WIND = "889"  # WindAnLandOderAufSee
+ONSHORE_WIND = "888"  # WindAnLandOderAufSee: „Windenergie an Land“
+WIND_PARTS = ("wind_onshore", "wind_offshore")  # Teilsummen von `wind` in stats.in_operation, mapped und not_mapped
 AWZ = "1416"  # Bundesland „Ausschließliche Wirtschaftszone“
 
 # Gruppe (Dateiname ohne _<n>.xml) -> Pflichtgruppe. Verbrennung und Kernkraft fehlen mit Absicht.
@@ -312,10 +319,10 @@ class Mastr(Source):
             total = sum(v["mw"] for v in a["fuels"].values())
             if total < MIN_PLANT_MW:
                 dropped("Lokationen unter 1 MW (Anzahl Lokationen)")
-                for cat, v in a["fuels"].items():
+                for cat, v in [*a["fuels"].items(), *a["parts"].items()]:
                     _reject(stats, cat, "Lokation unter 1 MW", v["mw"], v["units"], locations=1)
                 continue
-            for cat, v in a["fuels"].items():
+            for cat, v in [*a["fuels"].items(), *a["parts"].items()]:
                 m = mapped.setdefault(cat, {"units": 0, "mw": 0.0, "plants": 0})
                 m["units"] += v["units"]
                 m["mw"] += v["mw"]
@@ -347,12 +354,22 @@ class Mastr(Source):
         for cat in mapped:
             if cat not in stats["in_operation"]:
                 raise ValueError(f"Abdeckung {cat}: kartiert, aber nicht in Betrieb gezählt")
+        # Wind ist die Summe aus Land und See: Einheiten exakt, MW auf Rundung (je Tabelle)
+        for name, table in (("in_operation", stats["in_operation"]), ("mapped", mapped), ("not_mapped", stats["not_mapped"])):
+            w, on, off = (table.get(k, {"units": 0, "mw": 0.0}) for k in ("wind", *WIND_PARTS))
+            if w["units"] != on["units"] + off["units"] or abs(w["mw"] - on["mw"] - off["mw"]) > 1e-6 * max(1.0, w["mw"]):
+                raise ValueError(f"{name}: wind {w} != wind_onshore {on} + wind_offshore {off}")
         stats["in_operation"] = _rounded(stats["in_operation"])
         stats["not_mapped"] = _rounded(stats["not_mapped"])
         stats["mapped"] = _rounded(mapped)
+        if "wind_unclear" in stats:
+            stats["wind_unclear"] = {"units": stats["wind_unclear"]["units"], "mw": round(stats["wind_unclear"]["mw"], 3)}
+        else:
+            stats["wind_unclear"] = {"units": 0, "mw": 0.0}
         stats["plants"] = len(plants)
-        stats["plants_by_category"] = {c: m["plants"] for c, m in sorted(mapped.items())}
-        stats["mw_by_category"] = {c: round(m["mw"], 1) for c, m in sorted(mapped.items())}
+        # je Kategorie (ohne die Teilsummen von Wind, die wind schon enthält)
+        stats["plants_by_category"] = {c: m["plants"] for c, m in sorted(mapped.items()) if c not in WIND_PARTS}
+        stats["mw_by_category"] = {c: round(m["mw"], 1) for c, m in sorted(mapped.items()) if c not in WIND_PARTS}
         return {
             "stand": stand,
             "mw_basis": "netto",
@@ -385,37 +402,54 @@ class Mastr(Source):
             kw = dot_number(u.get("Bruttoleistung"))
             fallback = kw is not None
         mw = kw / 1000.0 if kw is not None and kw > 0 else 0.0  # der Export führt kW
-        _tally(stats["in_operation"], cat, mw)  # Bundessumme: unabhängig von Koordinate und Mindestgröße
+        part = None  # Wind: zusätzlich unter wind_onshore / wind_offshore gezählt (`wind` bleibt die Summe)
+        if cat == "wind":
+            part, unclear = wind_part(u)
+            if unclear:
+                _tally(stats.setdefault("wind_unclear", {"units": 0, "mw": 0.0}), None, mw)
+        cats = (cat, part) if part else (cat,)
+        for c in cats:
+            _tally(stats["in_operation"], c, mw)  # Bundessumme: unabhängig von Koordinate und Mindestgröße
+
+        def reject(reason: str) -> None:
+            for c in cats:
+                _reject(stats, c, reason, mw)
+
         if stats_only:
-            _reject(stats, cat, NOT_MAPPED_STATS_ONLY, mw)
+            reject(NOT_MAPPED_STATS_ONLY)
             return
         if carrier is None:
             dropped("Energieträger nicht abgebildet")
-            _reject(stats, cat, "Energieträger nicht abgebildet", mw)
+            reject("Energieträger nicht abgebildet")
             return
         if mw <= 0:
             dropped("ohne Leistung")
-            _reject(stats, cat, "ohne Leistung", mw)
+            reject("ohne Leistung")
             return
         lon, lat = dot_number(u.get("Laengengrad")), dot_number(u.get("Breitengrad"))
         if lon is None or lat is None:
             dropped("ohne Koordinate")
-            _reject(stats, cat, "ohne Koordinate", mw)
+            reject("ohne Koordinate")
             return
         if not (LON_RANGE[0] <= lon <= LON_RANGE[1] and LAT_RANGE[0] <= lat <= LAT_RANGE[1]):
             dropped("Koordinate außerhalb Deutschlands")
-            _reject(stats, cat, "fehlerhafte Koordinate (außerhalb Deutschlands)", mw)
+            reject("fehlerhafte Koordinate (außerhalb Deutschlands)")
             return
         key = u.get("LokationMaStRNummer") or u.get("EinheitMastrNummer")
         if not key:
             dropped("ohne Lokation und Nummer")
-            _reject(stats, cat, "ohne Lokation und Nummer", mw)
+            reject("ohne Lokation und Nummer")
             return
         if fallback:
             stats["brutto_fallback_units"] += 1
         a = locs.get(key)
         if a is None:
-            a = locs[key] = {"lon": 0.0, "lat": 0.0, "n": 0, "fuels": {}, "offshore": False, "best": -1.0, "name": ""}
+            a = locs[key] = {"lon": 0.0, "lat": 0.0, "n": 0, "fuels": {}, "parts": {}, "offshore": False, "best": -1.0,
+                             "name": ""}
+        if part:
+            pt = a["parts"].setdefault(part, {"mw": 0.0, "units": 0})
+            pt["mw"] += mw
+            pt["units"] += 1
         a["lon"] += lon
         a["lat"] += lat
         a["n"] += 1
@@ -435,8 +469,19 @@ class Mastr(Source):
             a["name"] = u.get("NameWindpark") or u.get("NameStromerzeugungseinheit") or u.get("Ort") or ""
 
 
-def _tally(table: dict, cat: str, mw: float, units: int = 1) -> None:
-    t = table.setdefault(cat, {"units": 0, "mw": 0.0})
+def wind_part(u: dict) -> tuple[str, bool]:
+    """(Teilkategorie, Lage unklar) einer Windeinheit. Auf See, wenn `WindAnLandOderAufSee` „auf See“ nennt, eine
+    `Seelage` gesetzt ist oder das Bundesland die Ausschließliche Wirtschaftszone ist (dieselbe Regel wie für das
+    Anlagenkennzeichen `offshore`). Fehlt jede Lageangabe (weder „an Land“ noch „auf See“ noch Seelage/AWZ), ist die Lage
+    unklar: die Einheit wird an Land gebucht (die große Mehrheit; Parks auf See sind immer mit 889 eingetragen), aber in
+    `stats.wind_unclear` gezählt, damit die Annahme sichtbar bleibt."""
+    if u.get("WindAnLandOderAufSee") == OFFSHORE_WIND or u.get("Seelage") or u.get("Bundesland") == AWZ:
+        return "wind_offshore", False
+    return "wind_onshore", u.get("WindAnLandOderAufSee") != ONSHORE_WIND
+
+
+def _tally(table: dict, cat: str | None, mw: float, units: int = 1) -> None:
+    t = table if cat is None else table.setdefault(cat, {"units": 0, "mw": 0.0})
     t["units"] += units
     t["mw"] += mw
 
