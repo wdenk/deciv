@@ -86,9 +86,9 @@ reconciles the document with the built files.
 ```jsonc
 {
   "version": 3,
-  "grid": {"radius": 8, "cols": 105, "rows": 140},        // radius = profile radius_km; cols/rows from the area + margin
-  "width": 1456.0, "height": 1700.0, "margin": 64,       // map km; margin = profile margin_km (start 8·R)
-  "projection": {"min_x": 4031.2, "max_y": 3551.6, "margin": 64, "kind": "laea", "epsg": 3035,
+  "grid": {"radius": 8, "cols": 71, "rows": 100},         // radius = profile radius_km; cols/rows from the area + margin
+  "width": 960.7, "height": 1186.0, "margin": 160,       // map km; margin = profile margin_km (20·R since P10c)
+  "projection": {"min_x": 4031.6, "max_y": 3550.1, "margin": 160, "kind": "laea", "epsg": 3035,
                  "params": {"lat0": 52.0, "lon0": 10.0, "false_easting": 4321000.0, "false_northing": 3210000.0,
                             "a": 6378137.0, "inv_f": 298.257222101}},   // = MapProjection.to_dict(); MapProjection(**p) restores it
   "profile": {"id": "de", "radius": 8.0,
