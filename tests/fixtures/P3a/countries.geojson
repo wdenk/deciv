@@ -1,0 +1,144 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "CNTR_ID": "DE",
+    "NAME_ENGL": "Germany",
+    "NAME_GERM": "Deutschland"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       6,
+       48
+      ],
+      [
+       14,
+       48
+      ],
+      [
+       14,
+       56
+      ],
+      [
+       6,
+       56
+      ],
+      [
+       6,
+       48
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "CNTR_ID": "FR",
+    "NAME_ENGL": "France",
+    "NAME_GERM": "Frankreich"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       0,
+       44
+      ],
+      [
+       5,
+       44
+      ],
+      [
+       5,
+       49
+      ],
+      [
+       0,
+       49
+      ],
+      [
+       0,
+       44
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "CNTR_ID": "NL",
+    "NAME_ENGL": "Netherlands"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       4,
+       51
+      ],
+      [
+       6,
+       51
+      ],
+      [
+       6,
+       53
+      ],
+      [
+       4,
+       53
+      ],
+      [
+       4,
+       51
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "CNTR_ID": "PT",
+    "NAME_ENGL": "Portugal",
+    "NAME_GERM": "Portugal"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -9,
+       38
+      ],
+      [
+       -7,
+       38
+      ],
+      [
+       -7,
+       40
+      ],
+      [
+       -9,
+       40
+      ],
+      [
+       -9,
+       38
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}
