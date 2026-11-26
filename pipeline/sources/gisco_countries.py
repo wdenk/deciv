@@ -1,10 +1,15 @@
 from ..core import profile
 from ..core.geo import geojson_rings, load_geojson
 from ..core.source import Source, SourceInfo
+from .gisco_nuts import scale, scale_label
 
 YEAR = 2024
-FILE = f"CNTR_RG_10M_{YEAR}_4326.geojson"
-URL = f"https://gisco-services.ec.europa.eu/distribution/v2/countries/geojson/{FILE}"
+BASE = "https://gisco-services.ec.europa.eu/distribution/v2/countries/geojson"
+
+
+def file(prof: profile.Profile | None = None) -> str:
+    """Dateiname im GISCO-Maßstab des Profils (derselbe wie für die NUTS-Regionen)."""
+    return f"CNTR_RG_{scale(prof)}_{YEAR}_4326.geojson"
 
 
 def _overlaps(ring, bbox) -> bool:
@@ -17,7 +22,7 @@ def _overlaps(ring, bbox) -> bool:
 class GiscoCountries(Source):
     info = SourceInfo(
         id="gisco_countries",
-        title="GISCO Länder (1:10 Mio.)",
+        title=f"GISCO Länder ({scale_label()})",
         publisher="Eurostat GISCO (Geographic Information System of the Commission)",
         homepage="https://ec.europa.eu/eurostat/web/gisco/geodata/administrative-units/countries",
         license="Eurostat/GISCO-Nutzungsbedingungen (Quellenangabe © EuroGeographics für die Verwaltungsgrenzen); nicht geprüft",
@@ -27,12 +32,12 @@ class GiscoCountries(Source):
     )
 
     def fetch(self, force=False):
-        self.download(URL, FILE, force=force)
+        self.download(f"{BASE}/{file()}", file(), force=force)
 
     def process(self):
         p = profile.get()
         countries = []
-        for f in load_geojson(self.raw_dir / FILE):
+        for f in load_geojson(self.raw_dir / file()):
             props = f["properties"]
             if props["CNTR_ID"] == p.country:
                 continue
@@ -40,4 +45,4 @@ class GiscoCountries(Source):
             if rings:
                 countries.append({"id": props["CNTR_ID"], "name": props.get("NAME_GERM") or props["NAME_ENGL"], "rings": rings})
         countries.sort(key=lambda c: c["id"])
-        return {"vintage": f"GISCO Länder {YEAR}, 1:10 Mio.", "_files": [FILE], "countries": countries}
+        return {"vintage": f"GISCO Länder {YEAR}, {scale_label()}", "_files": [file()], "countries": countries}

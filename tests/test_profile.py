@@ -176,7 +176,7 @@ class DerivedTest(unittest.TestCase):
     def test_start_values(self):
         p = profile.DE
         self.assertEqual((p.projection, p.projection_epsg, p.nuts_version, p.capital), ("laea", 3035, 2024, "DE001MC"))
-        self.assertEqual(p.bbox_lonlat, (2.0, 45.0, 18.0, 57.0))
+        self.assertEqual(p.bbox_lonlat, (2.0, 45.0, 19.0, 57.0))  # P10c: Ostrand der Karte bei 160 km Rand rund 18,7°
         self.assertEqual(p.etopo_stride, 1)
         self.assertEqual(p.plant_min_mw, {"hydro": 100, "coal": 500, "gas": 500, "pumped_storage": 300})
         self.assertIs(p.county_banners, True)
@@ -185,6 +185,14 @@ class DerivedTest(unittest.TestCase):
         self.assertEqual(p.lenses[-1], "developed")
         # margin_factor, coast_depth_m, relief, urban_min_pct, river_max_rank kalibriert P3d: hier nicht
         # festschreiben; test_r8 rechnet margin_km deshalb mit p.margin_factor * p.radius_km.
+
+    def test_raster_umbau_values(self):
+        # P10c (docs/research/raster-umbau.md): Kreisgrenzen 1:3 Mio. (1:10 Mio.: 29 Kreise über ±10 % Rasterabweichung,
+        # 1:3 Mio.: 0) und 20·R = 160 km Kartenrand (breiterer Auslauf; Kalibrier- und Stadtpunkte PASS).
+        p = profile.DE
+        self.assertEqual(p.gisco_scale, "03M")
+        self.assertEqual(p.margin_factor, 20.0)
+        self.assertEqual(p.margin_km, 160.0)
 
     def test_projection_params_match_geo_defaults(self):
         from pipeline.core.geo import LAEA, MapProjection

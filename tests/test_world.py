@@ -585,7 +585,9 @@ class CalibrationCheckTest(unittest.TestCase):
 
     def test_points_off_the_map_are_notes(self):
         w = self.make_world()
-        w["projection"]["min_x"] += 200  # the map starts 200 km further east: Feldberg (8° E) and Köln fall off
+        # The map starts 136 km east of the westernmost point (Köln) instead of margin_km west of it: Feldberg (8° E,
+        # about 75 km east of Köln) and Köln fall off. P10c: the shift follows the margin (was 200 at margin 64).
+        w["projection"]["min_x"] += profile.DE.margin_km + 136
         out = self.run_check(w)
         self.assertIn(("NOTE", "Kalibrierpunkt Feldberg (Schwarzwald): außerhalb der Karte, nicht geprüft"), out)
         self.assertIn(("NOTE", "Stadtpunkt Köln: außerhalb der Karte, nicht geprüft"), out)
