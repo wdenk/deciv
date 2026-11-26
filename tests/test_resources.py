@@ -125,7 +125,8 @@ class NamesTest(unittest.TestCase):
 
 SOURCES = {
     "mastr": {"stand": "2026-11-26", "mw_basis": "netto", "source": "mastr",
-              "stats": {"in_operation": {"wind": {"units": 100, "mw": 1000.0}, "solar": {"units": 900, "mw": 5000.0},
+              "stats": {"in_operation": {"wind": {"units": 110, "mw": 1300.0}, "wind_onshore": {"units": 100, "mw": 1000.0},
+                                         "wind_offshore": {"units": 10, "mw": 300.0}, "solar": {"units": 900, "mw": 5000.0},
                                          "coal_hard": {"units": 5, "mw": 1500.0}, "coal_lignite": {"units": 4, "mw": 1400.0},
                                          "gas": {"units": 500, "mw": 3600.0}, "oil": {"units": 80, "mw": 700.0}},
                         "mapped": {"wind": {"units": 90, "mw": 990.5, "plants": 40}}},
@@ -316,8 +317,8 @@ class TypeDocsTest(unittest.TestCase):
         self.assertEqual((wind["shown"]["mw"], wind["shown"]["sites"]), (60, 1))  # W2 liegt unter der Schwelle
         self.assertEqual((sea["mapped"]["mw"], sea["mapped"]["plants"]), (300.0, 1))
         self.assertEqual((sea["shown"]["mw"], sea["shown"]["sites"]), (300, 1))
-        self.assertIn("Wind an Land und auf See zusammen", wind["in_operation"]["scope"])
-        self.assertEqual(sea["in_operation"]["mw"], 1000.0)  # das MaStR trennt die Bundessumme nicht
+        self.assertEqual((sea["in_operation"]["mw"], sea["in_operation"]["units"]), (300.0, 10))  # getrennt, nicht 1.300
+        self.assertNotIn("scope", wind["in_operation"])
         for stage in (wind["in_operation"], wind["mapped"], wind["shown"]):
             self.assertTrue(stage["label"])
         self.assertIsNone(self.types["hydro"]["mapped"])
@@ -333,6 +334,14 @@ class TypeDocsTest(unittest.TestCase):
         # OPSD (2020) und MaStR (heute) sind verschiedene Stände: bei Kohle darf `mapped` über `in_operation` liegen
         self.assertNotEqual(self.types["coal_plant"]["mapped"]["source"], self.types["coal_plant"]["in_operation"]["source"])
 
+    def test_in_operation_over_all_types_of_one_source_does_not_count_twice(self):
+        stats = SOURCES["mastr"]["stats"]["in_operation"]
+        federal = sum(v["mw"] for k, v in stats.items() if k != "wind")  # `wind` ist die Summe von Land und See
+        total = sum(t["in_operation"]["mw"] for t in self.types.values() if t["in_operation"])
+        self.assertEqual(total, federal)
+        self.assertEqual(self.types["wind"]["in_operation"]["mw"] + self.types["wind_offshore"]["in_operation"]["mw"],
+                         stats["wind"]["mw"])
+
     def test_shown_equals_the_national_summary(self):
         summary = resources.summarize(self.items, list(self.types.values()))["national"]
         for tid, t in self.types.items():
@@ -340,7 +349,8 @@ class TypeDocsTest(unittest.TestCase):
 
     def test_description_names_the_shown_power_and_says_the_rest_is_below_the_threshold(self):
         d = self.types["wind"]["description"]
-        self.assertIn("Bundesweit sind 1.000 MW (Wind an Land und auf See zusammen) in Betrieb", d)
+        self.assertIn("Bundesweit sind 1.000 MW in Betrieb", d)
+        self.assertIn("Bundesweit sind 300 MW in Betrieb", self.types["wind_offshore"]["description"])
         self.assertIn("davon haben 90 MW eine veröffentlichte Koordinate", d)
         self.assertIn("Als Symbol gezeigt werden 60 MW in 1 Standort", d)
         self.assertIn("liegt unter der Schwelle von 51 MW", d)

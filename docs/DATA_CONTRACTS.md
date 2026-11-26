@@ -412,8 +412,9 @@ The plants come from **two sources with different data stands**:
   `coverage_note`. None of them is a national stock of Germany; only `shown` is on the map:
   * `in_operation` = `{"mw", "units", "source", "vintage", "label"}` (or `null`): all units in operation, federal total,
     from MaStR (`stats.in_operation`), also for coal, gas and oil (their **current** value, to be read next to the 2020
-    data of the map); for both wind types the total of onshore and offshore together (MaStR does not split it), flagged
-    by `"scope"`.
+    data of the map). Wind is split at the source: `wind` (onshore) takes `stats.in_operation.wind_onshore`,
+    `wind_offshore` takes `stats.in_operation.wind_offshore` (the interim keeps `wind` as their sum), so the
+    `in_operation.mw` over all types of one source never counts a unit twice.
   * `mapped` = `{"mw", "plants", "source", "vintage", "label"}` (or `null`): the plants with coordinates that the map is
     built from (MaStR: from 1 MW per location; OPSD: the conventional plants), summed over the source plants whether or
     not they become a symbol. For coal it comes from OPSD 2020 and can exceed `in_operation` (MaStR today); for the

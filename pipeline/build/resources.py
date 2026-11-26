@@ -443,7 +443,12 @@ STAGE_LABEL = {
     "mapped": "mit Koordinate in den Quelldaten der Karte (MaStR: ab 1 MW je Lokation; OPSD: Kraftwerke mit Block-Koordinate)",
     "shown": "als Symbol auf der Karte gezeigt (Standorte über der Schwelle des Typs)",
 }
-WIND_SCOPE = "Wind an Land und auf See zusammen (das MaStR trennt die Bundessumme nicht)"
+
+
+def stat_key(t: dict) -> str:
+    """Schlüssel der Bundessumme in mastr.stats.in_operation: Wind getrennt in wind_onshore und wind_offshore."""
+    return ("wind_offshore" if t["offshore"] else "wind_onshore") if t["fuel"] == "wind" else t["fuel"]
+
 
 
 def _stat(stats: dict, *path):
@@ -477,17 +482,15 @@ def shown_totals(items: list[dict]) -> dict[str, dict]:
 
 def coverage(t: dict, sources: dict[str, dict], plants: list[dict], items: list[dict]) -> tuple[dict | None, dict | None, dict]:
     """(in_operation, mapped, shown) eines Typs. `in_operation`: Bundessumme aller Einheiten in Betrieb laut MaStR (auch
-    ohne Koordinate und Kleinanlagen; bei Wind an Land und auf See zusammen), `mapped`: Leistung der Quellanlagen mit
+    ohne Koordinate und Kleinanlagen; Wind getrennt nach an Land und auf See), `mapped`: Leistung der Quellanlagen mit
     Koordinate, `shown`: Leistung und Zahl der Symbole auf der Karte."""
     mastr_stats = sources["mastr"].get("stats") or {}
-    cats = IN_OPERATION_CATS.get(t["fuel"], (t["fuel"],)) if t["source"] == "opsd" else (t["fuel"],)
+    cats = IN_OPERATION_CATS.get(t["fuel"], (t["fuel"],)) if t["source"] == "opsd" else (stat_key(t),)
     rows = [_stat(mastr_stats, "in_operation", c) for c in cats]
     in_op = None
     if all(rows):
         in_op = {"mw": round(sum(r["mw"] for r in rows), 1), "units": sum(r["units"] for r in rows),
                  "source": "mastr", "vintage": stand_label("mastr", sources), "label": STAGE_LABEL["in_operation"]}
-        if t["fuel"] == "wind":
-            in_op["scope"] = WIND_SCOPE
     mine = mapped_totals(plants).get(t["id"])
     mapped = mine and {"mw": round(mine["mw"], 1), "plants": mine["plants"], "source": t["source"],
                        "vintage": stand_label(t["source"], sources), "label": STAGE_LABEL["mapped"]}
@@ -527,9 +530,8 @@ def describe(t: dict, limit: int, prof, in_op: dict | None, mapped: dict | None,
                  if shown["sites"] else "Als Symbol gezeigt wird nichts")
     under = f"der Rest der kartierten Anlagen liegt unter der Schwelle von {limit} MW je Hexfeld."
     if t["source"] == "mastr":
-        scope = " (Wind an Land und auf See zusammen)" if t["fuel"] == "wind" else ""
         if in_op and mapped:
-            text += (f" Bundesweit sind {_de(in_op['mw'])} MW{scope} in Betrieb; davon haben {_de(mapped['mw'])} MW eine "
+            text += (f" Bundesweit sind {_de(in_op['mw'])} MW in Betrieb; davon haben {_de(mapped['mw'])} MW eine "
                      f"veröffentlichte Koordinate (ab 1 MW je Lokation). {shown_txt}, {under}")
         elif mapped:
             text += (f" {_de(mapped['mw'])} MW haben eine veröffentlichte Koordinate (ab 1 MW je Lokation). "
@@ -632,8 +634,7 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
         if mapped and in_op and mapped.get("source") == in_op.get("source") and mapped["mw"] > in_op["mw"] + 0.1:
             out.append(("FAIL", f"{tid}: mit Koordinate {_de(mapped['mw'])} MW > in Betrieb {_de(in_op['mw'])} MW"))
         if in_op and mapped and shown:
-            scope = " (Wind an Land und auf See zusammen)" if "scope" in in_op else ""
-            out.append(("NOTE", f"{tid}: in Betrieb {_de(in_op['mw'])} MW{scope}, mit Koordinate {_de(mapped['mw'])} MW, "
+            out.append(("NOTE", f"{tid}: in Betrieb {_de(in_op['mw'])} MW, mit Koordinate {_de(mapped['mw'])} MW, "
                                 f"als Symbol gezeigt {_de(shown['mw'])} MW ({shown['sites']} Standorte); der Rest liegt "
                                 "unter der Bündelschwelle"))
     source_of = {t.get("id"): t.get("source") for t in types}
