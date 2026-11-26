@@ -257,8 +257,11 @@ def check_world(r: Report, w) -> dict | None:
 
     if ok and r.count("FAIL") == fails_before:
         r.ok(f"world.json: {g['cols']}×{g['rows']} grid, {len(states)} states, {len(counties)} counties, {len(rivers)} rivers")
+    county = w.get("county")
+    county_ok = isinstance(county, list) and len(county) == n and all(is_int(v) for v in county)
     return {
-        "n": n, "grid": g, "owner": owner if owner_ok else None, "states": states, "counties": counties,
+        "n": n, "grid": g, "owner": owner if owner_ok else None, "county": county if county_ok else None,
+        "states": states, "counties": counties,
         "width": w.get("width"), "height": w.get("height"), "rivers": rivers,
     }
 
@@ -830,8 +833,26 @@ def quality_cities(r: Report, ctx: dict, cities: list) -> None:
         (r.warn if wet else r.ok)(f"cities on non-land cells: {len(wet)}" + (f" ({_sample([n for n, _ in wet], 8)})" if wet else ""))
     by_cell = defaultdict(list)
     for c in cities:
-        by_cell[c.get("cell")].append(c.get("name"))
-    shared = {cell: names for cell, names in by_cell.items() if len(names) > 1}
+        by_cell[c.get("cell")].append(c)
+    # A county banner whose county owns no hex (smaller than a cell) may share the cell of a neighbour when no free
+    # hex of its county is within reach (rule of package P5b): a NOTE with every name, not a WARN.
+    county = ctx.get("county")
+    owned = {k for k in county if k >= 0} if county else None
+    index = {c.get("geoid"): k for k, c in enumerate(ctx["counties"]) if isinstance(c, dict)}
+
+    def homeless(c) -> bool:
+        cs = c.get("counties")
+        return (owned is not None and c.get("metro") is False and isinstance(cs, list) and len(cs) == 1
+                and index.get(cs[0]) not in owned)
+
+    shared, fallback = {}, {}
+    for cell, rows in by_cell.items():
+        if len(rows) > 1:
+            names = [row.get("name") for row in rows]
+            (fallback if sum(not homeless(row) for row in rows) <= 1 else shared)[cell] = names
+    if fallback:
+        r.note(f"cells shared because a county banner's county has no hex of its own: {len(fallback)} "
+               f"({', '.join('+'.join(map(str, v)) for v in fallback.values())})")
     (r.warn if shared else r.ok)(
         f"cells holding more than one city: {len(shared)}" + (f" ({_sample(['+'.join(v) for v in shared.values()], 6)})" if shared else ""))
 
