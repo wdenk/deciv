@@ -65,6 +65,9 @@ class Profile:
     state_capitals: tuple
     plant_min_mw: dict
     cluster_min_base_mw: dict
+    # Korrekturrunde 1 (P10d): Typ → MW mit Koordinate, ab denen ein Land mindestens ein Symbol dieses Typs zeigen soll
+    # (resources.check WARN sonst); die Bündelschwelle ist so gewählt, dass das in `de` gilt.
+    cluster_state_min_mw: dict
     airport_classes: tuple
     county_banners: bool
     lenses: tuple
@@ -151,10 +154,14 @@ DE = Profile(
         ("DEE03", "Magdeburg"), ("DEF02", "Kiel"), ("DEG01", "Erfurt"),
     ),
     plant_min_mw={"hydro": 100, "coal": 500, "gas": 500, "oil": 500, "pumped_storage": 300},
-    # Basis bei 25 km Radius, skaliert mit (R/25)²: bei R = 8 km also 102 MW für Wind und Solar. Wind und Solar 1000
-    # (P10d, gemessen 500/750/1000): 181 Wind- und 62 Solarsymbole statt 475/211, Landhexe mit Symbol 13 % statt 31 %
-    # (Schleswig-Holstein 36 % statt 57 %); die 25 Offshore-Parks bleiben. Biomasse wie bisher 500 (2 Standorte).
-    cluster_min_base_mw={"wind": 1000, "solar": 1000, "battery": 400, "geothermal": 100, "biomass": 500},
+    # Basis bei 25 km Radius, skaliert mit (R/25)²: bei R = 8 km Wind 82, Solar 92, Wind auf See 102 MW. Gewählt in
+    # P10d, Korrekturrunde 1, nach der Tabelle je Land (Bericht): die höchste Schwelle, bei der jedes Land mit
+    # mindestens 1.000 MW mit Koordinate noch ein Symbol des Typs zeigt (kleinstes größtes Bündel: Wind BW 86 MW, Solar
+    # TH 94 MW), auf runde Basiswerte abgerundet. Ergebnis: 257 Wind-, 73 Solarsymbole (500: 475/211), Landhexe mit
+    # Symbol in Schleswig-Holstein 42 % (500: 57 %). Wind auf See mit eigenem Schlüssel (25 Parks), Biomasse 500.
+    cluster_min_base_mw={"wind": 800, "solar": 900, "battery": 400, "geothermal": 100, "biomass": 500,
+                         "wind_offshore": 1000},
+    cluster_state_min_mw={"wind": 1000, "solar": 1000},
     airport_classes=(("L", 10_000_000), ("M", 2_000_000), ("S", 200_000), ("N", 1)),
     county_banners=True,
     lenses=(

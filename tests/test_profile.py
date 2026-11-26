@@ -128,7 +128,8 @@ class DerivedTest(unittest.TestCase):
         self.assertEqual(p.margin_km, p.margin_factor * 8.0)  # Start: 64.0
         self.assertAlmostEqual(p.raster_step_km, 0.6667, places=4)
         self.assertEqual(p.label_km, (4.48, 35.2))
-        self.assertEqual(p.cluster_min_mw, {"wind": 102, "solar": 102, "battery": 41, "geothermal": 10, "biomass": 51})
+        self.assertEqual(p.cluster_min_mw, {"wind": 82, "solar": 92, "battery": 41, "geothermal": 10, "biomass": 51,
+                                            "wind_offshore": 102})
         self.assertFalse(hasattr(p, "offshore_rings"))  # P10d: seit P8b ungenutzt, entfernt
         self.assertFalse(hasattr(p, "offshore_reach_km"))
 
@@ -137,7 +138,8 @@ class DerivedTest(unittest.TestCase):
         self.assertEqual(p.margin_km, 200.0)
         self.assertAlmostEqual(p.raster_step_km, 2.0833, places=4)
         self.assertEqual(p.label_km, (14.0, 110.0))
-        self.assertEqual(p.cluster_min_mw, {"wind": 1000, "solar": 1000, "battery": 400, "geothermal": 100, "biomass": 500})
+        self.assertEqual(p.cluster_min_mw, {"wind": 800, "solar": 900, "battery": 400, "geothermal": 100, "biomass": 500,
+                                            "wind_offshore": 1000})
 
     def test_area_and_web(self):
         self.assertTrue(profile.DE.in_area("DE111"))
@@ -191,7 +193,10 @@ class DerivedTest(unittest.TestCase):
         # P10d: Wind/Solar 1000 MW Basis (gemessen 500/750/1000), Häfen 30/5 Mio. t (gemessen), Landesrechteck und
         # Plattenflächen der Banner aus dem Code ins Profil.
         p = profile.DE
-        self.assertEqual((p.cluster_min_base_mw["wind"], p.cluster_min_base_mw["solar"]), (1000, 1000))
+        # Korrekturrunde 1: Wind 800, Solar 900 (je Land gemessen), Wind auf See mit eigenem Schlüssel
+        self.assertEqual((p.cluster_min_base_mw["wind"], p.cluster_min_base_mw["solar"]), (800, 900))
+        self.assertEqual(p.cluster_min_base_mw["wind_offshore"], 1000)
+        self.assertEqual(p.cluster_state_min_mw, {"wind": 1000, "solar": 1000})
         self.assertEqual(p.web["port_tiers_t"], [30_000_000, 5_000_000])
         self.assertEqual(p.country_bbox_lonlat, (5.866, 47.270, 15.042, 55.059))
         self.assertEqual(p.web["banner"]["budget"], {"min": 6, "per_area": 0.38,
