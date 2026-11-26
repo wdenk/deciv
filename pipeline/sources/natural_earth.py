@@ -1,3 +1,5 @@
+import re
+
 from ..core import profile
 from ..core.geo import bbox_intersects, geojson_lines, geojson_rings, load_geojson
 from ..core.source import Source, SourceInfo
@@ -59,21 +61,39 @@ class NaturalEarth(Source):
         }
 
 
+ROUTE_TOKEN = re.compile(r"^[AB]\d+$")
+
+
+def route_token(props: dict) -> str | None:
+    """German route number ("A7", "B3") from Natural Earth's route fields, else None.
+
+    In Europe `name` is the E-road number (E 45), the national numbers sit in `routeraw` ("E45 A7") and `local`.
+    Tokens "A<n>" and "B<n>" are the Autobahn and Bundesstraße numbers; the same tokens exist in other
+    countries (Austria A 1), which the builder drops because it keeps only links on German land.
+    """
+    for field in ("local", "routeraw"):
+        for token in str(props.get(field) or "").split():
+            if ROUTE_TOKEN.match(token):
+                return token
+    return None
+
+
 class NaturalEarthRoads(Source):
-    """Natural Earth 1:10m roads and railroads (tile improvements). A separate source from the 1:50m set so the
-    map's land and water (which the `world` builder reads) do not depend on these two ~45 MB files."""
+    """Natural Earth 1:10m Straßen und Eisenbahnen (Kartenebene). Eine eigene Quelle neben dem 1:50m-Satz, damit
+    Land und Wasser der Karte (die der Builder `world` liest) nicht von diesen zwei ~45-MB-Dateien abhängen."""
 
     info = SourceInfo(
         id="natural_earth_roads",
-        title="Natural Earth 1:10m roads and railroads",
+        title="Natural Earth 1:10m Straßen und Eisenbahnen",
         publisher="Natural Earth",
         homepage="https://www.naturalearthdata.com/",
-        license="Public domain",
-        description="Interstates, US highways and major state roads, and main railroads, as 1:10m line work. "
-        "Shown as map art (roads and rail between hex centres), not as statistics: the road alignment dates from "
-        "Natural Earth's older releases, carries no traffic or owner data, and the rail layer holds about half of the "
-        f"real US rail network. Files are pinned to the natural-earth-vector release {TAG}.",
-        used_for=["Interstates and major highways on the map", "Railroads on the map"],
+        license="Gemeinfrei",
+        description="Autobahnen, Fernstraßen und Hauptbahnstrecken als 1:10m-Linien im Kartenfenster um Deutschland. "
+        "Sie dienen als Kartenschmuck (Straße und Schiene zwischen Hexmittelpunkten), nicht als Statistik: Die Dateien "
+        "enthalten keine Verkehrsstärken, die europäischen Straßen tragen kein Länderfeld (das Ausland scheidet der "
+        "Builder über die Gebietszugehörigkeit der Zellen aus), und der Bahnbestand ist stark verallgemeinert. "
+        f"Die Dateien sind an die natural-earth-vector-Version {TAG} gebunden.",
+        used_for=["Autobahnen und Fernstraßen auf der Karte", "Bahnstrecken auf der Karte"],
     )
 
     FILES = ["ne_10m_roads", "ne_10m_railroads"]
@@ -89,30 +109,31 @@ class NaturalEarthRoads(Source):
         roads, rail, types = [], [], {}
         for f in load_geojson(self.raw_dir / self._path("ne_10m_roads")):
             p = f["properties"]
-            if p.get("sov_a3") != "USA" or p.get("featurecla") == "Ferry":
+            if p.get("continent") != "Europe" or p.get("featurecla") == "Ferry" or p.get("type") == "Ferry Route":
                 continue
-            types[p.get("type")] = types.get(p.get("type"), 0) + 1
-            if p.get("type") == "Ferry Route":
-                continue
+            # Das Feld sov_a3 ist in Europa leer: Deutschland wird über das Fenster und später über die Zellen
+            # (owner >= 0) bestimmt, nicht über ein Länderfeld.
             lines = [ln for ln in geojson_lines(f["geometry"]) if bbox_intersects(ln, BBOX)]
             if not lines:
                 continue
+            types[p.get("type")] = types.get(p.get("type"), 0) + 1
             roads.append({
-                "level": p.get("level") or None,          # Interstate | Federal | State | None
-                "type": p.get("type") or None,            # Major Highway, Secondary Highway, Beltway, ...
-                "name": (str(p.get("name")).strip() or None) if p.get("name") not in (None, "") else None,
+                "type": p.get("type") or None,            # Major Highway, Secondary Highway, Road
+                "name": route_token(p),                   # "A7", "B3" oder None
                 "expressway": 1 if p.get("expressway") == 1 else 0,
                 "scalerank": p.get("scalerank"),
                 "lines": [[(round(x, 4), round(y, 4)) for x, y in ln] for ln in lines],
             })
         for f in load_geojson(self.raw_dir / self._path("ne_10m_railroads")):
             p = f["properties"]
-            # No country field: the bbox keeps Canadian and Mexican lines too; the builder clips to US land.
+            if p.get("continent") != "Europe" or p.get("featurecla") == "Railroad ferry":
+                continue
+            # Kein Länderfeld: das Fenster behält auch Linien im Ausland, der Builder schneidet über die Länder.
             lines = [ln for ln in geojson_lines(f["geometry"]) if bbox_intersects(ln, BBOX)]
             if lines:
                 rail.append({"scalerank": p.get("scalerank"), "category": p.get("category"),
                              "lines": [[(round(x, 4), round(y, 4)) for x, y in ln] for ln in lines]})
-        print(f"    {len(roads)} US road features ({types}), {len(rail)} rail features in the map window")
+        print(f"    {len(roads)} Straßenobjekte im Kartenfenster ({types}), {len(rail)} Bahnobjekte")
         return {
             "vintage": f"Natural Earth {TAG} (1:10m)",
             "_files": [self._path(n) for n in self.FILES],

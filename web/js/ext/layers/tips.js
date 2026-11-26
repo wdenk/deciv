@@ -2,6 +2,7 @@
 // from and the caveat that matters for it (FAF values are model estimates; bases have no published headcount; the
 // trade arc is a drawing aid; curated landmarks are an editorial pick).
 import { esc, compact, int, pct } from "../../format.js";
+import { t } from "../../i18n.js";
 import { FORT_KINDS, fortKind, WONDER_KINDS } from "../../render/art/sites.js";
 import { MODE_STYLE } from "../../render/art/improvements.js";
 
@@ -18,34 +19,32 @@ function usd(n) {
   return `$${int(n)}`;
 }
 
-const HUB_NAME = { L: "Large hub", M: "Medium hub", S: "Small hub", N: "Nonhub primary airport" };
-const PORT_TYPE = { coastal: "Coastal port", great_lakes: "Great Lakes port", inland: "Inland river port" };
+const HUB_KEY = { L: "infra.hub.L", M: "infra.hub.M", S: "infra.hub.S", N: "infra.hub.N" };
+const tonnes = (n) => (n == null || !Number.isFinite(n) ? "–" : t("infra.unit.t", { n: compact(n) }));
 
 export const tips = {
-  port(p, m) {
-    const yr = p.year ?? "";
+  port(p) {
     const lines = [
-      `<b>${esc(p.name)}</b> ${muted(`${esc(PORT_TYPE[p.type] || "Port")}, ${esc(p.state || "")}`)}`,
-      `#${esc(p.rank)} by tonnage · <b>${num(p.tons)}</b> short tons (${esc(yr)})`,
+      `<b>${esc(p.name)}</b> ${muted(t("infra.port.kind", { state: p.state ? `, ${esc(p.state)}` : "" }))}`,
+      t("infra.port.rank", { rank: esc(p.rank), tons: tonnes(p.tons), year: esc(p.year ?? "") }),
     ];
-    if (p.foreign != null || p.domestic != null) lines.push(`Foreign ${num(p.foreign)} · domestic ${num(p.domestic)}`);
-    if (p.imports != null || p.exports != null) lines.push(`Imports ${num(p.imports)} · exports ${num(p.exports)}`);
-    lines.push(muted("USACE principal ports; placed at the port area's centre (long river ports are approximate)."));
+    if (p.inward != null || p.outward != null) lines.push(t("infra.port.flow", { inward: tonnes(p.inward), outward: tonnes(p.outward) }));
+    lines.push(muted(t("infra.port.note")));
     return lines.join("<br>");
   },
   airport(a) {
-    const lines = [`<b>${esc(a.id)} · ${esc(a.name)}</b> ${muted(esc([a.city, a.state].filter(Boolean).join(", ")))}`];
-    lines.push(a.hub ? esc(HUB_NAME[a.hub] || a.hub) : "All-cargo airport (not a primary passenger airport)");
-    if (a.enplanements != null) {
+    const lines = [`<b>${esc(a.iata || a.id)} · ${esc(a.name)}</b> ${muted(esc([a.city, a.state].filter(Boolean).join(", ")))}`];
+    lines.push(a.hub ? (HUB_KEY[a.hub] ? t(HUB_KEY[a.hub]) : esc(a.hub)) : t("infra.airport.cargoOnly"));
+    if (a.passengers != null) {
       let ch = "";
-      if (a.enplanements_prev > 0) {
-        const r = a.enplanements / a.enplanements_prev - 1;
-        ch = ` (${sign(r)}${Math.abs(r * 100).toFixed(1)}% on ${a.year - 1})`;
+      if (a.passengers_prev > 0) {
+        const r = a.passengers / a.passengers_prev - 1;
+        ch = t("infra.airport.change", { change: `${sign(r)}${pct(Math.abs(r))}`, year: esc(a.year - 1) });
       }
-      lines.push(`<b>${num(a.enplanements)}</b> boardings in ${esc(a.year)}${ch}`);
+      lines.push(t("infra.airport.pax", { n: num(a.passengers), year: esc(a.year), change: ch }));
     }
-    if (a.cargo_lbs != null) lines.push(`All-cargo landed weight ${num(a.cargo_lbs)} lb`);
-    lines.push(muted("FAA CY enplanements and all-cargo data."));
+    if (a.cargo_t != null) lines.push(t("infra.airport.cargo", { tons: tonnes(a.cargo_t) }));
+    lines.push(muted(t("infra.airport.note")));
     return lines.join("<br>");
   },
   fort(f, m) {

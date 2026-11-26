@@ -111,4 +111,23 @@ export default {
   "layer.wonders.title": "Meistbesuchte Parks, führende Forschungsuniversitäten und ausgewählte Wahrzeichen",
   "layer.trade": "Handelsrouten",
   "layer.trade.title": "Die 40 größten Güterströme (Schätzung)",
+
+  // Tooltips der Straßen-, Bahn-, Hafen- und Flughafen-Ebenen (ext/layers/tips.js, layers.js)
+  "infra.unit.t": "{n}\u00a0t",
+  "infra.port.kind": "Seehafen{state}",
+  "infra.port.rank": "Rang {rank} nach Umschlag unter den Seehäfen · <b>{tons}</b> ({year})",
+  "infra.port.flow": "Eingang {inward} · Ausgang {outward}",
+  "infra.port.note": "Eurostat, Güterumschlag der Seehäfen in metrischen Tonnen; Binnenhäfen fehlen. Ort aus UN/LOCODE oder Natural Earth, nur ungefähr.",
+  "infra.hub.L": "Großflughafen",
+  "infra.hub.M": "Mittlerer Flughafen",
+  "infra.hub.S": "Kleiner Flughafen",
+  "infra.hub.N": "Regionalflughafen",
+  "infra.airport.cargoOnly": "Nur Fracht gemeldet (keine Fluggastzahl)",
+  "infra.airport.pax": "<b>{n}</b> Fluggäste {year}{change}",
+  "infra.airport.change": " ({change} gegenüber {year})",
+  "infra.airport.cargo": "Fracht {tons}",
+  "infra.airport.note": "Eurostat: Fluggäste (avia_paoa) und Fracht (avia_gooa); Ort aus OurAirports.",
+  "infra.moved": "Auf dem nächsten Hex gezeichnet, damit es sichtbar bleibt; der wahre Ort liegt in {where}.",
+  "infra.moved.city": "dem Stadthex von {name}",
+  "infra.moved.generic": "einem Stadthex",
 };
