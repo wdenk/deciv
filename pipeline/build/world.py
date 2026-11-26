@@ -104,10 +104,13 @@ def relief_note(p: profile.Profile, per_hex: float) -> str:
 #   cover:     (id, key, name, colour, codes, rule)
 #   groups:    classes competing for the dominant cover, dict order breaks ties (urban is decided first)
 #   forest_id: forest class → cover id (the largest forest class wins)
+#   open_land: groups whose sum the forest group must exceed to win (tree cover is not forest area)
 #   group_id:  other groups → cover id
 #   urban:     classes counted against the urban threshold (profile urban_min_pct, % of the hex's land)
 #   pct:       per-hex shares written to world.json pct (% of land)
 #   ignore:    classes that count neither as land nor in any share (water, no data)
+NOT_FOREST = (" außer der Baumbedeckung, und die Baumbedeckung ist nicht größer als Ackerland (40) und Grasland (30) "
+              "zusammen (sonst Mischwald).")
 COVER_SCHEMES: dict[str, dict] = {
     "worldcover": {
         "cover": [
@@ -116,26 +119,29 @@ COVER_SCHEMES: dict[str, dict] = {
             (2, "forest_evergreen", "Nadelwald", "#2f5a3a", [],
              "WorldCover trennt Laub- und Nadelwald nicht; diese Klasse wird nicht vergeben."),
             (3, "forest_mixed", "Mischwald", "#43703f", [10],
-             "Baumbedeckung (10) ist die größte Gruppe. WorldCover trennt Laub- und Nadelwald nicht, "
-             "daher ist jeder Wald Mischwald."),
-            (4, "scrub", "Gebüsch und Heide", "#c9b07a", [20], "Strauchland (20) ist die größte Gruppe."),
-            (5, "grassland", "Grasland", "#a9b35a", [100], "Moose und Flechten (100) sind die größte Gruppe."),
+             "Baumbedeckung (10) ist größer als Ackerland (40) und Grasland (30) zusammen und mindestens so groß "
+             "wie jede andere Gruppe. WorldCover misst Baumbedeckung, nicht Waldfläche (auch Parks, Obstwiesen, "
+             "Feldgehölze), und trennt Laub- und Nadelwald nicht, daher ist jeder Wald Mischwald."),
+            (4, "scrub", "Gebüsch und Heide", "#c9b07a", [20], "Strauchland (20) ist die größte Gruppe" + NOT_FOREST),
+            (5, "grassland", "Grasland", "#a9b35a", [100],
+             "Moose und Flechten (100) sind die größte Gruppe" + NOT_FOREST),
             (6, "pasture", "Grünland", "#8fb04e", [30],
-             "Grasland (30), in Deutschland überwiegend Wiesen und Weiden, ist die größte Gruppe."),
-            (7, "cropland", "Acker", "#c2b84e", [40], "Ackerland (40) ist die größte Gruppe."),
+             "Grasland (30), überwiegend Wiesen und Weiden, ist die größte Gruppe" + NOT_FOREST),
+            (7, "cropland", "Acker", "#c2b84e", [40], "Ackerland (40) ist die größte Gruppe" + NOT_FOREST),
             (8, "wetland", "Feuchtgebiet", "#4f8a6e", [90, 95],
-             "Krautige Feuchtgebiete (90) und Mangroven (95) zusammen sind die größte Gruppe."),
+             "Krautige Feuchtgebiete (90) und Mangroven (95) zusammen sind die größte Gruppe" + NOT_FOREST),
             (9, "urban", "Siedlung", "#8a8378", [50],
              "Bebaute Fläche (50) macht mindestens {urban} % der Landfläche des Hex aus, gleich was sonst dort liegt."),
             (10, "barren", "Kahlfläche", "#bfae95", [60],
-             "Kahle oder spärlich bewachsene Fläche (60) ist die größte Gruppe."),
-            (11, "ice", "Eis und Schnee", "#e8eef2", [70], "Schnee und Eis (70) sind die größte Gruppe."),
+             "Kahle oder spärlich bewachsene Fläche (60) ist die größte Gruppe" + NOT_FOREST),
+            (11, "ice", "Eis und Schnee", "#e8eef2", [70], "Schnee und Eis (70) sind die größte Gruppe" + NOT_FOREST),
         ],
         "groups": {
             "forest": (10,), "scrub": (20,), "grassland": (100,), "pasture": (30,), "cropland": (40,),
             "wetland": (90, 95), "barren": (60,), "ice": (70,),
         },
         "forest_id": {10: 3},
+        "open_land": ("cropland", "pasture"),
         "group_id": {"scrub": 4, "grassland": 5, "pasture": 6, "cropland": 7, "wetland": 8, "barren": 10, "ice": 11},
         "urban": (50,),
         "pct": {
@@ -144,12 +150,17 @@ COVER_SCHEMES: dict[str, dict] = {
         },
         "ignore": (0, 80),
         "note": (
-            "Aus ESA WorldCover 2021 (Übersichtsstufe {level}), je Hex der eigenen Länder auf "
+            "Aus ESA WorldCover 2021 (Überblicksstufe {level}), je Hex der eigenen Länder auf "
             "einem Gitter im Abstand von {step} km abgetastet (rund {points} Punkte je Hex). Wasser (80) und Pixel "
             "ohne Daten (0, auch offene See und fehlende Kacheln) zählen nicht; die Anteile beziehen sich auf die "
             "übrigen Landpunkte, auf ganze Prozent gerundet, und die Siedlungsschwelle ({urban} % bebaut) gilt für "
-            "den gerundeten Anteil. WorldCover trennt Laub- und Nadelwald nicht, jeder Wald erscheint als Mischwald. "
-            "Ausländische Hexe und Hexe ohne Landpixel haben die Landbedeckung 0 (keine)."
+            "den gerundeten Anteil. Vorbehalte: WorldCover misst Baumbedeckung, nicht Waldfläche – auch Parks, "
+            "Obstwiesen, Feldgehölze und Straßenbäume zählen, der Baumanteil liegt daher über der Waldfläche. Laub- "
+            "und Nadelwald werden nicht unterschieden, jeder Wald erscheint als Mischwald. Jedes Pixel der "
+            "Überblicksstufe trägt den häufigsten Code aus {factor} × {factor} Pixeln der 10-m-Karte; kleine Flächen "
+            "wie Straßen und lockere Bebauung fallen dabei weg, die Bebauung wird unterschätzt. Ein Hex ist nur dann "
+            "Wald, wenn die Baumbedeckung größer ist als Acker und Grünland zusammen. Ausländische Hexe und Hexe "
+            "ohne Landpixel haben die Landbedeckung 0 (keine)."
         ),
     },
 }
@@ -158,7 +169,8 @@ URBAN_ID = 9
 
 def cover_note(p: profile.Profile, scheme: str, points: int, level: int | None = None) -> str:
     return COVER_SCHEMES[scheme]["note"].format(step=de_number(p.raster_step_km, 2), points=points,
-                                                urban=p.urban_min_pct, level="?" if level is None else level)
+                                                urban=p.urban_min_pct, level="?" if level is None else level,
+                                                factor="?" if level is None else 2 ** level)
 
 
 def classify_relief(mean: float, std: float, relief: profile.Relief | None = None) -> int:
@@ -192,15 +204,15 @@ def dominant_cover(counts: Counter, land: int, scheme: str = "worldcover", urban
     threshold = profile.get().urban_min_pct if urban_min_pct is None else urban_min_pct
     if round(100 * sum(counts[c] for c in sc["urban"]) / land) >= threshold:  # same rounding as pct.developed
         return URBAN_ID
-    best, best_n = None, 0
-    for g, codes in sc["groups"].items():  # dict order breaks ties
-        n = sum(counts[c] for c in codes)
-        if n > best_n:
-            best, best_n = g, n
-    if best is None:
-        return 0  # only built-up land below the urban threshold
-    if best == "forest":
+    n = {g: sum(counts[c] for c in codes) for g, codes in sc["groups"].items()}
+    forest = n.pop("forest")
+    best = max(n, key=lambda g: n[g])  # the largest other group; dict order breaks ties
+    # Forest only when tree cover beats open land (cropland + grassland) together and is at least as large as
+    # every other group: WorldCover counts every tree (parks, orchards, hedgerows), not forest area.
+    if forest and forest > sum(n[g] for g in sc["open_land"]) and forest >= n[best]:
         return sc["forest_id"][max(sc["groups"]["forest"], key=lambda c: counts[c])]
+    if not n[best]:
+        return 0  # only built-up land below the urban threshold
     return sc["group_id"][best]
 
 
@@ -718,6 +730,16 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
                     f"Tiefland ({', '.join(a for a in p.lowland_states if a in abbr)}): "
                     f"{de_number(100 * share, 1)} % der Land-Hexe flach (Soll mindestens "
                     f"{de_number(100 * LOWLAND_MIN_FLAT)} %)"))
+
+    # WorldCover counts tree cover, not forest area: keep the (over-)share visible (P3d, Korrekturrunde 1).
+    land = [i for i, o in enumerate(owner) if o >= 0 and water[i] == LAND]
+    if land:
+        trees = w["pct"]["forest"]
+        forest_ids = {cid for cid, key, *_ in COVER_SCHEMES["worldcover"]["cover"] if key.startswith("forest")}
+        n_forest = sum(1 for i in land if w["cover"][i] in forest_ids)
+        out.append(("NOTE", f"Baumbedeckung (WorldCover, Baumanteil, nicht Waldfläche): im Mittel "
+                    f"{de_number(sum(trees[i] for i in land) / len(land), 1)} % der Land-Hexe; "
+                    f"Wald-Hexe (Mischwald): {n_forest} von {len(land)}"))
 
     # A county smaller than a hex may own no hex (its centre and sample majority go to a neighbour). It keeps
     # its share of county_samples and its counties.json cell (DATA_CONTRACTS); this line makes the number visible.

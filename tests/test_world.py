@@ -424,6 +424,28 @@ class ClassificationTest(unittest.TestCase):
         self.assertEqual(world.dominant_cover(Counter({90: 30, 95: 30, 40: 40}), 100), 8)
         self.assertEqual(world.dominant_cover(Counter(), 0), 0)
 
+    def test_forest_only_above_open_land(self):
+        """Group rule (P3d, Korrekturrunde 1): tree cover must beat cropland and grassland together."""
+        self.assertEqual(world.dominant_cover(Counter({10: 45, 40: 30, 30: 25}), 100), 7)  # was forest before
+        self.assertEqual(world.dominant_cover(Counter({10: 45, 40: 20, 30: 35}), 100), 6)
+        self.assertEqual(world.dominant_cover(Counter({10: 45, 40: 20, 30: 20, 20: 15}), 100), 3)
+        self.assertEqual(world.dominant_cover(Counter({10: 50, 40: 30, 30: 20}), 100), 7)  # equal is not more
+        self.assertEqual(world.dominant_cover(Counter({10: 40, 40: 10, 30: 10, 90: 40}), 100), 3)  # tie: forest first
+        self.assertEqual(world.dominant_cover(Counter({10: 30, 40: 10, 30: 10, 90: 50}), 100), 8)
+        self.assertEqual(world.dominant_cover(Counter({10: 40, 50: 60}), 100, urban_min_pct=70), 3)
+        self.assertEqual(world.dominant_cover(Counter({50: 10}), 10, urban_min_pct=200), 0)
+
+    def test_forest_rules_name_the_caveats(self):
+        b = SyntheticBuild()
+        rule = next(c["rule"] for c in b.w["tables"]["cover"] if c["id"] == 3)
+        self.assertIn("Acker", rule)
+        self.assertIn("zusammen", rule)
+        note = b.w["tables"]["notes"]["cover"]
+        self.assertIn("Baumbedeckung, nicht Waldfläche", note)
+        self.assertIn("Laub- und Nadelwald", note)
+        self.assertIn("Überblicksstufe 5", note)
+        self.assertIn("32 × 32", note)
+
     def test_urban_threshold_argument(self):
         self.assertEqual(world.dominant_cover(Counter({50: 20, 40: 80}), 100, urban_min_pct=20), 9)
         self.assertEqual(world.dominant_cover(Counter({50: 20, 40: 80}), 100, urban_min_pct=21), 7)
@@ -607,6 +629,22 @@ class CalibrationCheckTest(unittest.TestCase):
             w["relief"][i] = world.HILLS
         low = self.lines(self.run_check(w), "Tiefland (BE)")
         self.assertEqual(low[0][0], "WARN", low)
+
+    def test_tree_cover_note(self):
+        w = self.make_world()
+        n = len(w["owner"])
+        for i in range(n):
+            w["pct"]["forest"][i] = 40 if i % 2 else 20  # mean 30 %
+        for i in range(0, n, 4):
+            w["cover"][i] = 3
+        forest = sum(1 for c in w["cover"] if c == 3)
+        out = self.lines(self.run_check(w), "Baumbedeckung")
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0][0], "NOTE")
+        mean = sum(w["pct"]["forest"]) / n
+        self.assertIn(f"im Mittel {world.de_number(mean, 1)} %", out[0][1])
+        self.assertIn(f"Wald-Hexe (Mischwald): {forest} von {n}", out[0][1])
+        self.assertIn("nicht Waldfläche", out[0][1])
 
     def test_counties_without_own_hex(self):
         out = self.run_check(self.make_world())
