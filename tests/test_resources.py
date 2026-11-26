@@ -589,6 +589,19 @@ class CheckTest(unittest.TestCase):
         self.assertFalse([m for lv, m in rows if lv == "WARN"], rows)
         self.assertTrue(any(lv == "PASS" and "wind: jedes Land ab 1.000 MW" in m for lv, m in rows), rows)
 
+    def test_state_energy_must_equal_mapped_by_state(self):
+        def run_with(energy):
+            d = self.doc()
+            d["types"][0]["unit"] = "MW"
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "resources.json").write_text(json.dumps(d))
+                (Path(tmp) / "states.json").write_text(json.dumps([{"fips": "DE9", "abbr": "NI", "energy": energy}]))
+                return resources.check(Path(tmp))
+        ok = run_with({"by_type": {"wind": 850}, "plants": {"wind": 4}})
+        self.assertIn(("PASS", "states.json energy = mapped.by_state für 1 Länder"), ok)
+        bad = run_with({"by_type": {"wind": 600}, "plants": {"wind": 3}})  # die Symbole statt der Anlagen
+        self.assertTrue(any("mapped.by_state" in m for m in self.fails(bad)))
+
     def test_missing_world_is_a_note(self):
         self.assertIn(("NOTE", "world.json fehlt, Lage der Symbole (Wasser/Land) nicht geprüft"), self.check(self.doc()))
 

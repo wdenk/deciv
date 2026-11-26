@@ -261,16 +261,21 @@ test("Länderpanel: Energiezeile ehrlich beschriftet, null zeigt nichts", () => 
   assert.equal(n(powerText(850)), "850 MW");
   assert.equal(powerText(null), "–");
   const types = new Map([["wind", { name: "Windpark", icon: "r-wind", emoji: "🌬️" }]]);
-  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 0 }, sites: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
+  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 0 }, plants: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
   assert.match(html, /12|3,2 GW/);
   assert.match(html, /Windpark/);
-  assert.match(html, /1 Standort(?!e)/); // Singular bei einem Standort (solar: 2 Standorte)
-  assert.match(html, /4 Standorte/);
+  assert.match(html, /1 Anlage(?!n)/); // Singular bei einer Anlage (Korrekturrunde 1: Anlagen mit Koordinate)
+  assert.match(html, /4 Anlagen/);
   assert.ok(!/coal_plant/.test(html), "Typen mit 0 MW entfallen");
   assert.match(html, /nicht der Kraftwerksbestand des Landes/);
+  assert.match(html, /ohne veröffentlichte Koordinate fehlen/);
   assert.match(html, /Windparks auf See gehören zu keinem Land/);
   assert.match(html, /Stand 2020/);
-  assert.match(n(energyHtml({ unit: "MW", total: 0, by_type: { wind: 0 }, sites: {} }, null)), /Kein Standort/);
+  assert.ok(!/als Symbol auf der Karte/.test(html), "nicht mehr an die Symbolschwelle gebunden");
+  assert.equal(t("state.energy.title"), "Kraftwerke mit veröffentlichtem Standort");
+  assert.match(n(energyHtml({ unit: "MW", total: 0, by_type: { wind: 0 }, plants: {} }, null)), /Keine Anlage/);
+  // echte Daten: Bremen und Baden-Württemberg haben Leistung, auch wo kein Symbol steht
+  for (const abbr of ["HB", "BW"]) assert.ok(states.find((x) => x.abbr === abbr).energy.total > 0, abbr);
 });
 
 test("Almanach: Einheit der Skala steht nur einmal", () => {

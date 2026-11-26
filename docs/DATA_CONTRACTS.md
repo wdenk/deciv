@@ -307,21 +307,26 @@ Also, per state:
 ```jsonc
 "land": {"forest": 0.312, "crop": 0.304, "pasture": 0.151, "grass": 0.01, "shrub": 0.005, "wetland": 0.006,
          "developed": 0.084},   // or null (no hexes with land-cover samples)
-"energy": {"unit": "MW", "total": 8530,
-           "by_type": {"hydro": 400, "coal_plant": 2100, "gas_plant": 1500, "pumped_storage": 0, "wind": 1200,
-                       "solar": 3330, "battery": 0, "...": 0},
-           "sites": {"hydro": 2, "coal_plant": 1, "...": 0},
-           "note": "Nur die kartierten Standorte aus resources.json …, nicht die gesamte Leistung des Landes."}
+"energy": {"unit": "MW", "total": 15307,
+           "by_type": {"hydro": 656, "coal_plant": 5488, "gas_plant": 991, "wind": 2308, "solar": 2692,
+                       "wind_offshore": 0, "...": 0},
+           "plants": {"hydro": 90, "coal_plant": 8, "wind": 494, "...": 0},   // Baden-Württemberg, built data
+           "note": "Leistung der Anlagen mit veröffentlichter Koordinate in diesem Land … nicht der Kraftwerksbestand …"}
 ```
 
 * **`land`**: land-cover shares as **0..1 fractions**: the mean of world.json `pct` over the state's cells
   (`owner == index`) that have land-cover samples (`cover > 0`). Keys are world.json `pct` keys. `null` for a state
   without such cells.
-* **`energy`**: MW summed from resources.json items whose `state` is this state, for every resource type with unit `MW`
-  (every type of resources.json `types` appears; `0` means no mapped site, a real zero for the map, not for the state). **It only counts the
-  mapped sites above each type's threshold** (see the types' `description`), so it is **not** the state's total
-  generating capacity; `note` says so in plain German for the UI. `sites` = number of mapped sites per type. `energy` is
-  `null` if resources.json was not built.
+* **`energy`** (Korrekturrunde 1 of P10d, decision of the orchestrator): per resource type with unit `MW` (every type
+  of resources.json `types` appears) the power and number of the **plants with a published coordinate in this Land**,
+  taken from resources.json `types[].mapped.by_state[<fips>]`; `plants` = their number per type. It does **not** depend
+  on the symbol thresholds (before: only the symbols, so Bremen fell to 0 MW when the wind threshold rose). Still **not**
+  the Land's generating capacity: plants without a published coordinate are missing (MaStR from 1 MW per location),
+  coal, gas and oil are OPSD 2020, offshore wind belongs to no Land (`wind_offshore` is always 0 here); `note` says so for
+  the UI, whose panel is titled „Kraftwerke mit veröffentlichtem Standort“. `0` = no such plant. `energy` is `null` if
+  resources.json was not built. `resources.check()` fails when `energy` differs from `mapped.by_state` (Land and type,
+  whole MW, plant counts); `pipeline check` fails on MW without plants. Built data: Bremen 0 → 1.560 MW (P10c with the old
+  symbols: 130), Baden-Württemberg 8.200 → 15.307 MW.
 
 ## nation.json
 
@@ -483,7 +488,9 @@ The plants come from **two sources with different data stands**:
              "source": "opsd",                       // the source of this category
              "vintage": "OPSD 2020-10-01",            // the data stand of this category (addition to 00 §5.10.8)
              "in_operation": {"mw": 36741.4, "units": 69695, "source": "mastr", "vintage": "MaStR, Stand 2026-10-31", "label": "..."},
-             "mapped": {"mw": 23347.3, "plants": 215, "source": "opsd", "vintage": "OPSD, Stand 2020-10-01", "label": "..."},
+             "mapped": {"mw": 23347.3, "plants": 215, "source": "opsd", "vintage": "OPSD, Stand 2020-10-01", "label": "...",
+                        "by_state": {"DE1": {"plants": 16, "mw": 990.8}, "...": {}},   // NUTS 1 → plants with coordinate
+                        "no_state": null},                   // {"plants", "mw"}: offshore and outside every Land, or null
              "shown": {"sites": 13, "mw": 12231, "label": "..."}}],
   "items": [{"type": "gas_plant", "name": "…", "x": 1234.5, "y": 2345.6, "cell": 4321,
              "value": 1200, "detail": "2 Blöcke, … GmbH",
@@ -505,7 +512,11 @@ The plants come from **two sources with different data stands**:
   * `mapped` = `{"mw", "plants", "source", "vintage", "label"}` (or `null`): the plants with coordinates that the map is
     built from (MaStR: from 1 MW per location; OPSD: the conventional plants), summed over the source plants whether or
     not they become a symbol. For coal it comes from OPSD 2020 and can exceed `in_operation` (MaStR today); for the
-    MaStR types `mapped` <= `in_operation`.
+    MaStR types `mapped` <= `in_operation`. `by_state` (NUTS 1 code → `{"plants", "mw"}`, MW rounded to 0.1) splits it by
+    Land: the Land whose GISCO outline contains the plant's coordinate, outside every outline the Land of its land cell
+    (1 ring, as for the symbols); offshore parks and plants without either go to `no_state` (`null` when there are none),
+    never to a Land. Invariant (test and check): Σ `by_state` + `no_state` = `mapped` (plants exactly, MW within rounding).
+    states.json `energy` is built from it.
   * `shown` = `{"sites", "mw", "label"}`: the symbols actually on the map (sites above the type's threshold); `mw` equals
     `summary.national[type].value`. Invariant: `shown.mw` <= `mapped.mw`; the rest of `mapped` lies below the threshold.
   The type `description` names the in-operation, mapped and shown power and says that the remainder is below the threshold.
@@ -522,11 +533,15 @@ The plants come from **two sources with different data stands**:
   `battery`, `geothermal`, `biomass` and `wind_offshore` from `mastr`; `coal_plant`, `gas_plant` and `oil_plant` from
   `opsd`. The thresholds are in each type's `description`: single plants from `profile.plant_min_mw` (hydro 100, coal
   500, gas 500, oil 500, pumped storage 300 MW), wind (also at sea), solar, battery, geothermal and biomass bundled per
-  hex from `profile.cluster_min_mw` (= `cluster_min_base_mw` × (R / 25)²; `de` base wind 1000, solar 1000, battery 400,
-  geothermal 100, biomass 500 → 102, 102, 41, 10, 51 MW at R = 8). P10d gave oil and biomass their own profile keys
-  (before: the gas and wind values) and measured wind/solar at base 500/750/1000: 1000 shows 181 wind and 62 solar sites
-  instead of 475 and 211; `in_operation` and `mapped` do not depend on it. A profile without a key stops the build with
-  its name. Icons: `icon` = `r-<id>` for every type (`r-wind_offshore`, `r-biomass` since P10d).
+  hex from `profile.cluster_min_mw` (= `cluster_min_base_mw` × (R / 25)²; `de` base wind 800, solar 900, wind_offshore
+  1000, battery 400, geothermal 100, biomass 500 → 82, 92, 102, 41, 10, 51 MW at R = 8). Offshore wind has its own key
+  `wind_offshore` (since P10d, Korrekturrunde 1). The wind and solar values were chosen from the per-Land table of P10d
+  (bases 500/750/1000 and the choice): the highest threshold at which every Land with at least
+  `profile.cluster_state_min_mw` (1,000 MW) with coordinates of the type still shows a symbol (smallest largest bundle:
+  wind Baden-Württemberg 86 MW, solar Thüringen 94 MW), rounded down; 257 wind and 73 solar symbols, 42 % of
+  Schleswig-Holstein's land hexes carry a symbol. `resources.check()` WARNs when such a Land has no symbol of the type.
+  Oil and biomass have their own keys (P10d). `in_operation` and `mapped` do not depend on the thresholds. A profile
+  without a key stops the build with its name. Icons: `icon` = `r-<id>` for every type (`r-wind_offshore`, `r-biomass` since P10d).
 * Each item also has `"state": "TH"` (the abbr of the Land the site lies in, else the Land owning its `cell`) and
   `"cbsa": "DE032M"` (the id of the cities.json city whose member counties contain the county at the cell's centre,
   `world.county[cell]`, or `null`). `state` is the owner of the cell (a site is not tested against the state polygon).

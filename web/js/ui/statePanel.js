@@ -11,9 +11,9 @@ export function powerText(mw) {
   return mw >= 1000 ? `${fix(mw / 1000, 1)}\u00a0GW` : `${int(mw)}\u00a0MW`;
 }
 
-// Kraftwerke aus states.json `energy`: NUR die Standorte, die als Symbol auf der Karte stehen (je Typ ab einer Schwelle,
-// Anlagen mit veröffentlichter Koordinate; Kohle/Gas/Öl Stand 2020; Windparks auf See gehören zu keinem Land). Das ist
-// nicht der Kraftwerksbestand des Landes, und die Überschrift und der Hinweis sagen das. Null: kein Abschnitt.
+// Kraftwerke aus states.json `energy`: die Anlagen mit veröffentlichter Koordinate im Land (resources.json
+// mapped.by_state; Korrekturrunde 1, nicht mehr nur die Symbole), Kohle/Gas/Öl Stand 2020, Windparks auf See gehören zu
+// keinem Land. Das ist nicht der Kraftwerksbestand des Landes; Überschrift und Hinweis sagen das. Null: kein Abschnitt.
 export function energyHtml(energy, resources) {
   if (!energy || typeof energy !== "object" || !energy.by_type) return "";
   const rows = Object.entries(energy.by_type).filter(([, v]) => Number.isFinite(v) && v > 0).sort((a, b) => b[1] - a[1]);
@@ -22,9 +22,9 @@ export function energyHtml(energy, resources) {
     ? `<div class="stat-row"><span class="sl">${icon(null, "⚡", { size: 14 })}${esc(t("state.energy.total"))}</span><span><b>${powerText(energy.total)}</b></span></div>${rows
         .map(([id, v]) => {
           const ty = typeOf(id);
-          const n = energy.sites?.[id];
+          const n = energy.plants?.[id];
           return `<div class="stat-row"><span class="sl">${ty ? glyph(ty, 14) : icon(null, "⚡", { size: 14 })}${esc(ty?.name || id)}</span><span><b>${powerText(v)}</b>${
-            Number.isFinite(n) ? `<span class="cmp">${esc(t(n === 1 ? "state.energy.site1" : "state.energy.sites", { n }))}</span>` : ""}</span></div>`;
+            Number.isFinite(n) ? `<span class="cmp">${esc(t(n === 1 ? "state.energy.plant1" : "state.energy.plants", { n }))}</span>` : ""}</span></div>`;
         })
         .join("")}`
     : `<p class="muted">${esc(t("state.energy.none"))}</p>`;

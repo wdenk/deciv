@@ -58,12 +58,12 @@ def dataset():
     ranks = {k: (None if v is None else 1) for k, v in YIELDS.items()}
     small = {k: (None if v is None else v / 2) for k, v in YIELDS.items()}
     land = {k: (0.5 if k == "forest" else 0.0) for k in check.PCT_KEYS}
-    energy = {"unit": "MW", "total": 100, "by_type": {"nuclear": 100}, "sites": {"nuclear": 1}, "note": "nur kartierte Standorte"}
+    energy = {"unit": "MW", "total": 100, "by_type": {"nuclear": 100}, "plants": {"nuclear": 1}, "note": "nur kartierte Standorte"}
     states = [{"fips": "DE1", "abbr": "BW", "name": "Baden-Württemberg", **ECON, "ranks": ranks,
                "label": {"x": 10, "y": 10, "angle": 0, "size": 12}, "land": land, "energy": energy},
               {"fips": "DE2", "abbr": "BY", "name": "Bayern", **ECON, "yields": small,
                "ranks": {k: (None if v is None else 2) for k, v in ranks.items()}, "land": None,
-               "energy": {**energy, "total": 0, "by_type": {"nuclear": 0}, "sites": {"nuclear": 0}}}]
+               "energy": {**energy, "total": 0, "by_type": {"nuclear": 0}, "plants": {"nuclear": 0}}}]
     nation = {"vintage": "Eurostat 2025", "year": 2025, "gdp_vintage": None, "nation": ECON,
               "industries": {"agriculture": "Land- und Forstwirtschaft"},
               "yields": [{"key": k, "icon": f"y-{k}", "emoji": "*", "label": k, "color": "#7fbf3f",
@@ -169,9 +169,9 @@ class CheckTest(unittest.TestCase):
         mw = lambda n, v: {"count": n, "value": v, "unit": "MW"}
         res["summary"]["national"] = {"wind": mw(1, 60), "oil": mw(1, 40)}
         res["summary"]["states"] = {"BW": {"wind": mw(1, 60), "oil": mw(1, 40)}}
-        energy = {"unit": "MW", "total": 100, "by_type": {"wind": 60, "oil": 40}, "sites": {"wind": 1, "oil": 1}, "note": "n"}
+        energy = {"unit": "MW", "total": 100, "by_type": {"wind": 60, "oil": 40}, "plants": {"wind": 1, "oil": 1}, "note": "n"}
         web["states.json"][0]["energy"] = energy
-        web["states.json"][1]["energy"] = {**energy, "total": 0, "by_type": {"wind": 0, "oil": 0}, "sites": {"wind": 0, "oil": 0}}
+        web["states.json"][1]["energy"] = {**energy, "total": 0, "by_type": {"wind": 0, "oil": 0}, "plants": {"wind": 0, "oil": 0}}
         rep = self.run_check(web, interim)
         self.assertEqual(self.levels(rep, "FAIL"), [])
         self.assertTrue(any(m.startswith("resources.json: 2 types") for m in self.levels(rep, "PASS")))
@@ -249,7 +249,7 @@ class CheckTest(unittest.TestCase):
             "land missing key": lambda w: w["states.json"][0]["land"].pop("crop"),
             "energy total wrong": lambda w: w["states.json"][0]["energy"].__setitem__("total", 999),
             "energy without note": lambda w: w["states.json"][0]["energy"].pop("note"),
-            "energy sites disagree": lambda w: w["states.json"][0]["energy"]["sites"].__setitem__("nuclear", 0),
+            "energy plants disagree": lambda w: w["states.json"][0]["energy"]["plants"].__setitem__("nuclear", 0),
             # resources state / cbsa / summary
             "resource unknown state": lambda w: w["resources.json"]["items"][0].__setitem__("state", "ZZ"),
             "resource unknown cbsa": lambda w: w["resources.json"]["items"][0].__setitem__("cbsa", "DE999"),

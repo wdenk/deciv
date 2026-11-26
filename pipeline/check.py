@@ -480,18 +480,18 @@ def check_states(r: Report, states, ctx: dict | None, yield_keys=YIELD_KEYS) -> 
 def _check_energy(r: Report, what: str, e) -> None:
     if e is None:
         return
-    if not need_keys(r, f"{what} energy", e, ["unit", "total", "by_type", "sites", "note"]):
+    if not need_keys(r, f"{what} energy", e, ["unit", "total", "by_type", "plants", "note"]):
         return
-    bt, st = e["by_type"], e["sites"]
+    bt, st = e["by_type"], e["plants"]
     if e["unit"] != "MW" or not isinstance(e["note"], str) or not e["note"]:
         r.fail(f"{what} energy: unit must be 'MW' and note a non-empty string")
     if not (isinstance(bt, dict) and isinstance(st, dict) and set(bt) == set(st)
             and all(is_num(v) and v >= 0 for v in bt.values()) and all(is_int(v) and v >= 0 for v in st.values())):
-        r.fail(f"{what} energy: by_type/sites must be {{type: MW >= 0}} / {{type: count}} with the same keys")
+        r.fail(f"{what} energy: by_type/plants must be {{type: MW >= 0}} / {{type: count}} with the same keys")
     elif not is_num(e["total"]) or abs(e["total"] - sum(bt.values())) > 1:
         r.fail(f"{what} energy: total {e['total']!r} != sum of by_type {sum(bt.values())}")
-    elif any((bt[k] > 0) != (st[k] > 0) for k in bt):
-        r.fail(f"{what} energy: MW and site counts disagree on which types are present")
+    elif any(bt[k] > 0 and st[k] == 0 for k in bt):
+        r.fail(f"{what} energy: MW without plants for a type")
 
 
 def _check_ranks(r: Report, states: list, yield_keys) -> None:

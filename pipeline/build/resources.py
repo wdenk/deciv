@@ -666,6 +666,7 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
                                 "unter der Bündelschwelle"))
     out += _check_mapped_by_state(types)
     out += _check_state_symbols(web_dir, types, items)
+    out += _check_state_energy(web_dir, types)
     source_of = {t.get("id"): t.get("source") for t in types}
     bad = [str(it.get("name")) for it in items if it.get("source") != source_of.get(it.get("type"))]
     if bad:
@@ -720,6 +721,29 @@ def _check_state_symbols(web_dir: Path, types: list[dict], items: list[dict]) ->
             out.append(("PASS", f"{tid}: jedes Land ab {_de(min_mw)} MW mit Koordinate zeigt ein Symbol ("
                                 + ", ".join(f"{a} {shown[a]}" for a in big) + ")"))
     return out
+
+
+def _check_state_energy(web_dir: Path, types: list[dict]) -> list[tuple[str, str]]:
+    """Korrekturrunde 1: states.json energy ist mapped.by_state – je Land und Typ dieselbe Leistung (auf ganze MW) und
+    Anlagenzahl; damit ist Σ Länder + no_state = mapped auch dort."""
+    spath = web_dir / "states.json"
+    if not spath.exists():
+        return [("NOTE", "states.json fehlt: Länder-Energie nicht gegen mapped.by_state geprüft")]
+    rows = {s.get("fips"): (s.get("energy") or {}) for s in json.loads(spath.read_text()) if isinstance(s, dict)}
+    bad = []
+    for t in types:
+        by_state = (t.get("mapped") or {}).get("by_state")
+        if t.get("unit") != "MW" or not isinstance(by_state, dict):
+            continue
+        for fips, e in rows.items():
+            part = by_state.get(fips) or {"mw": 0, "plants": 0}
+            got_mw, got_n = (e.get("by_type") or {}).get(t["id"]), (e.get("plants") or {}).get(t["id"])
+            if got_mw is None or abs(got_mw - part["mw"]) > 0.5 or got_n != part["plants"]:
+                bad.append(f"{fips} {t['id']}: energy {got_mw} MW/{got_n} ≠ mapped.by_state {part['mw']} MW/{part['plants']}")
+    if bad:
+        return [("FAIL", f"states.json energy weicht von mapped.by_state ab: {'; '.join(bad[:5])}"
+                         + (f" (+{len(bad) - 5})" if len(bad) > 5 else ""))]
+    return [("PASS", f"states.json energy = mapped.by_state für {len(rows)} Länder")]
 
 
 def _check_cells(web_dir: Path, items: list[dict]) -> list[tuple[str, str]]:
