@@ -25,6 +25,7 @@ export function openCityPanel(city, ctx) {
 
   // Untertitel: vollständige Bezeichnung, größter Ort (bei Landkreisen immer, sonst nur wenn er anders heißt) und Kreiszahl.
   const sub = [esc(city.full || city.name)];
+  if (city.state_capital) sub.push(esc(t("panel.stateCapital"))); // Landeshauptstadt (cities.json state_capital, P10d)
   if (city.place && (kind === "landkreis" || kind === "kreis" || (kind === "metro" && city.place !== city.name))) {
     sub.push(esc(t("panel.place", { place: city.place })));
   }

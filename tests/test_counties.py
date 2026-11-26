@@ -82,6 +82,12 @@ class CountyNamesTest(unittest.TestCase):
                                                 "Erfurt, Kreisfreie Stadt"]),
                          ["Friesland", "Stuttgart", "Landkreis Rostock", "Erfurt"])
 
+    def test_kreisfrei_name_follows_the_banner_rule(self):
+        # P10d: eine Regel mit cities.county_display_name (Weiden: LAU „i.d.OPf.“ statt GISCO „i. d. Opf“)
+        self.assertEqual(counties.county_names(["Weiden i. d. Opf, Kreisfreie Stadt", "Dillingen a.d. Donau, Landkreis"],
+                                               [["Weiden i.d.OPf."], ["Dillingen a.d.Donau, GKSt", "Lauingen"]]),
+                         ["Weiden i. d. OPf.", "Dillingen a. d. Donau"])
+
     def test_a_landkreis_sharing_the_name_of_a_city_gets_the_prefix(self):
         self.assertEqual(counties.county_names(["Passau, Kreisfreie Stadt", "Passau, Landkreis", "Hof, Landkreis"]),
                          ["Passau", "Lkr. Passau", "Hof"])
@@ -110,7 +116,7 @@ class BuildSyntheticTest(unittest.TestCase):
             c["name"] = name
         stats = small_stats()
         self.written = {}
-        interims = {"_world": self.world, "gisco_nuts": self.gisco}
+        interims = {"_world": self.world, "gisco_nuts": self.gisco, "eurostat_lau": {"gemeinden": [], "kreise": {}}}
         for p in (mock.patch.object(counties, "WEB_DATA", self.web),
                   mock.patch.object(counties, "load_interim", side_effect=lambda n: interims[n]),
                   mock.patch.object(counties, "load_interim_payload", side_effect=lambda n: {"data": stats, "vintage": "Eurostat 2025"}),

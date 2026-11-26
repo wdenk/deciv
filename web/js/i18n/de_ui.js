@@ -22,6 +22,7 @@ export default {
   "panel.place": "größter Ort: {place}",
   "panel.counties": "{n} {l3s}",
   "panel.capital": "Bundeshauptstadt",
+  "panel.stateCapital": "Landeshauptstadt",
   "panel.yields": "Erträge",
   "panel.amenities": "Wohlstand & Wohnen",
   "panel.industries": "Wirtschaftszweige · wo Menschen arbeiten",

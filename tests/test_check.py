@@ -46,10 +46,10 @@ def dataset():
                   **{k: (None if v is None else 1) for k, v in YIELDS.items()}}
     cities = [
         {"id": "DE001MC", "name": "Big", "full": "Big, BW", "states": ["BW"], "metro": True, "capital": True,
-         "x": 1.0, "y": 1.0, "cell": 0, "place_source": "geonames", **ECON, "counties": ["DE111"], "footprint": [0, 1],
+         "x": 1.0, "y": 1.0, "cell": 0, "place_source": "geonames", "state_capital": True, **ECON, "counties": ["DE111"], "footprint": [0, 1],
          "pop_series": {"2020": 990, "2021": 995, "2025": 1020}, "ranks": city_ranks, "peers": ["DE112"]},
         {"id": "DE112", "name": "Small", "full": "Small, BW", "states": ["BW"], "metro": False, "capital": False,
-         "x": 40.0, "y": 40.0, "cell": 4, "place_source": "geonames", **ECON, "population": 10, "counties": ["DE112"],
+         "x": 40.0, "y": 40.0, "cell": 4, "place_source": "geonames", "state_capital": False, **ECON, "population": 10, "counties": ["DE112"],
          "footprint": [3, 4],
          "pop_series": None, "ranks": {k: (None if v is None else (1 if k == "gdp_per_capita" else 2))
                                        for k, v in city_ranks.items()}, "peers": ["DE001MC"]},

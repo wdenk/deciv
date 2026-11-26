@@ -60,6 +60,9 @@ class Profile:
     urban_min_pct: int
     river_max_rank: int
     capital: str
+    # Die Landeshauptstädte (P10d): (NUTS-3-Code des Kreises, in dem sie liegt, Ortsname), je Land eine. cities.py prüft
+    # jede gegen eurostat_lau (genau eine Gemeinde dieses Namens im Kreis) und setzt `state_capital`.
+    state_capitals: tuple
     plant_min_mw: dict
     cluster_min_base_mw: dict
     airport_classes: tuple
@@ -141,6 +144,12 @@ DE = Profile(
     urban_min_pct=20,
     river_max_rank=10,
     capital="DE001MC",
+    state_capitals=(
+        ("DE111", "Stuttgart"), ("DE212", "München"), ("DE300", "Berlin"), ("DE404", "Potsdam"), ("DE501", "Bremen"),
+        ("DE600", "Hamburg"), ("DE714", "Wiesbaden"), ("DE804", "Schwerin"), ("DE929", "Hannover"),
+        ("DEA11", "Düsseldorf"), ("DEB35", "Mainz"), ("DEC01", "Saarbrücken"), ("DED21", "Dresden"),
+        ("DEE03", "Magdeburg"), ("DEF02", "Kiel"), ("DEG01", "Erfurt"),
+    ),
     plant_min_mw={"hydro": 100, "coal": 500, "gas": 500, "oil": 500, "pumped_storage": 300},
     # Basis bei 25 km Radius, skaliert mit (R/25)²: bei R = 8 km also 102 MW für Wind und Solar. Wind und Solar 1000
     # (P10d, gemessen 500/750/1000): 181 Wind- und 62 Solarsymbole statt 475/211, Landhexe mit Symbol 13 % statt 31 %

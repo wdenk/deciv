@@ -83,10 +83,73 @@ class CountyNameTest(unittest.TestCase):
         self.assertEqual([c["name"] for c in cs],
                          ["Kassel", "Passau", "Lkr. Passau", "Lkr. Kassel", "Prignitz", "Rhein-Sieg-Kreis", "Landkreis Rostock"])
 
+    def test_spell_one_form_for_abbreviations(self):
+        # P10d: nach jedem Abkürzungspunkt ein Leerzeichen, gleich aus welcher Quelle (LAU „i.d.OPf.“, GISCO „a.d. Donau“)
+        for raw, want in (("Weiden i.d.OPf.", "Weiden i. d. OPf."), ("Dillingen a.d. Donau", "Dillingen a. d. Donau"),
+                          ("Neustadt b.Coburg", "Neustadt b. Coburg"), ("Mühldorf a. Inn", "Mühldorf a. Inn"),
+                          ("Lkr. Passau", "Lkr. Passau"), ("St. Wendel", "St. Wendel"), ("Frankfurt (Oder)", "Frankfurt (Oder)"),
+                          ("Neumarkt i. d. OPf.", "Neumarkt i. d. OPf.")):
+            self.assertEqual(cities.spell(raw), want, raw)
+
+    def test_county_display_name_one_rule_for_banner_and_table(self):
+        # kreisfreie Stadt mit genau einer Gemeinde: amtlicher LAU-Name; GISCO schreibt Weiden „i. d. Opf“
+        self.assertEqual(cities.county_display_name("Weiden i. d. Opf, Kreisfreie Stadt", ["Weiden i.d.OPf."]),
+                         "Weiden i. d. OPf.")
+        # Zweitname nach "/" entfällt, wenn GISCO nur den Teil davor führt (wie place_of)
+        self.assertEqual(cities.county_display_name("Cottbus, Kreisfreie Stadt", ["Cottbus/Chóśebuz, Stadt"]), "Cottbus")
+        self.assertEqual(cities.county_display_name("Dillingen a.d. Donau, Landkreis", ["Dillingen a.d.Donau, GKSt", "X"]),
+                         "Dillingen a. d. Donau")
+        self.assertEqual(cities.county_display_name("Passau, Landkreis", []), "Passau")
+        self.assertEqual(cities.county_display_name("Erfurt, Kreisfreie Stadt", []), "Erfurt")  # ohne LAU: GISCO
+
+    def test_bracket_suffix_dropped_while_the_stem_stays_unique(self):
+        # P10d: „Oldenburg (Oldenburg)“ → „Oldenburg“; „Frankfurt (Oder)“ bleibt neben „Frankfurt am Main“
+        cs = [{"id": "DE520M", "metro": True, "name": "Oldenburg (Oldenburg)", "place": "Oldenburg (Oldenburg)",
+               "county_name": None, "county_kind": None},
+              {"id": "DE005M", "metro": True, "name": "Frankfurt am Main", "place": "Frankfurt am Main",
+               "county_name": None, "county_kind": None},
+              self.banner("DE403", "Frankfurt (Oder)", "Frankfurt (Oder)", "kreisfrei"),
+              self.banner("DE927", "Nienburg (Weser)", "Nienburg (Weser)", "landkreis"),
+              self.banner("DE273", "Kempten (Allgäu)", "Kempten (Allgäu)", "kreisfrei")]
+        cities.banner_names(cs)
+        self.assertEqual([c["name"] for c in cs], ["Oldenburg", "Frankfurt am Main", "Frankfurt (Oder)", "Nienburg", "Kempten"])
+
     def test_banner_names_unique_or_error(self):
         cs = [self.banner("DE001", "Adorf", "Adorf", "kreisfrei"), self.banner("DE002", "Adorf", "Adorf", "kreisfrei")]
         with self.assertRaises(ValueError):
             cities.banner_names(cs)
+
+
+class StateCapitalTest(unittest.TestCase):
+    """P10d: die 16 Landeshauptstädte im Profil (NUTS-3-Code des Kreises und Ortsname), state_capital je Stadt."""
+
+    def test_profile_lists_sixteen_one_per_land(self):
+        caps = profile.DE.state_capitals
+        self.assertEqual(len(caps), 16)
+        self.assertEqual(sorted(g[:3] for g, _ in caps),
+                         ["DE1", "DE2", "DE3", "DE4", "DE5", "DE6", "DE7", "DE8", "DE9", "DEA", "DEB", "DEC", "DED", "DEE",
+                          "DEF", "DEG"])
+        self.assertIn(("DE300", "Berlin"), caps)
+        self.assertIn(("DE929", "Hannover"), caps)  # Region Hannover: der Kreis, in dem die Stadt liegt
+
+    def test_match_against_the_gemeinden(self):
+        gem = {"DE929": ["Hannover, Landeshauptstadt", "Laatzen, Stadt"], "DE423": ["Potsdam, Stadt"],
+               "DE111": ["Stuttgart, Landeshauptstadt"]}
+        self.assertEqual(cities.state_capital_problems((("DE929", "Hannover"), ("DE423", "Potsdam")), gem), [])
+        self.assertEqual(cities.state_capital_problems((("DE111", "Hannover"),), gem),
+                         ["DE111 Hannover: 0 Gemeinden dieses Namens im Kreis"])
+        self.assertEqual(cities.state_capital_problems((("DE999", "Kiel"),), gem), ["DE999 Kiel: 0 Gemeinden dieses Namens im Kreis"])
+
+    def test_flag_on_the_city_named_after_the_capital(self):
+        caps = (("DE300", "Berlin"), ("DE423", "Potsdam"), ("DE929", "Hannover"), ("DE212", "München"))
+        cs = [{"id": "DE001MC", "name": "Berlin", "metro": True, "counties": ["DE300", "DE423", "DE40A"]},
+              {"id": "DE013M", "name": "Hannover", "metro": True, "counties": ["DE929", "DE922"]},
+              {"id": "DE038M", "name": "Ruhrgebiet", "metro": True, "counties": ["DEA11"]},
+              {"id": "DE212", "name": "München", "metro": False, "counties": ["DE212"]},
+              {"id": "DE21H", "name": "Lkr. München", "metro": False, "counties": ["DE21H"]}]
+        cities.mark_state_capitals(cs, caps)
+        self.assertEqual([c["state_capital"] for c in cs], [True, True, False, True, False])
+        # Potsdam liegt in der Metropolregion Berlin, die nach Berlin heißt: keine eigene Markierung
 
 
 class MembersTest(unittest.TestCase):
@@ -393,8 +456,11 @@ class BuildSyntheticTest(unittest.TestCase):
 
         from pipeline.core import store
 
+        # die Testwelt hat die echten Kreiscodes, aber erfundene Orte: eine Landeshauptstadt passend dazu (P10d)
+        prof = dataclasses.replace(profile.DE, state_capitals=(("DE115", "Fstadt"),))
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.dict(os.environ, {profile.ENV: "de"}), \
+                mock.patch.dict(profile.PROFILES, {"de": prof}), \
                 mock.patch.object(store, "INTERIM", Path(tmp) / "interim"), \
                 mock.patch.object(store, "WEB_DATA", Path(tmp) / "web"):
             write_interims()
@@ -417,6 +483,7 @@ class BuildSyntheticTest(unittest.TestCase):
         self.assertNotIn("CH003M", self.by_id)  # foreign metro: its German county gets a banner
         self.assertIn("CH003M", self.log)
         self.assertEqual([c["capital"] for c in self.cities], [True, False, False, False, False])
+        self.assertEqual([c["state_capital"] for c in self.cities], [False, False, False, False, True])
 
     def test_names_full_states(self):
         b = self.by_id["DE113"]
@@ -494,6 +561,7 @@ class BuildSyntheticTest(unittest.TestCase):
         self.assertIn(("PASS", "5 Bannernamen, alle verschieden"), self.check)
         self.assertIn(("NOTE", "Science: 0 von 5 Städten mit Wert; Culture: 0 von 5 Städten mit Wert"), self.check)
         self.assertIn(("NOTE", "2 Metropolregionen, 3 Kreisbanner"), self.check)
+        self.assertIn(("NOTE", "1 Städte mit state_capital (Landeshauptstadt): Fstadt"), self.check)
         self.assertFalse([m for lv, m in self.check if lv in ("FAIL", "WARN")], self.check)
 
 
@@ -516,7 +584,16 @@ class CheckTest(unittest.TestCase):
 
     def city(self, id, counties, metro=True, source="geonames", cell=0, science=None):
         return {"id": id, "name": id.lower(), "metro": metro, "counties": counties, "place_source": source, "cell": cell,
+                "state_capital": False,
                 "yields": {"food": 1, "production": 1, "gold": 1.0, "science": science, "culture": None}}
+
+    def test_state_capital_must_be_boolean(self):
+        a, b = self.city("DE001MC", ["DE111", "DE112"]), self.city("DE113", ["DE113"], False, cell=2)
+        a["state_capital"] = True
+        out = self.run_check([a, b])
+        self.assertIn(("NOTE", "1 Städte mit state_capital (Landeshauptstadt): de001mc"), out)
+        del b["state_capital"]
+        self.assertTrue(any(lv == "FAIL" and "state_capital" in m for lv, m in self.run_check([a, b])))
 
     def test_missing_file_is_a_note(self):
         self.assertEqual(self.run_check(None), [("NOTE", "cities.json fehlt")])

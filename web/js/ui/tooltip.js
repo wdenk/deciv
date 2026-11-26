@@ -14,7 +14,8 @@ const nameOf = (table, id) => table.find((x) => x.id === id)?.name;
 // Zeile für eine Stadt oder einen Kreis im Hex-Tooltip: die volle Bezeichnung nennt die Art („Landkreis Celle“,
 // „Kreisfreie Stadt Chemnitz“, „Berlin (Metropolregion)“), nicht nur den Namen.
 export const cityTipLine = (city) =>
-  `<b>${esc(city.full || city.name)}</b> <span class="muted">· ${popShort(city.population)} ${esc(t("pop.residents"))}</span>`;
+  `<b>${esc(city.full || city.name)}</b> <span class="muted">· ${popShort(city.population)} ${esc(t("pop.residents"))}${
+    city.state_capital ? ` · ${esc(t("panel.stateCapital"))}` : ""}</span>`;
 
 // „MaStR, Stand 2026-11-26“ aus der Typbeschreibung von resources.json („… Quelle: MaStR, Stand 2026-11-26. …“); sonst "".
 export const resourceSource = (ty) => /Quelle: ([^.]*?Stand [0-9-]+)/.exec(ty?.description || "")?.[1] ?? "";
