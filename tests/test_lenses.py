@@ -270,7 +270,7 @@ class BuildSyntheticTest(unittest.TestCase):
             self.assertIn(l["resolution"], {"hex", "nuts3", "nuts2"}, l["id"])
             self.assertNotIn("key", l)
             if l["resolution"] == "nuts2":
-                self.assertTrue(l["note"].startswith(NUTS2_NOTE), l["id"])
+                self.assertTrue(l["note"].startswith(NUTS2_NOTE + ". Vorbehalt: "), l["id"])
             self.assertLess(l["domain"][0], l["domain"][1], l["id"])
         self.assertEqual([g["id"] for g in doc["groups"]], ["people", "prosperity", "knowledge", "life", "land"])
         self.assertIn("Eurostat", doc["vintage"])
@@ -321,7 +321,7 @@ class BuildSyntheticTest(unittest.TestCase):
         doc = self.build()
         by = {l["id"]: l for l in doc["lenses"]}
         self.assertIn("2023", by["gdp_per_capita"]["description"])
-        self.assertIn("2025", by["density"]["description"])
+        self.assertTrue(by["density"]["description"].startswith("Datenstand 2025: "))
         self.assertIn("2024", by["pop_change"]["description"])
         self.assertIn("2021", by["forest"]["description"])
 

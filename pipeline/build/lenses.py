@@ -38,8 +38,7 @@ GROUPS = [
 
 NUTS2_NOTE = "Wert der NUTS-2-Region (Regierungsbezirk bzw. Land), für alle ihre Kreise gleich"
 DOMAIN_NOTE = " Die Farben reichen vom 2. bis zum 98. Perzentil der Hexe; Werte darüber hinaus erhalten die Endfarbe."
-LAND_NOTE = (" Die Anteile beziehen sich auf die Landpunkte des Hex (Wasser und Pixel ohne Daten zählen nicht) und sind "
-             "auf ganze Prozent gerundet; ein Hex ohne Landbedeckungsdaten hat keinen Wert.")
+LAND_NOTE = " Anteil der Landpunkte des Hex (Wasser und Pixel ohne Daten zählen nicht), auf ganze Prozent gerundet."
 WORLDCOVER = "ESA WorldCover 2021"
 
 # NUTS-2-Werte, die jeder Kreis von seiner Elternregion erbt (Entwurf §6.9).
@@ -379,8 +378,10 @@ def build() -> None:
         year = lens_year(lid, stats)
         lens = {k: v for k, v in defn.items() if k not in ("key", "note", "description")}
         lens["domain"] = domain
-        lens["description"] = defn["description"] + (f" Datenstand: {year}." if year else "") + DOMAIN_NOTE
-        note = " ".join(t for t in (defn.get("note"), caveat if defn["resolution"] != "hex" else "") if t)
+        lens["description"] = (f"Datenstand {year}: " if year else "") + defn["description"] + DOMAIN_NOTE
+        note = defn.get("note", "")
+        if caveat and defn["resolution"] != "hex":
+            note = f"{note.rstrip('.')}. {caveat}" if note else caveat
         if note:
             lens["note"] = note
         lens["values"] = values
