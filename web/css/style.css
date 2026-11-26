@@ -491,43 +491,80 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 
 /* ---------- phones ---------- */
 @media (max-width: 700px) {
-  #topbar { gap: 10px; padding: 0 8px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
-  #topbar::-webkit-scrollbar { display: none; }
+  /* Telefon: Die Kopfleiste hat zwei Zeilen. Oben Emblem, Suche und die drei Knöpfe (Teilen, Hilfe, Almanach), fest
+     rechts, also immer erreichbar; darunter die Kennzahlen als eigene, seitlich schiebbare Zeile mit Einrastpunkten und
+     einer Abblendung an dem Rand, hinter dem es weitergeht (ui/topbar.js setzt .more-l / .more-r). Jede Tippfläche
+     ist mindestens 44 px hoch. */
+  :root { --topbar-h: 90px; --tb-row: 44px; --dock-h: 53px; }
+  #topbar { flex-wrap: wrap; align-content: flex-start; gap: 0 8px; padding: 0 8px; overflow: visible; }
   .brand-text { display: none; }
   .spacer { display: none; }
-  .search { flex: 0 0 160px; min-width: 160px; order: -1; margin-left: 4px; }
-  .brand { order: -2; }
+  .brand { order: -3; height: var(--tb-row); }
+  .search { order: -2; flex: 1 1 0; min-width: 0; height: var(--tb-row); }
+  .tb-buttons { order: -1; gap: 2px; height: var(--tb-row); align-items: center; }
   .search-kbd { display: none; }
-  .yields { gap: 10px; }
-  /* Fades at the ends of the scrolling bar (ui/topbar.js sets .more-l / .more-r). Sticky pseudo-elements stay at
-     the visible edges; the negative margins cancel their width and the 10px flex gap so they add no scroll width. */
-  #topbar::before, #topbar::after {
-    content: ""; position: sticky; flex: none; align-self: stretch; width: 30px; z-index: 1; pointer-events: none;
-    opacity: 0; transition: opacity .15s;
+  /* Sichtbar bleibt die schmale Pille, die Tippfläche ist 44 px hoch: der durchsichtige Rand gehört zum Feld. */
+  #search-input {
+    height: var(--tb-row); border: 4px solid transparent; border-radius: 20px; background-clip: padding-box;
+    box-shadow: inset 0 0 0 1px rgba(201,164,92,.5), inset 0 1px 3px rgba(0,0,0,.5); padding: 0 12px 0 30px; font-size: 16px;
   }
-  #topbar::before { order: -3; left: 0; margin-right: -40px; background: linear-gradient(90deg, #1b2a3a 20%, rgba(27,42,58,0)); }
-  #topbar::after { order: 99; right: 0; margin-left: -40px; background: linear-gradient(270deg, #1b2a3a 20%, rgba(27,42,58,0)); }
-  #topbar.more-l::before, #topbar.more-r::after { opacity: 1; }
+  #search-input:focus { border-color: transparent; box-shadow: inset 0 0 0 1px var(--gold-bright), inset 0 1px 3px rgba(0,0,0,.5); }
+  .search-ic { left: 11px; }
+  .tb-buttons .btn { position: relative; width: 44px; height: var(--tb-row); padding: 0; justify-content: center; background: none; border: none; box-shadow: none; }
+  /* Die sichtbare Knopfform (wie auf dem Rechner) sitzt mittig in der 44-px-Tippfläche. */
+  .tb-buttons .btn::before {
+    content: ""; position: absolute; inset: 8px 5px; z-index: -1; border: 1px solid var(--gold); border-radius: 4px;
+    background: linear-gradient(180deg, #3a5068, #223244); box-shadow: inset 0 1px 0 rgba(255,235,190,.15), 0 1px 2px rgba(0,0,0,.5);
+  }
+  .tb-buttons .btn, .tb-buttons .btn:hover, .tb-buttons .btn[aria-expanded="true"] { isolation: isolate; background: none; }
+  .tb-buttons .btn:hover::before { border-color: var(--gold-bright); }
+  .tb-buttons .btn[aria-expanded="true"]::before { background: linear-gradient(180deg, #5a4a24, #3a2f15); }
+  .yields {
+    --fl: 0px; --fr: 0px;
+    order: 0; flex: 1 0 100%; min-width: 0; height: calc(var(--tb-row) + 1px); gap: 2px; margin: 0 -8px; padding: 0 8px;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity; scroll-padding-inline: 8px;
+    border-top: 1px solid rgba(201,164,92,.22); background: rgba(0,0,0,.16);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  }
+  .yields::-webkit-scrollbar { display: none; }
+  .yields.more-l { --fl: 28px; }
+  .yields.more-r { --fr: 28px; }
+  .yield { height: var(--tb-row); margin: 0; padding: 0 8px; scroll-snap-align: start; flex: none; }
+  .yield .caret { bottom: 6px; }
 
   #lens-area { left: 0; right: 0; bottom: 0; gap: 6px; align-items: stretch; z-index: 13; }
   body.panel-open #lens-area { right: 0; }
-  .lens-dock { border-radius: 10px 10px 0 0; border-left: none; border-right: none; border-bottom: none; padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); }
-  .lens-quick { flex: 1; }
+  .lens-dock { border-radius: 10px 10px 0 0; border-left: none; border-right: none; border-bottom: none; padding: 4px 8px calc(4px + env(safe-area-inset-bottom)); }
+  .lens-quick {
+    --fl: 0px; --fr: 0px; flex: 1; scroll-snap-type: x proximity; overscroll-behavior-x: contain;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  }
+  .lens-quick.more-l { --fl: 22px; }
+  .lens-quick.more-r { --fr: 22px; }
+  .lens-quick .lens-btn { scroll-snap-align: start; }
+  .lens-btn { min-height: 44px; justify-content: center; min-width: 44px; }
   .res-toggle span, .lens-more span:not(.caret) { display: none; }
   .map-layers-pop { margin: 0 8px; width: auto; align-self: stretch; }
-  .ml-row { min-height: 42px; }
-  .legend { width: auto; margin: 0 8px; }
-  .legend .desc { display: none; }
+  .ml-row { min-height: 44px; }
   .lens-picker { width: auto; margin: 0 8px; max-height: 60vh; }
   .lp-body { grid-template-columns: 1fr; }
+  /* Kleine runde Knöpfe (Schließen u. a.) behalten ihre Größe; ihre Tippfläche reicht ringsum bis 44 px. */
+  :where(.icon-btn) { position: relative; } /* ohne Gewicht: Knöpfe mit eigener Position (z. B. .cp-close) behalten sie */
+  .icon-btn::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; }
 
-  #minimap-wrap { display: none; bottom: 64px; left: 8px; }
+  .legend { width: auto; margin: 0 8px; }
+  .legend .desc { display: none; }
+
+  #minimap-wrap { display: none; bottom: calc(var(--dock-h) + 12px + env(safe-area-inset-bottom)); left: 8px; }
   body.minimap-on #minimap-wrap { display: block; }
   .minimap-toggle {
-    display: grid; place-items: center; position: fixed; left: 8px; bottom: 60px; z-index: 11; width: 38px; height: 38px; padding: 0;
+    display: grid; place-items: center; position: fixed; left: 8px; bottom: calc(var(--dock-h) + 8px + env(safe-area-inset-bottom)); z-index: 11; width: 44px; height: 44px; padding: 0;
     cursor: pointer; color: var(--gold-bright); border-radius: 50%;
   }
-  body.minimap-on .minimap-toggle { bottom: auto; top: 50px; }
+  body.minimap-on .minimap-toggle { bottom: auto; top: calc(var(--topbar-h) + 10px); }
   body.panel-open .minimap-toggle, body.panel-open #minimap-wrap { display: none; }
 
   #city-panel {
@@ -556,7 +593,7 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
   #pedia-nav button { width: auto; white-space: nowrap; padding: 6px 12px; }
   #pedia-body { padding: 14px 16px; }
   .help-card { padding: 16px; }
-  .toast { top: 50px; }
+  .toast { top: calc(var(--topbar-h) + 10px); }
 
   .yield-report {
     left: 0 !important; right: 0; width: auto; max-width: none; z-index: 28;

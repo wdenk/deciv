@@ -2,7 +2,7 @@ import { Camera, cameraLimits } from "./camera.js";
 import { prepareWorld, applyLens, stateIndex, requireProfile, isDisabled, enabledData } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
-import { renderTopbar } from "./ui/topbar.js";
+import { renderTopbar, watchBarOverflow } from "./ui/topbar.js";
 import { showCellTooltip, showCityTooltip, showHtmlTooltip, hideTooltip } from "./ui/tooltip.js";
 import { initLensDock, formatLensValue, lensValueAt } from "./ui/lenses.js";
 import { openCityPanel, closeCityPanel } from "./ui/cityPanel.js";
@@ -425,8 +425,11 @@ async function main() {
   function visibleArea(panelOpen = panelShown(), docks = true) {
     const d = docks === true ? dockState() : docks || NO_DOCKS;
     if (isMobile()) {
+      // Auf dem Telefon ist die Kopfleiste zweizeilig und die Linsenleiste höher (style.css): gemessen statt fest.
       const sheet = panelOpen || d.open;
-      return { x0: 0, y0: TOPBAR_H, x1: cam.w, y1: sheet ? cam.h * 0.45 : cam.h - 56 };
+      const top = document.getElementById("topbar")?.getBoundingClientRect().bottom || TOPBAR_H;
+      const dock = document.getElementById("lens-dock")?.getBoundingClientRect().top || cam.h - 56;
+      return { x0: 0, y0: top, x1: cam.w, y1: sheet ? cam.h * 0.45 : Math.min(cam.h - 56, dock) };
     }
     const dl = d.l, dr = d.r;
     const x1 = cam.w - dr - (panelOpen && cam.w > 760 ? PANEL_W : 0);
@@ -1263,6 +1266,8 @@ async function main() {
 
   // --- go --------------------------------------------------------------------------------------------------------
   renderTopbar(nation);
+  // Auf dem Telefon passen nicht alle Schnellwahl-Linsen in die Leiste: Randmarken zeigen, dass sie sich schieben lässt.
+  watchBarOverflow(document.getElementById("lens-quick"));
   resize();
   setLens(null);
   dock.render(null, null);

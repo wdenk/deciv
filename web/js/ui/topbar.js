@@ -21,6 +21,8 @@ export function renderTopbar(nation) {
   if (typeof ResizeObserver === "function") new ResizeObserver(check).observe(el);
   check();
   watchBarOverflow(document.getElementById("topbar"));
+  // Auf dem Telefon sind die Erträge eine eigene, schiebbare Zeile: dieselben Randmarken zeigen dort, wo es weitergeht.
+  watchBarOverflow(el);
   // Kurz („Bevölkerung 2025 · Wirtschaft 2023“): der volle Datenstand steht im Tooltip und im Almanach.
   const turn = document.getElementById("turn");
   const st = standText(nation);
@@ -48,9 +50,9 @@ export function standText(nation) {
   return { short: parts.map((p) => p.text).join(" · "), html: parts.map((p) => p.html).join(" · "), full };
 }
 
-// Handys scrollen die ganze Leiste seitlich. Die Enden mit mehr Inhalt bekommen .more-l / .more-r, damit CSS sie
-// abblenden kann: ohne Hinweis wirken die Erträge nach dem zweiten oder dritten Wert abgeschnitten.
-function watchBarOverflow(bar) {
+// Eine seitlich schiebbare Leiste (auf dem Telefon die Ertragszeile und die Schnellwahl der Linsen): Die Enden mit mehr Inhalt bekommen .more-l / .more-r,
+// damit CSS sie abblenden kann; ohne Hinweis wirken die Erträge nach dem zweiten oder dritten Wert abgeschnitten.
+export function watchBarOverflow(bar) {
   if (!bar || bar.dataset.overflowWatch) return;
   bar.dataset.overflowWatch = "1";
   let raf = 0;
