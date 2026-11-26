@@ -19,6 +19,11 @@ from pipeline.core.hexgrid import HexGrid  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures" / "hex_cases.json"
 GRID = HexGrid(25.0, 12, 9)
+# Further grids, written to "more_cases" so the 25 km top level stays byte-for-byte as before.
+# 8 km is the hex radius of profile de; 120 x 160 cells is too many to store in full, so only
+# every CELL_STRIDE-th cell plus the four corner cells are sampled.
+MORE_GRIDS = [HexGrid(8.0, 120, 160)]
+CELL_STRIDE = 211
 
 
 def _python_round_cell(grid: HexGrid, x: float, y: float) -> int:
@@ -36,10 +41,11 @@ def _python_round_cell(grid: HexGrid, x: float, y: float) -> int:
     return grid.index(col, row) if 0 <= col < grid.cols and 0 <= row < grid.rows else -1
 
 
-def cases() -> dict:
-    g = GRID
+def case_set(g: HexGrid, cells: list[int] | None = None) -> dict:
+    """Golden cases for one grid; `cells` limits centres, corners and neighbours to a sample."""
+    cells = list(range(g.size)) if cells is None else cells
     points = []
-    for i in range(g.size):
+    for i in cells:
         cx, cy = g.center(*g.col_row(i))
         points.append(("center", cx, cy))
         for k in range(6):  # just inside each corner
@@ -57,11 +63,23 @@ def cases() -> dict:
     points += ties[::max(1, len(ties) // 60)]
     points += [("outside", -100.0, -100.0), ("outside", 1e4, 50.0), ("outside", 50.0, 1e4), ("outside", -30.0, 0.0)]
     return {
-        "description": "Golden cases for pipeline/core/hexgrid.py and web/js/hex.js (cellAt uses Math.round = floor(x + 0.5)).",
         "grid": g.to_dict(),
         "cell_at": [{"kind": k, "x": x, "y": y, "cell": g.cell_at(x, y)} for k, x, y in points],
-        "center": [{"cell": i, "x": g.center(*g.col_row(i))[0], "y": g.center(*g.col_row(i))[1]} for i in range(g.size)],
-        "neighbours": [{"cell": i, "neighbours": g.neighbours(i)} for i in range(g.size)],
+        "center": [{"cell": i, "x": g.center(*g.col_row(i))[0], "y": g.center(*g.col_row(i))[1]} for i in cells],
+        "neighbours": [{"cell": i, "neighbours": g.neighbours(i)} for i in cells],
+    }
+
+
+def sample_cells(g: HexGrid) -> list[int]:
+    corners = {0, g.cols - 1, g.size - g.cols, g.size - 1}
+    return sorted(corners | set(range(0, g.size, CELL_STRIDE)))
+
+
+def cases() -> dict:
+    return {
+        "description": "Golden cases for pipeline/core/hexgrid.py and web/js/hex.js (cellAt uses Math.round = floor(x + 0.5)).",
+        **case_set(GRID),
+        "more_cases": [case_set(g, sample_cells(g)) for g in MORE_GRIDS],
     }
 
 
@@ -69,5 +87,7 @@ if __name__ == "__main__":
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     data = cases()
     FIXTURE.write_text(json.dumps(data, indent=1) + "\n")
-    n_ties = sum(c["kind"] == "tie" for c in data["cell_at"])
-    print(f"wrote {FIXTURE} ({len(data['cell_at'])} cell_at cases, {n_ties} ties)")
+    for d in [data] + data["more_cases"]:
+        n_ties = sum(c["kind"] == "tie" for c in d["cell_at"])
+        print(f"{d['grid']}: {len(d['cell_at'])} cell_at cases, {n_ties} ties")
+    print(f"wrote {FIXTURE}")

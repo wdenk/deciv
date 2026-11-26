@@ -60,7 +60,15 @@ class HexGridTest(unittest.TestCase):
         self.assertEqual(g.cell_at(x, y), g.index(0, 2))
 
     def test_golden_fixture(self):
+        """Top level: the 25 km case; "more_cases": further grids (8 km, the radius of profile de)."""
         data = json.loads(FIXTURE.read_text())
+        cases = [data] + data.get("more_cases", [])
+        self.assertIn(8.0, [c["grid"]["radius"] for c in cases])
+        for case_set in cases:
+            with self.subTest(grid=case_set["grid"]):
+                self._check_case_set(case_set)
+
+    def _check_case_set(self, data):
         g = HexGrid(**data["grid"])
         ties = 0
         for case in data["cell_at"]:
@@ -71,7 +79,6 @@ class HexGridTest(unittest.TestCase):
             self.assertEqual(g.center(*g.col_row(case["cell"])), (case["x"], case["y"]))
         for case in data["neighbours"]:
             self.assertEqual(g.neighbours(case["cell"]), case["neighbours"])
-
 
 if __name__ == "__main__":
     unittest.main()
