@@ -25,7 +25,7 @@ export function initSearch(opts) {
   for (const c of opts.cities || []) {
     // Auch über den größten Ort (place) und den Kreisnamen (county_name) finden: „Rheine“ führt zum Landkreis Steinfurt.
     const alt = [c.place, c.county_name].filter(Boolean).map(norm);
-    const placeHint = c.place && c.place !== c.name ? ` · ${t("panel.place", { place: c.place })}` : "";
+    const placeHint = c.place && c.place !== c.name ? ` · ${c.place}` : ""; // kurz: der Ergebnisplatz ist schmal
     entries.push({ kind: "city", city: c, name: c.name, n: norm(c.name), alt, full: norm([c.full, c.place, c.county_name].filter(Boolean).join(" ")),
       pop: c.population || 0, sub: (c.full || "") + placeHint, label: c.name });
   }
