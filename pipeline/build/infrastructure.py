@@ -36,10 +36,10 @@ REQUIRES = ["_world", "natural_earth_roads", "gisco_countries", "ports_eu", "air
 PRODUCES = ["infrastructure.json"]
 
 SAMPLE_KM = 4.0
-MAJOR_MAX_SCALERANK = 6
+MAJOR_MAX_SCALERANK = 8
 MAJOR_TYPES = {"Major Highway"}
-RAIL_MAX_SCALERANK = 7
-RAIL_MAIN_SCALERANK = 5
+RAIL_MAX_SCALERANK = 8
+RAIL_MAIN_SCALERANK = 6
 SITE_RINGS = 2
 ROAD_CLASSES = [{"id": "autobahn", "name": "Autobahn"}, {"id": "major", "name": "Fernstraße"}]
 RAIL_TIERS = [{"id": "main", "name": "Hauptstrecke"}, {"id": "secondary", "name": "Nebenstrecke"}]
@@ -420,8 +420,15 @@ def _neighbours(grid_doc):
     return HexGrid(grid_doc["radius"], grid_doc["cols"], grid_doc["rows"])
 
 
-def _mio(t: float | None) -> str:
-    return "–" if t is None else f"{t / 1e6:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".") + " Mio. t"
+def _de_t(t: float | None) -> str:
+    """Tonnen deutsch: „15,8 Mio. t“, „190 Tsd. t“, „0 t“."""
+    if t is None:
+        return "–"
+    if t >= 1e6:
+        return f"{t / 1e6:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".") + " Mio. t"
+    if t >= 1e3:
+        return f"{t / 1e3:,.0f}".replace(",", ".") + " Tsd. t"
+    return f"{t:.0f} t"
 
 
 def check(web_dir: Path) -> list[tuple[str, str]]:
@@ -526,9 +533,11 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     unmapped = doc["ports_unmapped"]
     if unmapped:
         total = sum(p.get("tons") or 0 for p in unmapped)
-        names = ", ".join(f"{p['name']} {_mio(p.get('tons'))}" for p in sorted(unmapped, key=lambda p: -(p.get("tons") or 0)))
+        no_coord = sum(1 for p in unmapped if p.get("reason") == "no_coordinate")
+        names = ", ".join(f"{p['name']} {_de_t(p.get('tons'))}" for p in sorted(unmapped, key=lambda p: -(p.get("tons") or 0)))
         out.append(("NOTE", f"infrastructure.json ports: {len(unmapped)} of {len(unmapped) + len(doc['ports'])} sea ports "
-                            f"not on the map (no coordinate, {_mio(total)} together): {names}"))
+                            f"not on the map ({no_coord} without coordinate, {len(unmapped) - no_coord} without a land hex "
+                            f"nearby; {_de_t(total)} together): {names}"))
     size = path.stat().st_size
     if size > 300_000:
         out.append(("WARN", f"infrastructure.json is {size / 1e3:.0f} kB (eager files should stay under ~300 kB)"))

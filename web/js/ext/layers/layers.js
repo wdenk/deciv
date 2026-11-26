@@ -33,8 +33,8 @@ export function makeLayers(model, on, { tips = {}, app = null } = {}) {
   const moved = (it, html) => {
     if (!html || !it.nudged || typeof html !== "string") return html;
     const city = m.w.cityByCell.get(it.cell);
-    const where = city ? `${esc(city.name)}'s city hex` : "a city hex";
-    return `${html}<br><span class="muted">Drawn on the next hex so it stays visible; its true location falls in ${where}.</span>`;
+    const where = city ? `dem Stadthex von ${esc(city.name)}` : "einem Stadthex";
+    return `${html}<br><span class="muted">Auf dem nächsten Hex gezeichnet, damit es sichtbar bleibt; der wahre Ort liegt in ${where}.</span>`;
   };
   const ver = () => `v${m.version}`;
   const grid = () => m.w.grid;

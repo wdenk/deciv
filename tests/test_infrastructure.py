@@ -321,6 +321,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(len(notes), 1, lines)
         self.assertIn("1 of 2 sea ports", notes[0])
         self.assertIn("Lübeck 15,8 Mio. t", notes[0])
+        self.assertIn("1 without coordinate, 0 without a land hex", notes[0])
+
+    def test_german_tonnes(self):
+        self.assertEqual([infra._de_t(v) for v in (15_817_000.0, 190_000.0, 33_000.0, 0.0, None, 1_234_567.0)],
+                         ["15,8 Mio. t", "190 Tsd. t", "33 Tsd. t", "0 t", "–", "1,2 Mio. t"])
 
 
 if __name__ == "__main__":
