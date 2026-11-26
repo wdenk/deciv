@@ -27,7 +27,7 @@ class CountyFieldsTest(unittest.TestCase):
     def test_labels_are_german(self):
         label = {f["key"]: f["label"] for f in counties.fields()}
         for key, want in {"geoid": "NUTS", "name": "Kreis", "state": "Land", "population": "Einwohner", "land_km2": "Fläche",
-                          "density": "Dichte", "cbsa": "Stadt", "cell": "Kartenzelle", "forest": "Wald", "crop": "Acker",
+                          "density": "Dichte", "cbsa": "Stadt", "cell": "Kartenzelle", "forest": "Wald (Baumbedeckung)", "crop": "Acker",
                           "pasture": "Grünland", "developed": "Bebauung"}.items():
             self.assertEqual(label[key], want)
 
@@ -174,14 +174,15 @@ class BuildSyntheticTest(unittest.TestCase):
 
     def test_cell_of_a_county_without_own_hex(self):
         self.assertGreaterEqual(self.row("DE113")["cell"], 0)
-        self.assertEqual(self.doc["quality"]["own_hex"], [True, True, False])
+        self.assertFalse(self.doc["quality"]["DE113"]["own_hex"])
 
-    def test_quality_has_coverage_and_raster_ratio_per_county(self):
+    def test_quality_is_addressed_by_geoid(self):
         q = self.doc["quality"]
-        self.assertEqual(q["raster_ratio"], [1.0, 0.95, 0.4])
-        self.assertEqual(q["coverage"]["age"], [0.9, 0.8, 0.3])
-        self.assertEqual(q["coverage"]["foreign"], [0.95, 0.9, 0.2])
-        self.assertTrue(all(len(v) == 3 for v in q["coverage"].values()))
+        self.assertEqual(sorted(q), ["DE111", "DE112", "DE113"])
+        self.assertEqual({g: q[g]["raster_ratio"] for g in q}, {"DE111": 1.0, "DE112": 0.95, "DE113": 0.4})
+        self.assertEqual({g: q[g]["own_hex"] for g in q}, {"DE111": True, "DE112": True, "DE113": False})
+        self.assertEqual({k: q["DE111"]["coverage"][k] for k in ("age", "foreign")}, {"age": 0.9, "foreign": 0.95})
+        self.assertEqual(q["DE113"]["coverage"]["age"], 0.3)
 
     def test_year_of_a_raster_column(self):
         f = {f["key"]: f for f in self.doc["fields"]}
@@ -192,6 +193,78 @@ class BuildSyntheticTest(unittest.TestCase):
     def test_resolution_on_every_built_field(self):
         for f in self.doc["fields"]:
             self.assertEqual(f["resolution"] is None, f["key"] in TEXT, f["key"])
+
+
+def good_doc():
+    return {"columns": ["geoid"], "rows": [["DE111"], ["DE112"]],
+            "quality": {"DE111": {"raster_ratio": 1.02, "own_hex": True, "coverage": {"age": 0.9}},
+                        "DE112": {"raster_ratio": None, "own_hex": False, "coverage": {"age": None}}}}
+
+
+class QualityCheckTest(unittest.TestCase):
+    def run_check(self, doc, lens_cov=None, world=True):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "counties.json").write_text(json.dumps(doc), encoding="utf-8")
+            if world:
+                (d / "world.json").write_text(json.dumps({"counties": [{"geoid": "DE111"}, {"geoid": "DE112"}],
+                                                          "county": [0, 0, 1, -1]}), encoding="utf-8")
+            if lens_cov is not None:
+                (d / "lenses.json").write_text(json.dumps({"lenses": [{"id": "age", "coverage": {"by_county": lens_cov}}]}),
+                                               encoding="utf-8")
+            return counties.check(d)
+
+    def fails(self, out):
+        return [m for lvl, m in out if lvl == "FAIL"]
+
+    def test_good_quality_passes(self):
+        out = self.run_check(good_doc(), {"DE111": 0.9, "DE112": None})
+        self.assertEqual(self.fails(out), [])
+        self.assertTrue(any(lvl == "PASS" for lvl, _ in out))
+
+    def test_absent_quality_is_a_note_and_a_non_object_fails(self):
+        doc = good_doc()
+        del doc["quality"]
+        out = self.run_check(doc)
+        self.assertEqual((self.fails(out), [l for l, _ in out]), ([], ["NOTE"]))
+        doc["quality"] = [1]
+        self.assertTrue(self.fails(self.run_check(doc)))
+
+    def test_missing_county_fails(self):
+        doc = good_doc()
+        del doc["quality"]["DE112"]
+        self.assertTrue(self.fails(self.run_check(doc)))
+
+    def test_extra_county_fails(self):
+        doc = good_doc()
+        doc["quality"]["DE999"] = doc["quality"]["DE111"]
+        self.assertTrue(self.fails(self.run_check(doc)))
+
+    def test_implausible_ratio_fails(self):
+        for bad in (0, -1, 9.0, "x", True):
+            doc = good_doc()
+            doc["quality"]["DE111"]["raster_ratio"] = bad
+            self.assertTrue(self.fails(self.run_check(doc)), bad)
+
+    def test_coverage_outside_0_1_fails(self):
+        for bad in (1.2, -0.1, "x"):
+            doc = good_doc()
+            doc["quality"]["DE111"]["coverage"]["age"] = bad
+            self.assertTrue(self.fails(self.run_check(doc)), bad)
+
+    def test_own_hex_must_be_boolean(self):
+        doc = good_doc()
+        doc["quality"]["DE111"]["own_hex"] = 1
+        self.assertTrue(self.fails(self.run_check(doc)))
+
+    def test_coverage_must_match_lenses_json(self):
+        self.assertTrue(self.fails(self.run_check(good_doc(), {"DE111": 0.8, "DE112": None})))
+
+    def test_cell_in_a_neighbouring_county_is_a_note(self):
+        doc = good_doc()
+        doc["columns"], doc["rows"] = ["geoid", "cell"], [["DE111", 2], ["DE112", 3]]
+        out = self.run_check(doc)  # Zelle 2 gehört zu Kreis 1 (DE112), DE111 hat aber ein eigenes Hex
+        self.assertTrue(any(lvl == "NOTE" and "1 Kreis" in m for lvl, m in out), out)
 
 
 class NoLegacyTest(unittest.TestCase):

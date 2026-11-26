@@ -6,7 +6,7 @@ Linsen identisch rechnen. Dazu Einwohner, Landfläche und Dichte (`nuts_stats`),
 über die Probenpunkte des Kreises, world.py `pct`), die Stadt aus cities.json und die Kartenzelle des Kreismittelpunkts.
 
 Jede Spalte trägt `resolution` (woher der Wert wirklich kommt), `year` (Datenjahr) und bei NUTS-2-Werten (vererbt) und
-Raster-Merkmalen eine `note`. Ergänzend führt das Dokument unter `quality` je Kreis (Reihenfolge der Zeilen) die
+Raster-Merkmalen eine `note`. Ergänzend führt das Dokument unter `quality` je Kreis (Objekt, Schlüssel = NUTS-3-Code) die
 Abdeckung der Raster-Merkmale, das Verhältnis Rasterbevölkerung ÷ Eurostat-Bevölkerung (`raster_ratio`) und ob der
 Kreis ein eigenes Hex hat. Fehlende Werte sind null, nie 0.
 """
@@ -60,7 +60,8 @@ def _lens_field(defn: dict, year) -> dict:
         desc = county_text(defn["description"])
         note = defn.get("note")
     fmt = "text" if defn["format"] == "category" else defn["format"]
-    return _field(defn["key"], defn["name"], fmt, defn["unit"], defn["higher_is"], defn["source"], desc,
+    label = "Wald (Baumbedeckung)" if defn["key"] == "forest" else defn["name"]
+    return _field(defn["key"], label, fmt, defn["unit"], defn["higher_is"], defn["source"], desc,
                   resolution=defn["resolution"], note=note, year=year)
 
 
@@ -180,7 +181,7 @@ def compose(world: dict, gisco: dict, stats: dict, extra: dict, cities: list[dic
         cell = nearest_land(grid, owner, max(grid.cell_at(x, y), 0), x, y, state_idx.get(geoid[:3], -9))
         return cell if cell >= 0 else None
 
-    rows, quality = [], {"raster_ratio": [], "own_hex": [], "coverage": {d["id"]: [] for d in raster}}
+    rows, quality = [], {}
     for k, (geoid, rec) in enumerate(zip(world["counties"], records)):
         rec = rec or {}
         row = {"geoid": geoid, "name": names[k], "state": state_abbr.get(geoid[:3]),
@@ -200,12 +201,10 @@ def compose(world: dict, gisco: dict, stats: dict, extra: dict, cities: list[dic
         row["cbsa"] = city_of.get(geoid)
         row["cell"] = rep_cell(geoid)
         rows.append([row.get(col) for col in columns])
-        quality["raster_ratio"].append(rec.get("raster_ratio"))
-        quality["own_hex"].append(k in has_hex)
-        for d in raster:
-            quality["coverage"][d["id"]].append(rec.get(f"{d['id']}_coverage"))
+        quality[geoid] = {"raster_ratio": rec.get("raster_ratio"), "own_hex": k in has_hex,
+                          "coverage": {d["id"]: rec.get(f"{d['id']}_coverage") for d in raster}}
     doc = {"vintage": vintage or stats_vintage(stats), "fields": fs, "columns": columns, "rows": rows, "quality": quality}
-    info = {"counties": len(rows), "columns": len(columns), "no_hex": sum(1 for h in quality["own_hex"] if not h),
+    info = {"counties": len(rows), "columns": len(columns), "no_hex": sum(1 for q in quality.values() if not q["own_hex"]),
             "no_city": sum(1 for r in rows if r[columns.index("cbsa")] is None),
             "nulls": {col: sum(1 for r in rows if r[i] is None) for i, col in enumerate(columns)},
             "dropped": [d["id"] for d in lenses.LENS_DEFS if d["id"] != "density" and d not in defs]}
@@ -241,3 +240,82 @@ def build() -> None:
         print(f"    Spalten ohne Werte entfallen: {', '.join(info['dropped'])}")
     print(f"    {info['counties']} Kreise × {info['columns']} Spalten, {info['no_hex']} Kreise ohne eigenes Hex, "
           f"{info['no_city']} ohne Stadt")
+
+
+# ---------------------------------------------------------------- Builder-Prüfung (pipeline check, Teil 3)
+
+RATIO_RANGE = (0.25, 4.0)  # plausible Rasterbevölkerung ÷ Eurostat-Bevölkerung (beobachtet 0,69 bis 1,21)
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def check(web_dir) -> list[tuple[str, str]]:
+    """`quality` von counties.json: jede Kennung genau einmal, raster_ratio null oder plausibel, coverage in 0..1 oder
+    null und gleich dem Wert in lenses.json, own_hex boolesch (FAIL); Kreise mit eigenem Hex, deren Zelle im
+    Nachbarkreis liegt, als NOTE."""
+    from pathlib import Path
+
+    web_dir = Path(web_dir)
+    path = web_dir / "counties.json"
+    if not path.exists():
+        return [("NOTE", "counties.json fehlt")]
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    cols, rows, q = doc.get("columns") or [], doc.get("rows") or [], doc.get("quality")
+    geoids = [r[cols.index("geoid")] for r in rows]
+    if q is None:  # Dateien anderer Pakete (Testdaten, ältere Stände) kennen quality nicht: kein Fehler, aber sichtbar
+        return [("NOTE", "counties.json: quality fehlt (Abdeckung, raster_ratio, own_hex je Kreis)")]
+    if not isinstance(q, dict):
+        return [("FAIL", "quality ist kein Objekt (Kennung → Kennzahlen)")]
+    bad: list[str] = []
+    want, have = set(geoids), set(q)
+    if len(want) != len(geoids):
+        bad.append("quality: Kennungen der Zeilen nicht eindeutig")
+    if want - have:
+        bad.append(f"quality: {len(want - have)} Kreise fehlen (z. B. {', '.join(sorted(want - have)[:3])})")
+    if have - want:
+        bad.append(f"quality: {len(have - want)} Kennungen ohne Zeile (z. B. {', '.join(sorted(have - want)[:3])})")
+    lens_cov = {}
+    if (web_dir / "lenses.json").exists():
+        for lens in json.loads((web_dir / "lenses.json").read_text(encoding="utf-8")).get("lenses") or []:
+            by = (lens.get("coverage") or {}).get("by_county")
+            if by:
+                lens_cov[lens["id"]] = by
+    for g in sorted(have & want):
+        e = q[g]
+        if not isinstance(e, dict) or not {"raster_ratio", "own_hex", "coverage"} <= e.keys():
+            bad.append(f"quality {g}: braucht raster_ratio, own_hex, coverage")
+            continue
+        r = e["raster_ratio"]
+        if r is not None and not (_num(r) and RATIO_RANGE[0] <= r <= RATIO_RANGE[1]):
+            bad.append(f"quality {g}: raster_ratio {r!r} nicht null und nicht in {RATIO_RANGE[0]}..{RATIO_RANGE[1]}")
+        if not isinstance(e["own_hex"], bool):
+            bad.append(f"quality {g}: own_hex muss boolesch sein, nicht {e['own_hex']!r}")
+        if not isinstance(e["coverage"], dict):
+            bad.append(f"quality {g}: coverage muss ein Objekt sein")
+            continue
+        for lid, v in e["coverage"].items():
+            if v is not None and not (_num(v) and 0 <= v <= 1):
+                bad.append(f"quality {g}: coverage {lid} {v!r} nicht null und nicht in 0..1")
+            elif lid in lens_cov and lens_cov[lid].get(g) != v:
+                bad.append(f"quality {g}: coverage {lid} {v!r} weicht von lenses.json ({lens_cov[lid].get(g)!r}) ab")
+    out = [("FAIL", m) for m in bad[:10]]
+    if len(bad) > 10:
+        out.append(("FAIL", f"quality: {len(bad) - 10} weitere Verstöße"))
+    if not bad:
+        out.append(("PASS", f"quality: {len(q)} Kreise je einmal, raster_ratio, coverage und own_hex plausibel"
+                            + (" (coverage gleich lenses.json)" if lens_cov else "")))
+    # Kreise mit eigenem Hex, deren Kartenzelle zu einem anderen Kreis gehört (grobe Kreisgrenzen)
+    wpath = web_dir / "world.json"
+    if wpath.exists() and "cell" in cols:
+        world = json.loads(wpath.read_text(encoding="utf-8"))
+        order = [c["geoid"] if isinstance(c, dict) else c for c in world.get("counties") or []]
+        idx, cell_county = {g: i for i, g in enumerate(order)}, world.get("county") or []
+        off = [g for g, r in zip(geoids, rows)
+               if (q.get(g) or {}).get("own_hex") is True and r[cols.index("cell")] is not None
+               and cell_county[r[cols.index("cell")]] != idx.get(g)]
+        if off:
+            out.append(("NOTE", f"{len(off)} Kreis{'e' if len(off) != 1 else ''} mit eigenem Hex, deren Kartenzelle (cell) "
+                                f"im Nachbarkreis liegt (grobe Kreisgrenzen): {', '.join(off)}"))
+    return out
