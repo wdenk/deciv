@@ -302,7 +302,7 @@ this table changes then.
 
 ## lenses.json
 
-*vorläufig bis Paket P6a* (Eurostat, NUTS 2 and land lenses) *bzw. P6b* (census grid, broadband and VGR lenses).
+Built by P6a (Eurostat, NUTS 2 and land lenses) and P6b (census grid, broadband and VGR lenses); the 22 lenses are real data.
 Produced by `pipeline/build/lenses.py`.
 
 ```jsonc
@@ -318,10 +318,35 @@ Produced by `pipeline/build/lenses.py`.
     "source": "nuts_stats", "description": "...",
     "resolution": "nuts3",          // required: "hex" | "raster_1km" | "nuts3" | "nuts2" (where the value really comes from)
     "values": [number|null],        // per cell; null on cells outside the area
-    "note": "..."                   // required for nuts2 and raster_1km (non-empty); optional otherwise: a short caveat
-  }]                                // the legend always shows
-}
+    "year": 2025,                   // int | null: reference year of the data (see below); the text prefix "Datenstand …" in description stays
+    "note": "...",                  // required for nuts2 and raster_1km (non-empty); optional otherwise: a short caveat;
+                                    // the legend always shows it
+    "coverage": {                   // only on raster_1km lenses (P6b), required there
+      "threshold": 0.5,             // counties below this coverage have no value (named constant kreiswerte.COVERAGE_MIN)
+      "median": 0.9861, "min": 0.7558, "max": 1.0,   // over the counties, fractions 0..1
+      "counties_with_value": 400, "counties_null": 0,
+      "by_county": {"DE111": 0.9993}   // NUTS-3 code → share of the county's inhabitants (from the raster itself) who live in
+    }                                  // cells with a value; also for counties below the threshold (their value is null)
+  }],
+  "raster_check": {"eurostat_year": 2025, "n": 400, "limit": 0.1, "over_limit": 29, "median": -0.01, "p5": -0.108, "p95": 0.051,
+                   "min": -0.31, "max": 0.21, "outliers": [{"geoid": "DE944", "name": "…", "raster": 114498, "eurostat": 166057,
+                   "deviation": -0.31}]},  // optional, with raster lenses: raster population (Zensus 2022) ÷ county population
+                                           // (Eurostat) − 1; the five largest deviations; the note of every raster lens quotes it
+  "skipped": {"vacancy": "reason"}     // optional, only when a raster lens was not built because most counties are below the
+}                                      // threshold (MIN_COUNTIES_WITH_VALUE in lenses.py); lenses.check() reports a NOTE
 ```
+
+* **`year`** (every lens, int or null): the reference year of the data as a number. Eurostat lenses: the year of the
+  `nuts_stats` group (`years`); when a lens mixes two years (e.g. `tourism`: nights and population) the year of the main
+  statistic counts (first group of `YEAR_GROUPS` in `lenses.py`); `age`, `foreign`, `religion`, `homeownership`, `rent`,
+  `vacancy`: 2022 (census date 15.05.2022); `broadband`: year of the Breitbandatlas stand (06/2026 → 2026); `income`: year of
+  the VGR table; land lenses: 2021 (WorldCover). `null` is allowed where a source names no year.
+* **`coverage`** (raster lenses): the census grid hides cells for confidentiality (`KLAMMERN`, `–`), 70 % of the cells for
+  the foreigner share, 80 % for vacancy, 37 % for ownership, 5 % for rent, 40 % for religion (a cell with even one secret
+  category is dropped whole); these are mostly small cells. County values are therefore weighted means over the open cells
+  (population of the cell as the weight; rent: number of rented dwellings), and `coverage.by_county` says for each county
+  what share of its raster inhabitants live in cells with a value. Below `threshold` the county value is null. The
+  description names the median and range of the coverage; the note holds the caveat (secrecy, weights, cut-off, census date, accuracy of the county borders). Per county, `kreiswerte.extra_values()` also delivers `<lens>_coverage`, `raster_pop` and `raster_ratio` (= raster population ÷ `nuts_stats` population; the deviation is `raster_ratio − 1`) for the counties table of P6c.
 
 * **`resolution`**: `nuts3` = one value per county, spread to hexes with the population weights of the original
   (`lenses.py` county spreading); `nuts2` = a value of the NUTS 2 region inherited by all its counties, with the note
@@ -366,11 +391,11 @@ counties.json land columns keep the v2 names `forest`, `crop`, `pasture`, `devel
 `pasture` for `grassland`; for every other lens `key` equals the id.
 
 **Categorical lenses** (`"format": "category"`, here `religion`): each value is an integer index into `categories` (or
-null); `"categories": [{"id": "catholic", "name": "Römisch-katholisch", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp`
+null); `"categories": [{"id": "catholic", "name": "römisch-katholisch", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp`
 = the categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1]` (so the ramp stops land exactly
 on the colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check`
-enforces all of this. The `religion` categories follow the census grid theme: `catholic`, `protestant`, `other`
-(*vorläufig bis Paket P6b*).
+enforces all of this. The `religion` categories follow the census grid theme: `catholic` (römisch-katholisch), `protestant` (evangelisch),
+`other` (sonstige/keine); the category names are lower case.
 
 ## resources.json
 
@@ -389,11 +414,15 @@ The plants come from **two sources with different data stands**:
 ```jsonc
 {
   "vintage": "MaStR, Stand 2026-10-31; OPSD 2020-10-01 (Kohle, Gas, Öl)",   // names every data stand
+  "coverage_note": "Je Typ drei Stufen ... Nur shown steht auf der Karte; keine dieser Summen ist ein Gesamtbestand ...",
   "types": [{"id": "gas_plant", "name": "Gaskraftwerk", "category": "energy",
              "emoji": "🔥", "icon": "r-gas-plant", "color": "#e8d44d",
              "unit": "MW", "description": "Kraftwerke ab 500 MW … Stand 2020, seither stillgelegte Blöcke können noch erscheinen",
              "source": "opsd",                       // the source of this category
-             "vintage": "OPSD 2020-10-01"}],          // the data stand of this category (addition to 00 §5.10.8)
+             "vintage": "OPSD 2020-10-01",            // the data stand of this category (addition to 00 §5.10.8)
+             "in_operation": {"mw": 36741.4, "units": 69695, "source": "mastr", "vintage": "MaStR, Stand 2026-10-31", "label": "..."},
+             "mapped": {"mw": 23347.3, "plants": 215, "source": "opsd", "vintage": "OPSD, Stand 2020-10-01", "label": "..."},
+             "shown": {"sites": 13, "mw": 12231, "label": "..."}}],
   "items": [{"type": "gas_plant", "name": "…", "x": 1234.5, "y": 2345.6, "cell": 4321,
              "value": 1200, "detail": "2 Blöcke, … GmbH",
              "source": "opsd"}]                        // the source of this plant (addition to 00 §5.10.8)
@@ -404,6 +433,29 @@ The plants come from **two sources with different data stands**:
   stand of that source, German text); every item has `source` (the source it was taken from). The top-level `vintage`
   names all data stands. **Caveat:** conventional blocks (coal, gas, oil) are as of 2020-10-01, so blocks closed since
   then can still appear and newer ones are missing; the descriptions of these types and the top-level `vintage` say so.
+* **Coverage, three stages per type (P8b).** Every type carries three separately named sums, and the top level carries
+  `coverage_note`. None of them is a national stock of Germany; only `shown` is on the map:
+  * `in_operation` = `{"mw", "units", "source", "vintage", "label"}` (or `null`): all units in operation, federal total,
+    from MaStR (`stats.in_operation`), also for coal, gas and oil (their **current** value, to be read next to the 2020
+    data of the map). Wind is split at the source: `wind` (onshore) takes `stats.in_operation.wind_onshore`,
+    `wind_offshore` takes `stats.in_operation.wind_offshore` (the interim keeps `wind` as their sum), so the
+    `in_operation.mw` over all types of one source never counts a unit twice.
+  * `mapped` = `{"mw", "plants", "source", "vintage", "label"}` (or `null`): the plants with coordinates that the map is
+    built from (MaStR: from 1 MW per location; OPSD: the conventional plants), summed over the source plants whether or
+    not they become a symbol. For coal it comes from OPSD 2020 and can exceed `in_operation` (MaStR today); for the
+    MaStR types `mapped` <= `in_operation`.
+  * `shown` = `{"sites", "mw", "label"}`: the symbols actually on the map (sites above the type's threshold); `mw` equals
+    `summary.national[type].value`. Invariant: `shown.mw` <= `mapped.mw`; the rest of `mapped` lies below the threshold.
+  The type `description` names the in-operation, mapped and shown power and says that the remainder is below the threshold.
+* **Offshore wind is its own type `wind_offshore`** ("Windkraft auf See", own normalisation, own sums; `wind` is onshore
+  only). A park stands on **its own water hex**: for this type (and only this type) `cell` is a water cell
+  (`world.owner[cell] == -1`), `x`/`y` are the true position (moved to the cell centre if it lies outside the cell), and
+  `state` and `cbsa` are `null` (so the per-state sums of states.json do not count offshore power). Parks outside a water
+  cell of the map are not moved to land; the builder counts and reports them. All other types stand on land cells
+  (`owner >= 0`). `check()` verifies exactly that.
+* `detail` of a bundled site names up to five of its largest plants with MW ("3 Anlagen: Neurath 1.799 MW, BoA 2 1.060 MW,
+  ...") and the number of the rest; the `name` of a bundle is its largest plant, followed by "u. a." when it holds others.
+  `operator` is not a field; the operator is only in `detail`, and only where known (never for MaStR plants).
 * `types` lists every power-plant category of the mix, also with 0 sites: `hydro`, `pumped_storage`, `wind`, `solar`,
   `battery` and biomass from `mastr`; `coal_plant`, `gas_plant` and oil from `opsd` (the v2 ids stay where they exist; the
   ids for biomass and oil, and whether `geothermal` stays, are fixed by P8b). The thresholds are in each type's
@@ -412,8 +464,9 @@ The plants come from **two sources with different data stands**:
   R = 8).
 * Each item also has `"state": "TH"` (the abbr of the Land the site lies in, else the Land owning its `cell`) and
   `"cbsa": "DE032M"` (the id of the cities.json city whose member counties contain the county at the cell's centre,
-  `world.county[cell]`, or `null`). Offshore sites are assigned to the nearest land cell within `profile.offshore_rings`
-  (from `offshore_reach_km`, start 130 km); `cell` is always a land cell of the area, `x`/`y` stay the true position.
+  `world.county[cell]`, or `null`). `state` is the owner of the cell (a site is not tested against the state polygon).
+  Offshore parks (`wind_offshore`) stay on their water cell with `state` and `cbsa` `null` (see above; `profile.offshore_rings`
+  is no longer used by this builder); every other type has a land cell and `x`/`y` stay the true position.
 * Items are the meaningful sites only. The frontend draws at most one icon per cell at low zoom (the highest-ranked
   type wins) and may show more when zoomed in.
 

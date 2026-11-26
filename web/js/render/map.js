@@ -383,8 +383,11 @@ function overviewItems(w, filter = null, sig = "") {
   const owner = w.raw.owner;
   const cand = new Map(); // state -> Map<type, item>
   for (const [i, list] of res.byCell) {
-    const st = owner[i];
-    if (st == null || st < 0) continue;
+    // Land is grouped by state; a water hex only holds an offshore wind park, and each park is its own group
+    // (key -1 - cell), so every park is a candidate. Foreign land (-2) never holds one.
+    const o = owner[i];
+    if (o == null || o < -1) continue;
+    const st = o >= 0 ? o : -1 - i;
     if (!cand.has(st)) cand.set(st, new Map());
     const m = cand.get(st);
     for (const it of list) {

@@ -201,6 +201,34 @@ class MastrTest(unittest.TestCase):
         self.assertNotIn("hydro", nm)  # alles kartiert
         self.assertEqual(self.d["stats"]["mapped"]["wind"], {"units": 4, "mw": 21.0, "plants": 3})
 
+    def test_wind_is_split_into_onshore_and_offshore_in_every_table(self):
+        st = self.d["stats"]
+        self.assertEqual(st["in_operation"]["wind_offshore"], {"units": 1, "mw": 8.0})  # OWEA 7 (889, Seelage, AWZ)
+        self.assertEqual(st["in_operation"]["wind_onshore"], {"units": 6, "mw": 19.4})
+        self.assertEqual(st["mapped"]["wind_offshore"], {"units": 1, "mw": 8.0, "plants": 1})
+        for name in ("in_operation", "mapped", "not_mapped"):
+            w, on, off = (st[name].get(k, {"units": 0, "mw": 0.0}) for k in ("wind", "wind_onshore", "wind_offshore"))
+            self.assertEqual(w["units"], on["units"] + off["units"], name)  # Einheiten exakt
+            self.assertAlmostEqual(w["mw"], on["mw"] + off["mw"], places=2, msg=name)
+        reasons = {k: st["not_mapped"][k]["reason"] for k in ("wind", "wind_onshore")}
+        self.assertEqual(reasons["wind"], reasons["wind_onshore"])  # nichts davon liegt auf See
+        self.assertNotIn("wind_offshore", st["not_mapped"])
+        self.assertEqual(st["wind_unclear"], {"units": 0, "mw": 0.0})
+        self.assertNotIn("wind_onshore", st["plants_by_category"])  # nur die Kategorien, ohne Teilsummen
+        self.assertNotIn("wind_offshore", st["mw_by_category"])
+
+    def test_wind_without_any_location_is_counted_and_booked_onshore(self):
+        stats = {"units_read": 0, "dropped": {}, "brutto_fallback_units": 0, "in_operation": {}, "not_mapped": {}}
+        locs: dict = {}
+        unit = {"EinheitBetriebsstatus": "35", "Land": "84", "Energietraeger": "2497", "Nettonennleistung": "3000.000",
+                "Laengengrad": "9.0", "Breitengrad": "52.0", "LokationMaStRNummer": "SEL1"}
+        Mastr._add_unit(unit, locs, stats, lambda reason: None)
+        self.assertEqual(stats["wind_unclear"], {"units": 1, "mw": 3.0})
+        self.assertEqual(stats["in_operation"]["wind_onshore"], {"units": 1, "mw": 3.0})
+        Mastr._add_unit({**unit, "WindAnLandOderAufSee": "888"}, locs, stats, lambda reason: None)
+        self.assertEqual(stats["wind_unclear"]["units"], 1)  # „an Land“ ist eindeutig
+        self.assertEqual(mastr_mod.wind_part({"Bundesland": mastr_mod.AWZ}), ("wind_offshore", False))
+
     def test_description_carries_coverage_and_operator_note(self):
         desc = BY_ID["mastr"].info.description
         self.assertIn(mastr_mod.COVERAGE_NOTE, desc)
