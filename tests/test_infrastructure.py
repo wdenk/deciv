@@ -22,6 +22,20 @@ class IdentityProj:
         return lon, lat
 
 
+class NoForeign:
+    """Kein ausländisches Gebiet."""
+
+    def locate(self, _x, _y):
+        return -1
+
+
+class ForeignEast:
+    """Ausland ab x > 60 (Polygon-Ersatz)."""
+
+    def locate(self, x, _y):
+        return 0 if x > 60 else -1
+
+
 def centre(cell):
     return GRID.center(*GRID.col_row(cell))
 
@@ -92,7 +106,7 @@ class RoadsTest(unittest.TestCase):
              "lines": [[(1.0, y), (60.0, y)], [(1.0, y2), (100.0, y2)]]},
             {"type": "Road", "name": None, "expressway": 0, "scalerank": 9, "lines": [[(1.0, y1), (150.0, y1)]]},
         ]}
-        roads = infra.build_roads(GRID, IdentityProj(), owner, ne)
+        roads = infra.build_roads(GRID, IdentityProj(), owner, ne, NoForeign())
         pairs = [(a, b) for a, b, *_ in roads]
         self.assertEqual(len(pairs), len(set(pairs)))
         self.assertEqual({r[2] for r in roads}, {0, 1})
@@ -106,26 +120,34 @@ class RoadsTest(unittest.TestCase):
         self.assertTrue(any(r[2] == 1 for r in roads))
         self.assertFalse(any(GRID.col_row(r[0])[1] == 1 for r in roads), "Straßen niedrigen Ranges fehlen")
 
-    def test_road_mostly_in_foreign_land_is_dropped(self):
+    def test_german_part_of_a_mostly_foreign_road_stays(self):
+        """Ein Objekt beginnt in Deutschland und läuft überwiegend im Ausland weiter (A 6 bei Waidhaus): der deutsche
+        Teil bleibt, der ausländische entfällt; die Entscheidung fällt je Abtastpunkt, nicht je Objekt."""
+        owner = [0] * GRID.size  # die Hexe selbst gelten als deutsch; nur das Polygon entscheidet
+        y = centre(GRID.index(0, 5))[1]
+        ne = {"roads": [{"type": "Major Highway", "name": "A6", "expressway": 1, "scalerank": 3,
+                         "lines": [[(1.0, y), (190.0, y)]]}]}
+        roads = infra.build_roads(GRID, IdentityProj(), owner, ne, ForeignEast())
+        self.assertTrue(roads, "der deutsche Teil bleibt")
+        self.assertTrue(all(max(centre(r[0])[0], centre(r[1])[0]) < 75 for r in roads), "kein Link im Ausland")
+        self.assertEqual({r[3] for r in roads}, {"A 6"})
+
+    def test_road_only_abroad_has_no_links(self):
         owner = [0] * GRID.size
-        for col in range(3, GRID.cols):
-            owner[GRID.index(col, 5)] = -2
-        y5, y7 = centre(GRID.index(0, 5))[1], centre(GRID.index(0, 7))[1]
-        ne = {"roads": [
-            {"type": "Major Highway", "name": "A10", "expressway": 1, "scalerank": 3, "lines": [[(1.0, y5), (190.0, y5)]]},
-            {"type": "Major Highway", "name": "A7", "expressway": 1, "scalerank": 3, "lines": [[(1.0, y7), (190.0, y7)]]}]}
-        roads = infra.build_roads(GRID, IdentityProj(), owner, ne)
-        self.assertEqual({r[3] for r in roads}, {"A 7"}, "A 10 liegt überwiegend im Ausland: kein Link")
+        y = centre(GRID.index(0, 5))[1]
+        ne = {"roads": [{"type": "Major Highway", "name": "A10", "expressway": 1, "scalerank": 3,
+                         "lines": [[(70.0, y), (190.0, y)]]}]}
+        self.assertEqual(infra.build_roads(GRID, IdentityProj(), owner, ne, ForeignEast()), [])
 
     def test_rail_stops_at_foreign_land(self):
-        class Foreign:
-            def locate(self, x, _y):
-                return 0 if 80 < x < 110 else -1
-
         owner = [0] * GRID.size
         y = centre(GRID.index(0, 4))[1]
         ne = {"rail": [{"scalerank": 4, "category": 2, "lines": [[(1.0, y), (180.0, y)]]},
                        {"scalerank": infra.RAIL_MAX_SCALERANK + 1, "category": 2, "lines": [[(1.0, y), (60.0, y)]]}]}
+        class Foreign:
+            def locate(self, x, _y):
+                return 0 if 80 < x < 110 else -1
+
         rail = infra.build_rail(GRID, IdentityProj(), owner, ne, Foreign())
         none = type("Nowhere", (), {"locate": lambda self, x, y: -1})()
         unclipped = infra.build_rail(GRID, IdentityProj(), owner, ne, none)
@@ -216,6 +238,17 @@ class CorridorTest(unittest.TestCase):
         self.assertEqual(infra.corridor_connectivity(GRID, links, cells, pairs), (1, 3, ["A–C", "B–D"]))
         self.assertEqual(infra.corridor_connectivity(GRID, links, cells, [("A", "B")], max_class=0), (1, 1, []))
         self.assertEqual(infra.corridor_connectivity(GRID, [], cells, pairs)[:2], (0, 3), "ohne Netz nichts verbunden")
+
+    def test_border_point_needs_the_last_hexes(self):
+        """Ein Grenzpunkt zählt nur mit Anschluss im Radius `rings`: fehlen die letzten zwei Hexe der Achse, ist das
+        Paar bei rings=1 nicht verbunden (die Autobahn A 6 bei Waidhaus hatte genau dieses Loch)."""
+        row = [GRID.index(c, 4) for c in range(6)]
+        links = [[min(a, b), max(a, b), 0] for a, b in zip(row[:4], row[1:4])]     # Netz bis Zelle 3
+        cells = {"A": row[0], "Grenze": row[5]}                                    # Punkt 2 Hexe hinter dem Ende
+        self.assertEqual(infra.corridor_connectivity(GRID, links, cells, [("A", "Grenze")], rings=2)[:2], (1, 1))
+        self.assertEqual(infra.corridor_connectivity(GRID, links, cells, [("A", "Grenze")], rings=1)[:2], (0, 1))
+        self.assertIn(("Nürnberg", "Waidhaus"), infra.CORRIDORS)
+        self.assertIn("Waidhaus", infra.BORDER_POINTS)
 
     def test_check_reports_corridors_as_note(self):
         doc = good_doc()

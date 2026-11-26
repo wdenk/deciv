@@ -59,10 +59,11 @@ RULES = {
              "(expressway) führt, und alle mit einer Autobahnnummer „A <n>“. Klasse 1 (Fernstraße): übrige Straßen "
              f"vom Maßstabsrang {MAJOR_MAX_SCALERANK} oder niedriger, Hauptstraßen („Major Highway“) und Linien mit "
              "einer Bundesstraßennummer „B <n>“ (auch wenn Natural Earth sie als Schnellstraße führt), wo keine "
-             "Autobahn dieselben zwei Hexe verbindet. Straßen, deren Abtastzellen überwiegend im Ausland liegen, "
-             "entfallen ganz. Bekannte Unschärfe: Natural Earth enthält nur einen kleinen Teil des "
-             "Bundesstraßennetzes, und eine Straße, die längs der Grenze verläuft, kann einzelne Grenzhexe "
-             "ausländischer Nachbarn berühren; die Ebene ist Kartenschmuck, keine Statistik.",
+             "Autobahn dieselben zwei Hexe verbindet. Abtastpunkte in ausländischen Flächen (GISCO) entfallen; "
+             "was in Deutschland verläuft, bleibt, auch wenn das Objekt im Ausland weiterläuft. Bekannte Unschärfe: "
+             "Natural Earth enthält nur einen kleinen Teil des Bundesstraßennetzes, und der Verlauf stimmt nur "
+             "auf Hexgröße; ein Grenzhex kann dadurch ein kurzes Stück einer Straße des Nachbarlands tragen, wenn "
+             "deren Abtastpunkt knapp auf deutscher Seite liegt. Die Ebene ist Kartenschmuck, keine Statistik.",
     "rail": f"Natural Earth 1:10m Eisenbahnen vom Maßstabsrang {RAIL_MAX_SCALERANK} oder niedriger, alle 4 km "
             f"abgetastet und auf Verbindungen zwischen Hexmittelpunkten gelegt; Stufe 0 (Hauptstrecke) ist Rang "
             f"{RAIL_MAIN_SCALERANK} oder niedriger. Strecken im Ausland werden abgeschnitten. Gewählt nach "
@@ -218,15 +219,14 @@ def road_class(f: dict) -> int | None:
     return None
 
 
-def _mostly_foreign(runs, owner) -> bool:
-    """Eine Straße, deren Abtastzellen überwiegend im Ausland liegen (owner == -2), gehört nicht zu Deutschland: sie
-    berührt nur einen Grenzhex (z. B. die A 10 in Österreich)."""
-    de = sum(1 for run in runs for c in run if owner[c] >= 0)
-    out = sum(1 for run in runs for c in run if owner[c] == -2)
-    return out > de
+def build_roads(grid, proj, owner, ne, foreign_idx):
+    """Straßenverbindungen. Abtastpunkte in ausländischen Flächen (`foreign_idx`, GISCO) entfallen und trennen den
+    Linienzug: die Entscheidung fällt je Punkt, also je Abschnitt, nicht je Natural-Earth-Objekt. Ein Objekt, das in
+    Deutschland beginnt und im Ausland weiterläuft, behält seinen deutschen Teil."""
 
+    def keep(x, y):
+        return foreign_idx.locate(x, y) < 0
 
-def build_roads(grid, proj, owner, ne):
     cls_of = defaultdict(lambda: 9)
     names = defaultdict(Counter)
     for f in ne["roads"]:
@@ -234,9 +234,7 @@ def build_roads(grid, proj, owner, ne):
         if cls is None:
             continue
         name = _route_name(f.get("name"))
-        runs = [run for line in f["lines"] for run in sample_cells(grid, [proj(lon, lat) for lon, lat in line])]
-        if _mostly_foreign(runs, owner):
-            continue
+        runs = [run for line in f["lines"] for run in sample_cells(grid, [proj(lon, lat) for lon, lat in line], keep)]
         for run in runs:
             for a, b in links_of(grid, run):
                 if owner[a] < 0 and owner[b] < 0:
@@ -393,7 +391,7 @@ def build() -> None:
     foreign = load_interim("gisco_countries")["countries"]
     foreign_idx = ShapeIndex([Shape([[proj(lon, lat) for lon, lat in r] for r in c["rings"]]) for c in foreign],
                              cell_km=100)
-    roads = build_roads(grid, proj, owner, ne)
+    roads = build_roads(grid, proj, owner, ne, foreign_idx)
     rail = build_rail(grid, proj, owner, ne, foreign_idx)
 
     cities = json.loads((WEB_DATA / "cities.json").read_text())
@@ -438,13 +436,15 @@ CORRIDORS = [("Hamburg", "Hannover"), ("Hannover", "Berlin"), ("Hamburg", "Berli
              ("Frankfurt am Main", "Stuttgart"), ("Stuttgart", "München"), ("Ruhrgebiet", "Hannover"),
              ("Düsseldorf", "Köln"), ("Frankfurt am Main", "Nürnberg"), ("Dresden", "Leipzig"), ("Bremen", "Hamburg"),
              ("Hannover", "Frankfurt am Main"), ("Saarbrücken", "Frankfurt am Main"), ("Karlsruhe", "Stuttgart"),
-             ("Dresden", "Berlin"), ("Hamburg", "Köln"), ("München", "Dresden")]
+             ("Dresden", "Berlin"), ("Hamburg", "Köln"), ("München", "Dresden"), ("Nürnberg", "Waidhaus")]
+# Grenzpunkte (lon, lat) für Achsen, die an der Grenze enden: Waidhaus = A 6 nach Pilsen.
+BORDER_POINTS = {"Waidhaus": (12.50, 49.68)}
 
 
 def corridor_connectivity(grid: HexGrid, links: list, cells: dict[str, int], pairs=CORRIDORS,
-                          max_class: int = 9) -> tuple[int, int, list[str]]:
-    """(verbundene Paare, geprüfte Paare, nicht verbundene Paare). Eine Stadt zählt am nächsten Netzhex bis 2 Hexe
-    entfernt; ohne Anschluss gilt das Paar als nicht verbunden. Paare mit unbekannter Stadt werden nicht geprüft."""
+                          max_class: int = 9, rings: int = 1) -> tuple[int, int, list[str]]:
+    """(verbundene Paare, geprüfte Paare, nicht verbundene Paare). Eine Stadt zählt am nächsten Netzhex bis `rings` Hexe
+    entfernt (rings); ohne Anschluss gilt das Paar als nicht verbunden. Paare mit unbekannter Stadt werden nicht geprüft."""
     graph = defaultdict(list)
     for a, b, c, *_ in links:
         if c <= max_class:
@@ -453,7 +453,7 @@ def corridor_connectivity(grid: HexGrid, links: list, cells: dict[str, int], pai
 
     def attach(cell):
         seen, frontier = {cell}, [cell]
-        for ring in range(3):
+        for _ in range(rings + 1):
             for c in frontier:
                 if c in graph:
                     return c
@@ -605,6 +605,12 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
                             f"nearby; {_de_t(total)} together): {names}"))
     if city_ids is not None and cpath.exists():
         cells = {c["name"]: c["cell"] for c in json.loads(cpath.read_text()) if isinstance(c.get("cell"), int)}
+        if world.get("projection"):
+            proj = MapProjection(**world["projection"])
+            for name, (lon, lat) in BORDER_POINTS.items():
+                cell = grid.cell_at(*proj(lon, lat))
+                if cell >= 0:
+                    cells[name] = cell
         parts = []
         for label, links, mx in (("Autobahn", doc["roads"], 0), ("Bahn-Hauptstrecke", [l for l in doc["rail"] if l[2] == 0], 9),
                                  ("Bahn gesamt", doc["rail"], 9)):
