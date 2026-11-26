@@ -27,34 +27,69 @@ WATER, FOREIGN = -1, -2
 
 LAND, OCEAN, COAST, LAKE = range(4)
 TIDAL_SEA_SHARE = 0.5  # share of ETOPO samples below 0 m that keeps a sea-centred hex as water
-WATER_TABLE = [
-    {"id": LAND, "name": "Land", "rule": "At least 4 of the hex's 7 sample points (centre + 6) fall on Census state or Natural Earth country outlines, unless the centre is sea and the ETOPO1 mean is at or below sea level, or at least half its ETOPO1 samples are (tidal bays such as the Chesapeake stay water)."},
-    {"id": OCEAN, "name": "Ocean", "color": "#1b4266", "rule": "Sea deeper than 200 m and not next to land."},
-    {"id": COAST, "name": "Coast", "color": "#2d6d97", "rule": "Sea next to a land hex, or shallower than 200 m (ETOPO1 mean)."},
-    {"id": LAKE, "name": "Lake", "color": "#3a80b0", "rule": "Water hex (most of its 7 sample points off land) with Natural Earth 1:50m lake points that outnumber sea points, or above sea level."},
-]
-
-WATER_NOTE = (
-    "Census 1:20M state outlines and Natural Earth 1:50m country and lake outlines don't meet exactly. A sea hex whose "
-    "ETOPO1 mean is above sea level (and under half of its samples below it) becomes land when at least 4 of its 6 neighbours are land, or when it touches both "
-    "US and foreign land; it takes the neighbours' majority owner. Narrow reservoirs that cover less than half a hex "
-    "are land, and their river is drawn through them. Tidal bays stay water when the hex centre is sea and its "
-    "ETOPO1 mean is at or below sea level or at least half of its ETOPO1 samples are. A sea hex's "
-    "elevation is the mean of its ETOPO1 samples below sea level (its water depth)."
-)
-
 FLAT, HILLS, MOUNTAINS, PEAKS = range(4)
 LAND_MIN_ALT_M = -100  # ETOPO samples below this inside a land hex are treated as sea floor
-RELIEF_TABLE = [
-    {"id": FLAT, "name": "Flat", "rule": "Elevation standard deviation inside the hex under 85 m."},
-    {"id": HILLS, "name": "Hills", "rule": "Elevation standard deviation ≥ 85 m."},
-    {"id": MOUNTAINS, "name": "Mountains", "rule": "Elevation standard deviation ≥ 260 m, or mean elevation ≥ 2,300 m."},
-    {"id": PEAKS, "name": "Peaks", "rule": "Mean elevation ≥ 2,700 m (alpine)."},
-]
-RELIEF_NOTE = (
-    "From ETOPO1 samples (~9 km apart, about 20 per hex) with altitude ≥ -100 m, so bays and sea floor don't "
-    "count; all samples are used if none qualify. Water hexes are always flat."
+
+
+def de_number(v: float, digits: int | None = None) -> str:
+    """German number text: thousands dot, decimal comma. digits=None prints at most two decimals and drops
+    trailing zeros (2300 → "2.300", 42.5 → "42,5"); otherwise exactly `digits` decimals (0.6667, 2 → "0,67")."""
+    s = f"{v:,.{2 if digits is None else digits}f}"
+    if digits is None and "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s.translate(str.maketrans(",.", ".,"))
+
+
+def water_table(p: profile.Profile) -> list[dict]:
+    depth = de_number(abs(p.coast_depth_m))
+    return [
+        {"id": LAND, "name": "Land", "rule": "Mindestens 4 der 7 Stichproben des Hex (Mitte und 6 Punkte) liegen in "
+         "den GISCO-Umrissen eines Landes oder des Auslands, außer die Mitte liegt im Meer und das ETOPO1-Mittel ist "
+         "höchstens 0 m oder mindestens die Hälfte der ETOPO1-Punkte liegt unter dem Meeresspiegel (schmale Buchten "
+         "und Förden bleiben Wasser)."},
+        {"id": OCEAN, "name": "Meer", "color": "#1b4266", "rule": f"Meer tiefer als {depth} m (ETOPO1-Mittel) und "
+         "nicht neben Land."},
+        {"id": COAST, "name": "Küste", "color": "#2d6d97", "rule": f"Meer neben einem Land-Hex oder flacher als "
+         f"{depth} m (ETOPO1-Mittel)."},
+        {"id": LAKE, "name": "See", "color": "#3a80b0", "rule": "Wasser-Hex (die meisten seiner 7 Stichproben "
+         "außerhalb von Land), dessen Seepunkte (Natural Earth 1:10m) die Meerpunkte überwiegen oder dessen "
+         "ETOPO1-Mittel über dem Meeresspiegel liegt."},
+    ]
+
+
+WATER_NOTE = (
+    "Die GISCO-Umrisse der Länder und des Auslands stammen aus derselben Quelle, die Seen aus Natural Earth 1:10m; "
+    "sie treffen sich nicht überall genau. Ein Meer-Hex, dessen ETOPO1-Mittel über dem Meeresspiegel liegt (und "
+    "dessen Punkte zu weniger als der Hälfte darunter), wird Land, wenn mindestens 4 seiner 6 Nachbarn Land sind "
+    "oder es zugleich an eigenes und an ausländisches Land grenzt; es übernimmt den häufigsten Eigentümer seiner "
+    "Nachbarn. Schmale Stauseen, die weniger als ein halbes Hex bedecken, sind Land, und ihr Fluss wird "
+    "hindurchgezeichnet. Buchten bleiben Wasser, wenn die Hex-Mitte im Meer liegt und das ETOPO1-Mittel höchstens 0 m "
+    "beträgt oder mindestens die Hälfte der ETOPO1-Punkte unter dem Meeresspiegel liegt. Die Höhe eines Meer-Hex "
+    "ist das Mittel seiner ETOPO1-Punkte unter dem Meeresspiegel (die Wassertiefe)."
 )
+
+
+def relief_table(p: profile.Profile) -> list[dict]:
+    r = p.relief
+    return [
+        {"id": FLAT, "name": "Flach", "rule": f"Standardabweichung der Höhe im Hex unter {de_number(r.hills_std_m)} m."},
+        {"id": HILLS, "name": "Hügel", "rule": f"Standardabweichung der Höhe ab {de_number(r.hills_std_m)} m."},
+        {"id": MOUNTAINS, "name": "Berge", "rule": f"Standardabweichung der Höhe ab {de_number(r.mountains_std_m)} m "
+         f"oder mittlere Höhe ab {de_number(r.mountains_mean_m)} m."},
+        {"id": PEAKS, "name": "Gipfel", "rule": f"Mittlere Höhe ab {de_number(r.peaks_mean_m)} m (Hochgebirge)."},
+    ]
+
+
+def relief_note(p: profile.Profile, per_hex: float) -> str:
+    r = p.relief
+    return (
+        f"Aus ETOPO1-Punkten im Abstand von {p.etopo_stride} Bogenminute{'n' if p.etopo_stride != 1 else ''} "
+        f"(im Mittel {de_number(per_hex, 0)} je Land-Hex) mit Höhe ab {de_number(LAND_MIN_ALT_M)} m, damit Buchten "
+        "und Meeresboden nicht zählen; gibt es keine solchen Punkte, zählen alle. Ein Hügel- oder Berg-Hex wird eine "
+        f"Stufe flacher, wenn die unteren {de_number(100 * r.valley_low_share)} % seiner Höhenpunkte (mindestens "
+        f"{r.valley_min_samples}) unter {de_number(r.valley_max_alt_m)} m liegen und weniger als "
+        f"{de_number(r.valley_span_m)} m auseinander (ein Talboden mit Hang am Rand). Wasser-Hexe sind immer flach."
+    )
 
 # --- land cover ------------------------------------------------------------------------------
 # One scheme per land-cover raster; the raster interim's "scheme" picks it. Cover ids and keys are fixed by
@@ -83,7 +118,8 @@ COVER_SCHEMES: dict[str, dict] = {
             (7, "cropland", "Acker", "#c2b84e", [40], "Ackerland (40) ist die größte Gruppe."),
             (8, "wetland", "Feuchtgebiet", "#4f8a6e", [90, 95],
              "Krautige Feuchtgebiete (90) und Mangroven (95) zusammen sind die größte Gruppe."),
-            (9, "urban", "Siedlung", "#8a8378", [50], "Bebaute Fläche (50) erreicht die Siedlungsschwelle."),
+            (9, "urban", "Siedlung", "#8a8378", [50],
+             "Bebaute Fläche (50) macht mindestens {urban} % der Landfläche des Hex aus, gleich was sonst dort liegt."),
             (10, "barren", "Kahlfläche", "#bfae95", [60],
              "Kahle oder spärlich bewachsene Fläche (60) ist die größte Gruppe."),
             (11, "ice", "Eis und Schnee", "#e8eef2", [70], "Schnee und Eis (70) sind die größte Gruppe."),
@@ -100,13 +136,22 @@ COVER_SCHEMES: dict[str, dict] = {
             "wetland": (90, 95), "developed": (50,),
         },
         "ignore": (0, 80),
+        "note": (
+            "Aus ESA WorldCover 2021 (Übersichtsstufe {level}), je Hex der eigenen Länder auf "
+            "einem Gitter im Abstand von {step} km abgetastet (rund {points} Punkte je Hex). Wasser (80) und Pixel "
+            "ohne Daten (0, auch offene See und fehlende Kacheln) zählen nicht; die Anteile beziehen sich auf die "
+            "übrigen Landpunkte, auf ganze Prozent gerundet, und die Siedlungsschwelle ({urban} % bebaut) gilt für "
+            "den gerundeten Anteil. WorldCover trennt Laub- und Nadelwald nicht, jeder Wald erscheint als Mischwald. "
+            "Ausländische Hexe und Hexe ohne Landpixel haben die Landbedeckung 0 (keine)."
+        ),
     },
 }
 URBAN_ID = 9
 
 
-def cover_note(p: profile.Profile) -> str:
-    return f"Land cover sampled every {p.raster_step_km:.2f} km inside each hex of the profile's states."
+def cover_note(p: profile.Profile, scheme: str, points: int, level: int | None = None) -> str:
+    return COVER_SCHEMES[scheme]["note"].format(step=de_number(p.raster_step_km, 2), points=points,
+                                                urban=p.urban_min_pct, level="?" if level is None else level)
 
 
 def classify_relief(mean: float, std: float, relief: profile.Relief | None = None) -> int:
@@ -539,14 +584,17 @@ def build() -> None:
                 rivers.append({"name": name, "rank": rank, "pts": [round(v, 1) for pt in pts for v in pt]})
 
     cover_table = [{"id": 0, "key": "none", "name": "Keine", "rule": "Wasser, Ausland oder keine Landpixel."}] + [
-        {"id": cid, "key": key, "name": name, "color": color, scheme_id: codes, "rule": rule}
+        {"id": cid, "key": key, "name": name, "color": color, scheme_id: codes, "rule": rule.format(urban=p.urban_min_pct)}
         for cid, key, name, color, codes, rule in scheme["cover"]
     ]
+    land_hexes = [i for i in range(grid.size) if water[i] == LAND]
+    per_hex = sum(len(samples_land[i]) for i in land_hexes) / len(land_hexes) if land_hexes else 0.0
     tables = {
-        "water": WATER_TABLE,
-        "relief": RELIEF_TABLE,
+        "water": water_table(p),
+        "relief": relief_table(p),
         "cover": cover_table,
-        "notes": {"water": WATER_NOTE, "relief": RELIEF_NOTE, "cover": cover_note(p)},
+        "notes": {"water": WATER_NOTE, "relief": relief_note(p, per_hex),
+                  "cover": cover_note(p, scheme_id, len(lattice), raster.get("level"))},
     }
     states_out = [{"fips": s["fips"], "abbr": s["abbr"], "name": s["name"]} for s in states]
     write_web(

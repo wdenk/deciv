@@ -290,6 +290,73 @@ class BuildSyntheticTest(unittest.TestCase):
         self.assertIn(world.OCEAN, w["water"])
 
 
+def de_text(v):
+    """German number text the way the rules should print it: 2700 → "2.700", 42.5 → "42,5"."""
+    return f"{v:,g}".translate(str.maketrans(",.", ".,"))
+
+
+def strings(obj):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from strings(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from strings(v)
+
+
+class GermanTextTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = SyntheticBuild()
+        cls.tables = cls.b.w["tables"]
+
+    def rule(self, table, rid):
+        return next(e["rule"] for e in self.tables[table] if e["id"] == rid)
+
+    def test_no_us_terms(self):
+        for text in strings(self.tables):
+            for bad in ("Census", "NLCD", "Chesapeake", "49th", "lower 48", "US "):
+                self.assertNotIn(bad, text)
+
+    def test_names(self):
+        self.assertEqual([e["name"] for e in self.tables["water"]], ["Land", "Meer", "Küste", "See"])
+        self.assertEqual([e["name"] for e in self.tables["relief"]], ["Flach", "Hügel", "Berge", "Gipfel"])
+        self.assertEqual([e["name"] for e in self.tables["cover"]],
+                         ["Keine", "Laubwald", "Nadelwald", "Mischwald", "Gebüsch und Heide", "Grasland", "Grünland",
+                          "Acker", "Feuchtgebiet", "Siedlung", "Kahlfläche", "Eis und Schnee"])
+
+    def test_relief_rules_name_the_profile_values(self):
+        r = profile.DE.relief
+        self.assertIn(f"{de_text(r.hills_std_m)} m", self.rule("relief", world.FLAT))
+        self.assertIn(f"{de_text(r.hills_std_m)} m", self.rule("relief", world.HILLS))
+        self.assertIn(f"{de_text(r.mountains_std_m)} m", self.rule("relief", world.MOUNTAINS))
+        self.assertIn(f"{de_text(r.mountains_mean_m)} m", self.rule("relief", world.MOUNTAINS))
+        self.assertIn(f"{de_text(r.peaks_mean_m)} m", self.rule("relief", world.PEAKS))
+        note = self.tables["notes"]["relief"]
+        self.assertIn(f"{de_text(r.valley_max_alt_m)} m", note)
+        self.assertIn(f"{de_text(r.valley_span_m)} m", note)
+
+    def test_coast_rules_name_the_profile_depth(self):
+        depth = f"{de_text(abs(profile.DE.coast_depth_m))} m"
+        self.assertIn(depth, self.rule("water", world.OCEAN))
+        self.assertIn(depth, self.rule("water", world.COAST))
+
+    def test_cover_note(self):
+        note = self.tables["notes"]["cover"]
+        self.assertIn("ESA WorldCover 2021", note)
+        self.assertIn("0,67 km", note)
+        self.assertIn(f"{profile.DE.urban_min_pct} %", self.rule("cover", world.URBAN_ID))
+
+    def test_number_format(self):
+        self.assertEqual(world.de_number(2300), "2.300")
+        self.assertEqual(world.de_number(40.0), "40")
+        self.assertEqual(world.de_number(42.5), "42,5")
+        self.assertEqual(world.de_number(0.6667, 2), "0,67")
+        self.assertEqual(world.de_number(1234.5, 1), "1.234,5")
+
+
 class OwnerRuleTest(unittest.TestCase):
     F = world.FOREIGN
 
