@@ -10,6 +10,7 @@ import { formatLensValue, formatLensTick, lensTexts, resolutionName } from "../j
 import { cityTipLine, resourceSource } from "../js/ui/tooltip.js";
 import { powerText, energyHtml } from "../js/ui/statePanel.js";
 import { lensScaleText } from "../js/ui/pedia.js";
+import { standText } from "../js/ui/topbar.js";
 import { svgIcon, hasIcon } from "../js/icons.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, signedPct, cityKind, kindLabel } from "../js/ui/infoPanel.js";
 
@@ -300,4 +301,26 @@ test("Jeder Ressourcentyp hat ein eigenes Icon (P10d: Biomasse, Windkraft auf Se
   assert.equal(by.biomass.icon, "r-biomass");
   assert.equal(by.wind_offshore.icon, "r-wind_offshore");
   assert.notEqual(svgIcon("r-wind_offshore"), svgIcon("r-wind"));
+});
+
+test("Kopfzeile: Bevölkerungsjahr und Wirtschaftsjahr stehen beide da, wenn sie sich unterscheiden (Schlussreview I1)", () => {
+  const s = standText(nation);
+  assert.equal(nation.year, 2025);
+  assert.equal(nation.nation.employment_year, 2023);
+  assert.equal(nation.nation.gdp_year, 2023);
+  assert.equal(n(s.short), "Bevölkerung 2025 · Wirtschaft 2023");
+  assert.ok(s.full.includes(nation.vintage), "voller Text nennt den Datenstand aus nation.json");
+  // gleiche Jahre: kurz wie bisher, ein Jahr
+  const gleich = { ...nation, year: 2023 };
+  assert.equal(n(standText(gleich).short), "Stand 2023");
+  // zwei Wirtschaftsjahre (Erwerbstätige, BIP) erscheinen beide
+  const zwei = { ...nation, nation: { ...nation.nation, gdp_year: 2024 } };
+  assert.equal(n(standText(zwei).short), "Bevölkerung 2025 · Wirtschaft 2023/2024");
+  // Jahre fehlen: nichts erfinden
+  const leer = { ...nation, year: null, nation: { ...nation.nation, employment_year: null, gdp_year: null } };
+  assert.equal(standText(leer).short, "");
+  // kurze Schreibweisen (CSS bis 1380 px) und deren Schlüssel; dynamisch gebildet, daher hier geprüft
+  const dict = { ...core, ...ui };
+  for (const k of ["topbar.stand", "topbar.stand.pop", "topbar.stand.econ"]) assert.ok(k in dict && `${k}.short` in dict, k);
+  assert.match(standText(nation).html, /turn-l.*turn-s/);
 });
