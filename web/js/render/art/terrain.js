@@ -378,16 +378,25 @@ const ALBERS = (() => {
   const c = Math.cos(p1) ** 2 + 2 * n * Math.sin(p1);
   return { RE, n, c, rho0: (RE * Math.sqrt(c - 2 * n * Math.sin(p0))) / n, lon0: -96 };
 })();
-// The shipped grid's projection (data/interim/_world.json), used when world.json does not carry `projection`.
+// The US map's grid projection (the v2 world.json carried none), used only for worlds without a profile (the dev
+// gallery): a world with a profile never reads it.
 const SHIPPED_PROJ = { min_x: -2350.109311515341, max_y: 1559.2228881834299, margin: 200, grid: [25, 117, 90] };
 const geoTables = new WeakMap();
 
-function geoTable(w) {
+// The US regions below (Colorado Plateau, Great Basin, centre pivots, township grid) exist only in the US map. The
+// profile switches them off (`art.us_regions === false`); a world without a profile keeps them (dev gallery).
+const usRegions = (w) => w.profile?.art?.us_regions !== false;
+
+/** Lon/lat table of the world, or null: no US regions, no projection, or one that is not the Albers above (LAEA). */
+export function geoTable(w) {
   let t = geoTables.get(w);
   if (t === undefined) {
     const raw = w.raw, g = w.grid, sp = SHIPPED_PROJ;
-    const p = raw.projection
-      || (raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2] ? sp : null);
+    let p = null;
+    if (usRegions(w)) {
+      if (raw.projection) p = !raw.projection.kind || raw.projection.kind === "albers" ? raw.projection : null;
+      else if (!w.profile && raw.margin === sp.margin && g.R === sp.grid[0] && g.cols === sp.grid[1] && g.rows === sp.grid[2]) p = sp;
+    }
     t = p ? { p, lon: new Float32Array(g.size).fill(NaN), lat: new Float32Array(g.size) } : null;
     geoTables.set(w, t);
   }
@@ -409,7 +418,8 @@ function geo(w, i) {
 }
 
 /** Colorado Plateau (canyon country): the only place mesas and buttes are drawn. */
-function onPlateau(w, i) {
+export function onPlateau(w, i) {
+  if (!usRegions(w)) return false;
   const e = w.raw.elev[i];
   if (e < 1400 || e > 2400) return false; // tablelands, not the high ranges or the low desert
   const t = geo(w, i);
@@ -419,7 +429,8 @@ function onPlateau(w, i) {
 }
 
 /** The Great Basin (Nevada, western Utah, eastern Oregon and California): basin-and-range country. */
-function inGreatBasin(w, i) {
+export function inGreatBasin(w, i) {
+  if (!usRegions(w)) return false;
   const t = geo(w, i);
   if (!t) return false;
   const lon = t.lon[i], lat = t.lat[i];
@@ -427,7 +438,8 @@ function inGreatBasin(w, i) {
 }
 
 /** Centre-pivot irrigation belongs to the dry High Plains and the West (west of ~98°W). */
-function pivotCountry(w, i) {
+export function pivotCountry(w, i) {
+  if (!usRegions(w)) return false;
   const t = geo(w, i);
   return !t || t.lon[i] < -98;
 }
