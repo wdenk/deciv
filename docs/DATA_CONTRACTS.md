@@ -508,24 +508,24 @@ v2 oil and gas play areas, do not occur in A1.)
 
 ## counties.json
 
-*vorläufig bis Paket P6c.*
-
 One row per county on the map (the 400 NUTS 3 regions of 2024, world.json `counties` order), **column-oriented**:
 
 ```jsonc
 {
   "vintage": "Eurostat 2025, Zensus 2022, …",
   "fields": [{"key": "population", "label": "Einwohner", "format": "int", "unit": "Einw.", "higher_is": "neutral",
-              "source": "nuts_stats", "description": "...", "resolution": "nuts3"},
+              "source": "nuts_stats", "description": "...", "resolution": "nuts3", "year": 2025},
              {"key": "unemployment", "label": "Arbeitslosenquote", "format": "pct", "unit": null, "higher_is": "bad",
-              "source": "nuts_stats", "description": "...", "resolution": "nuts2",
+              "source": "nuts_stats", "description": "...", "resolution": "nuts2", "year": 2025,
               "note": "Wert der NUTS-2-Region (Regierungsbezirk bzw. Land), für alle ihre Kreise gleich"}],
                                                                  // one entry per column, in column order
   "columns": ["geoid", "name", "state", "population", "land_km2", "density",
               "pop_change", "age65", "age", "foreign", "religion", "gdp_per_capita", "income", "unemployment", "poverty",
               "tertiary", "rd", "broadband", "homeownership", "rent", "vacancy", "tourism", "life_expectancy",
               "forest", "crop", "pasture", "developed", "cbsa", "cell"],
-  "rows": [["DEG01", "Erfurt, Kreisfreie Stadt", "TH", …, "DE032M", 4321]]   // Erfurt belongs to metro DE032M
+  "rows": [["DEG01", "Erfurt", "TH", …, "DE032M", 4321]],   // Erfurt belongs to metro DE032M
+  "quality": {"DEG01": {"raster_ratio": 0.9796, "own_hex": true,
+                        "coverage": {"age": 1.0, "foreign": 0.998, "religion": 0.9996, "homeownership": 0.9874, "rent": 0.9998, "vacancy": 0.96}}}
 }
 ```
 
@@ -534,16 +534,30 @@ One row per county on the map (the 400 NUTS 3 regions of 2024, world.json `count
 * **Columns**: `geoid, name, state, population, land_km2, density`, then the county lenses of the lens table without
   `density` and without the land lenses, in table order, then the land shares `forest, crop, pasture, developed`, then
   `cbsa, cell`. A column whose source is missing is left out together with its lens (NOTE in the check).
+* **`name`** is cleaned with the rule of cities.py (`clean_county_name`): „Passau, Landkreis“ → „Passau“, „Friesland (DE)“ →
+  „Friesland“, „Stuttgart, Stadtkreis“ → „Stuttgart“; genus names stay („Landkreis Rostock“). When a Landkreis and a
+  kreisfreie Stadt end up with the same name, the Landkreis gets the prefix „Lkr. “ („Lkr. Passau“), so names are unique.
+  `state` is the ISO 3166-2 abbreviation („BW“).
+* **`year`** on every field except the text columns (int or null): the reference year of the data (from the lens with the
+  same key; `population`, `land_km2`, `density`: the population year of `nuts_stats`; land shares: 2021).
+* **`quality`** (object, key = NUTS 3 code, every county exactly once; addressed by code so that the row order does not
+  matter): `raster_ratio` (census raster population ÷ `nuts_stats` population, 4 decimals, null without data; the deviation
+  is `raster_ratio − 1`, > ±10 % marks a county with rough border assignment), `own_hex` (bool: the county owns at least
+  one hex on the map; false for the 37 counties that show only through their `cell`), `coverage` ({raster lens id: share of
+  the county's inhabitants living in cells with a value, 0..1 or null}, equal to `lenses.json` `coverage.by_county`).
+  `counties.check()` fails on a missing or extra code, a `raster_ratio` outside 0.25..4, a `coverage` outside 0..1 or
+  different from lenses.json, and a non-boolean `own_hex`; it notes the counties with their own hex whose `cell` lies in a
+  neighbouring county.
 * **`resolution`** on every field: as in lenses.json for value columns (`note` required for `nuts2` and `raster_1km`);
   `null` for the text and index columns `geoid`, `name`, `state`, `cbsa`, `cell`.
 * `format` is one of the lens formats plus `text` and `km2`; as in lenses, `pct` values are **0..1 fractions** and money
-  is `eur`. Categorical county columns are `text`: `religion` holds the category **id** (`"catholic"`), not the lens
+  is `eur`; `density` is `int`. Categorical county columns are `text`: `religion` holds the category **id** (`"catholic"`), not the lens
   index; `counties.py` converts with `LENS_DEFS[...]["categories"][i]["id"]` (Befund F24).
 * County metrics are computed exactly as the matching lenses. `population` = `nuts_stats` population (1 January of
   nation.json `year`), `land_km2` = `nuts_stats` `area_km2`, `density` = population ÷ `land_km2` (people / km²). Land
   shares (`forest`, `crop`, `pasture`, `developed`, world.json `pct` groupings) are the mean of the hex shares over the
   county's sample points (`_world.county_samples`), `null` for small counties that no sample hits; their labels are
-  German (Wald, Acker, Grünland, Bebauung) and their source is WorldCover (Befund F11).
+  German (Wald (Baumbedeckung), Acker, Grünland, Bebauung) and their source is WorldCover (Befund F11).
 * `cbsa` is the cities.json id of the city the county belongs to (its metro region, or its own county banner): every
   county belongs to exactly one city, so `cbsa` is never null in A1. `cell` (format `int`) is a representative land cell:
   the one nearest the county's `gisco_nuts` centre point, in its own Land where possible, so a county smaller than a hex
