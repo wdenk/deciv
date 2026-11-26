@@ -46,14 +46,19 @@ class SkeletonTest(unittest.TestCase):
 
 
 class DiscoveryTest(unittest.TestCase):
+    # Obermenge statt exakter Menge: spätere Pakete fügen Builder und Quellen hinzu,
+    # ohne diese Datei zu ändern. Abgeschaltetes darf nie auftauchen.
     def test_active_builders(self):
-        self.assertEqual(
-            set(BUILDERS),
+        self.assertLessEqual(
             {"world", "cities", "counties", "infrastructure", "lenses", "resources", "states", "catalog"},
+            set(BUILDERS),
         )
+        self.assertFalse(set(BUILDERS) & set(profile.DE.disabled))
 
     def test_active_sources(self):
-        self.assertEqual({s.id for s in SOURCES}, {"etopo", "natural_earth", "natural_earth_roads"})
+        ids = {s.id for s in SOURCES}
+        self.assertLessEqual({"etopo", "natural_earth", "natural_earth_roads"}, ids)
+        self.assertFalse(ids & set(profile.DE.disabled_sources))
 
     def test_builder_checks_skip_disabled(self):
         names = {n for n, _ in check.builder_checks()}

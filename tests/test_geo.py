@@ -9,9 +9,10 @@ class LaeaTest(unittest.TestCase):
     def test_guidance_note_example(self):
         """Rechenbeispiel „ETRS89 / ETRS-LAEA“ zur Methode EPSG 9820 (Lambert Azimuthal Equal Area).
 
-        Fundstelle: EPSG-Methodenbeschreibung 9820, deren Formeln und Beispiel aus
-        IOGP Guidance Note 7-2 übernommen sind, gelesen am 2026-11-26 über die
-        Spiegelung https://epsg.io/9820-method (epsg.org selbst lieferte HTTP 403).
+        Fundstelle: IOGP Publication 373-7-2, Guidance Note 7-2 (September 2019), S. 77–78,
+        Rechenbeispiel zu Lambert Azimuthal Equal Area (laut Review gegen das PDF geprüft).
+        Selbst gelesen wurde dasselbe Beispiel der EPSG-Methode 9820 über die Spiegelung
+        https://epsg.io/9820-method (2026-11-26; epsg.org lieferte HTTP 403).
         Eingabe lat 50° N, lon 5° O; Sollwerte E = 3 962 799,45 m, N = 2 999 718,85 m.
         Zwischenwerte dort: qP = 1,995531087, qO = 1,569825704, q = 1,525832247,
         Rq = 6 371 007,181, βO = 0,905397517, β = 0,870458708, D = 1,000425395,
