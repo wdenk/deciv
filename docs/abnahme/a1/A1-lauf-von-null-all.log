@@ -1,0 +1,235 @@
+[fetch] airports_eu
+[fetch] breitband
+[fetch] etopo
+[fetch] eurostat_lau
+[fetch] eurostat_metro
+[fetch] geonames
+[fetch] gisco_countries
+[fetch] gisco_nuts
+[fetch] gisco_urau
+[fetch] mastr
+[fetch] natural_earth
+[fetch] natural_earth_roads
+[fetch] nuts_stats
+[fetch] opsd
+[fetch] ports_eu
+[fetch] vgrdl
+[fetch] worldcover
+    N54E000: keine Kachel in der WorldCover-Liste (See/Ausland), übersprungen
+    N54E003: keine Kachel in der WorldCover-Liste (See/Ausland), übersprungen
+[fetch] zensus_grid
+[process] airports_eu
+    22 Flughäfen mit Werten 2025, 22 mit OurAirports-Treffer (100 %), ohne Treffer: -
+    done in 49.1s
+[process] breitband
+    done in 0.4s
+[process] etopo
+    done in 0.8s
+[process] eurostat_lau
+    done in 0.4s
+[process] eurostat_metro
+    done in 0.0s
+[process] geonames
+    done in 0.1s
+[process] gisco_countries
+    done in 0.3s
+[process] gisco_nuts
+    done in 0.1s
+[process] gisco_urau
+    done in 0.0s
+[process] mastr
+    done in 214.5s
+[process] natural_earth
+    done in 0.3s
+[process] natural_earth_roads
+    2256 Straßenobjekte im Kartenfenster ({'Major Highway': 633, 'Secondary Highway': 539, 'Road': 1084}), 5320 Bahnobjekte
+    done in 1.2s
+[process] nuts_stats
+    done in 0.3s
+[process] opsd
+    done in 0.0s
+[process] ports_eu
+    52 Häfen mit Umschlag 2025 (67 ohne Wert verworfen), 35 mit Koordinate, 17 ohne
+    done in 0.1s
+[process] vgrdl
+    done in 0.0s
+[process] worldcover
+    done in 0.2s
+[process] zensus_grid
+    done in 3.1s
+[build] world
+    Gitter 71×100 = 7100 Hexe mit 8 km Radius
+    3 Wasserhexe in Grenzlücken zu Land gemacht: [246, 1395, 1827]
+    0 Hexe übernehmen den Kreis eines Nachbarn; 0 haben keinen Kreis im eigenen Land
+    0 Hexe ohne Höhenpunkte; 70 Talboden-Hexe eine Reliefstufe flacher
+    368 Rasterpunkte je Hex; 0 Hexe ohne WorldCover-Pixel, 0 nur mit Wasser oder ohne Daten (Landbedeckung 0)
+    → web/data/world.json (322 kB)
+    done in 2.7s
+[build] cities
+    Landeshauptstädte: 16 von 16 des Profils je genau eine Gemeinde in eurostat_lau (16 Länder); state_capital bei 15 Städten
+    260 Städte: 68 Metropolregionen, 192 Kreisbanner; Position: geonames 260, urau 0, kreismitte 0
+    Kreisart nach Name und Gemeindezahl gleich: 192 von 192; kreisfrei 33, Landkreis 159
+    6 Landkreise mit Präfix „Lkr.“ (Name schon vergeben): Lkr. Passau, Lkr. Ansbach, Lkr. Landshut, Lkr. Bamberg, Lkr. Hof, Lkr. Coburg
+    1 Metros weggelassen: CH003M (Metro außerhalb des Profilgebiets DE)
+    5 Metros, deren größter Ort anders heißt: Ruhrgebiet → Dortmund, Mannheim-Ludwigshafen → Mannheim, Braunschweig-Salzgitter-Wolfsburg → Braunschweig, Oldenburg → Oldenburg (Oldenburg), Halle an der Saale → Halle (Saale)
+    16 nicht auf dem Hex ihres Ortes: Aachen, Pforzheim, Erzgebirgskreis, Bremerhaven, Schwerin, Konstanz, Neuwied, Limburg-Weilburg …
+    16 auf dem Hex eines anderen Kreises: Jena, Worms, Neumünster, Bamberg, Landshut, Kempten, Weimar, Frankfurt (Oder) …
+    24 mit Ein-Hex-Footprint (kein Hex mit Stichprobenmehrheit): Krefeld, Jena, Cottbus, Worms, Neumünster, Bamberg, Landshut, Kempten …
+    Einwohner aller Städte 83.577.140 (Bund 83.577.140)
+    → web/data/cities.json (305 kB)
+    → web/data/nation.json (5 kB)
+    done in 0.1s
+[build] counties
+    Zensus-Raster: 210556 Zellen in 0.8 s den Kreisen zugeordnet; 871 Zellen in keinem Kreispolygon (85835 Einwohner, 0.10 %)
+    breitband: 400 Kreise auf NUTS 3 abgebildet
+    vgrdl: 400 Kreise auf NUTS 3 abgebildet
+    → web/data/counties.json (156 kB)
+    400 Kreise × 29 Spalten, 38 Kreise ohne eigenes Hex, 0 ohne Stadt
+    done in 1.1s
+[build] infrastructure
+    → web/data/infrastructure.json (56 kB)
+    Straßen: 894 Autobahn- und 358 Fernstraßenverbindungen auf 1073 von 2152 Landhexen; Bahn: 939 Verbindungen auf 862 Hexen
+    32 Häfen kartiert, 20 nicht kartiert; 22 Flughäfen
+    done in 2.4s
+[build] lenses
+    Zensus-Raster: 210556 Zellen in 0.8 s den Kreisen zugeordnet; 871 Zellen in keinem Kreispolygon (85835 Einwohner, 0.10 %)
+    breitband: 400 Kreise auf NUTS 3 abgebildet
+    vgrdl: 400 Kreise auf NUTS 3 abgebildet
+    Bevölkerung auf Hexen 83.577.140 von 83.577.140 (100,0000 %)
+    38 Kreise ohne eigenes Hex (3.868.269 Einwohner)
+    Gegenprobe Rasterbevölkerung (Zensus 2022) gegen Kreisbevölkerung (Eurostat 2025): Abweichung Median -0.9 %, 5.–95. Perzentil -3.9 % bis +1.7 %, Spannweite -9.1 % bis +5.7 %; 0 von 400 Kreisen über ±10 %
+        DE272 Kaufbeuren, Kreisfreie Stadt: Raster 42.007, Eurostat 46.193, -9.1 %
+        DE252 Erlangen, Kreisfreie Stadt: Raster 107.452, Eurostat 115.928, -7.3 %
+        DEF01 Flensburg, Kreisfreie Stadt: Raster 90.103, Eurostat 96.326, -6.5 %
+        DE223 Straubing, Kreisfreie Stadt: Raster 46.035, Eurostat 49.002, -6.1 %
+        DE243 Coburg, Kreisfreie Stadt: Raster 43.392, Eurostat 41.064, +5.7 %
+    Linse age: Abdeckung Median 100.0 %, Minimum 100.0 %; 400 Kreise mit Wert, 0 ohne (Schwelle 50 %)
+    Linse foreign: Abdeckung Median 88.5 %, Minimum 37.6 %; 386 Kreise mit Wert, 14 ohne (Schwelle 50 %)
+    Linse religion: Abdeckung Median 98.6 %, Minimum 76.2 %; 400 Kreise mit Wert, 0 ohne (Schwelle 50 %)
+    Linse homeownership: Abdeckung Median 98.0 %, Minimum 86.4 %; 400 Kreise mit Wert, 0 ohne (Schwelle 50 %)
+    Linse rent: Abdeckung Median 98.2 %, Minimum 81.1 %; 400 Kreise mit Wert, 0 ohne (Schwelle 50 %)
+    Linse vacancy: Abdeckung Median 73.6 %, Minimum 34.9 %; 372 Kreise mit Wert, 28 ohne (Schwelle 50 %)
+    → web/data/lenses.json (877 kB)
+    done in 1.1s
+[build] resources
+    → web/data/resources.json (156 kB)
+    hydro 9, coal_plant 24, gas_plant 13, oil_plant 1, pumped_storage 6, geothermal 1, wind 257, wind_offshore 25, solar 73, battery 18, biomass 2
+    429 Standorte aus 20205 Anlagen; 5 saßen nicht auf ihrem Hex und wurden auf dessen Mitte gesetzt
+    verworfen: 0 Offshore-Anlagen (nicht auf einer Wasserzelle der Karte), 17 Anlagen an Land (kein deutsches Landfeld bei der Anlage)
+    done in 0.5s
+[build] states
+    → web/data/states.json (27 kB)
+    16 Länder
+    done in 0.1s
+[build] catalog
+    → web/data/sources.json (76 kB)
+    done in 0.3s
+
+[contracts (docs/DATA_CONTRACTS.md v3)]
+  PASS  world.json: 71×100 grid, 16 states, 400 counties, 71 rivers
+  PASS  sources.json: 18 sources, 207 files
+  PASS  nation.json: Eurostat-Regionalstatistik: Bevölkerung 1.1.2025, Erwerbstätige und BIP 2023, yields ['food', 'production', 'gold', 'science', 'culture']
+  PASS  cities.json: 260 cities, footprints 2113 hexes, ranks are 1..N permutations
+  PASS  states.json: 16 states, ranks are 1..N permutations ordered by yield
+  PASS  lenses.json: 22 lenses in 5 groups (Eurostat-Regionalstatistik: Bevölkerung 1.1.2025, Erwerbstätige und BIP 2023; Zensus 2022 (Stichtag 15.05.2022); Breitbandatlas, Stand Juni 2026; VGR der Länder 2024; ESA WorldCover 2021)
+  PASS  resources.json: 11 types, 429 items (wind 257, solar 73, wind_offshore 25, coal_plant 24, battery 18 … (+6))
+  PASS  counties.json: 400 counties × 29 columns (Eurostat-Regionalstatistik: Bevölkerung 1.1.2025, Erwerbstätige und BIP 2023; Zensus 2022 (Stichtag 15.05.2022); Breitbandatlas, Stand Juni 2026; VGR der Länder 2024; ESA WorldCover 2021)
+
+[data quality]
+  PASS  density conservation: Σ density × land area = 83.6M vs NUTS 3 total 83.6M (100.00%; tolerance ±0.5%; land share from _world samples)
+  PASS  lens density: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens pop_change: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens age65: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens age: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens foreign: 4.2% of 2152 land cells are null (warn above 5%)
+  PASS  lens religion: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens gdp_per_capita: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens income: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens unemployment: 1.2% of 2152 land cells are null (warn above 5%)
+  PASS  lens poverty: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens tertiary: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens rd: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens broadband: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens homeownership: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens rent: 0.0% of 2152 land cells are null (warn above 5%)
+  NOTE  lens vacancy: 10.1% of 2152 land cells are null: all 218 in counties below the coverage threshold (28 counties, coverage.counties_null), intended; unexplained 0.0% (warn above 5%)
+  PASS  lens tourism: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens life_expectancy: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens forest: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens cropland: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens grassland: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  lens developed: 0.0% of 2152 land cells are null (warn above 5%)
+  PASS  county coverage: every county with a population is hit by a hex sample
+  PASS  all 400 geoids in NUTS 2024 (gisco_nuts)
+  PASS  cities on non-land cells: 0
+  PASS  cells holding more than one city: 0
+  NOTE  cities null yields: {'science': 260, 'culture': 260}
+  NOTE  cities growth: 0 of 260 have a rate
+  NOTE  states null yields: none
+  NOTE  states growth: 0 of 16 have a rate
+  PASS  rivers: all 71 inside the map
+  PASS  leftover US terms: none in the texts of 8 files
+
+[builder checks]
+  PASS  cities: 400 Kreise, je genau einer Stadt zugeordnet
+  NOTE  cities: 16 Banner auf dem Hex eines anderen Kreises: Jena, Worms, Neumünster, Bamberg, Landshut, Kempten, Weimar, Frankfurt (Oder), Emden, Straubing, Landau in der Pfalz, Kaufbeuren, Amberg, Coburg, Pirmasens, Suhl
+  PASS  cities: 260 Bannernamen, alle verschieden
+  NOTE  cities: 15 Städte mit state_capital (Landeshauptstadt): Berlin, Hamburg, München, Stuttgart, Düsseldorf, Dresden, Bremen, Hannover, Saarbrücken, Kiel, Erfurt, Magdeburg, Wiesbaden, Mainz, Schwerin
+  NOTE  cities: 6 Landkreise mit Präfix „Lkr.“: Lkr. Passau, Lkr. Ansbach, Lkr. Landshut, Lkr. Bamberg, Lkr. Hof, Lkr. Coburg
+  NOTE  cities: 0 Städte an der Kreismitte platziert (kein Ortstreffer)
+  NOTE  cities: Science: 0 von 260 Städten mit Wert; Culture: 0 von 260 Städten mit Wert
+  NOTE  cities: 68 Metropolregionen, 192 Kreisbanner
+  PASS  counties: quality: 400 Kreise je einmal, raster_ratio, coverage und own_hex plausibel (coverage gleich lenses.json)
+  NOTE  counties: 13 Kreise mit eigenem Hex, deren Kartenzelle (cell) im Nachbarkreis liegt (Hex am Kreismittelpunkt gehört mehrheitlich zum Nachbarkreis, etwa beim Landkreis um eine kreisfreie Stadt): DE118, DE123, DE124, DE21K, DE228, DE237, DE238, DE26C, DE40G, DEB25, DEB3E, DEB3F, DEE05
+  PASS  infrastructure: infrastructure.json roads: 1252 neighbour links on 1074 hexes
+  PASS  infrastructure: infrastructure.json rail: 939 neighbour links on 864 hexes
+  NOTE  infrastructure: infrastructure.json Verbindungen mit Wasser-Ende: roads 2 (Durchgänge: Brücke, Damm oder Ufer), rail 4 (Durchgänge: Brücke, Damm oder Ufer)
+  PASS  infrastructure: infrastructure.json ports: 32 sites, 32 in a mapped metro
+  PASS  infrastructure: infrastructure.json airports: 22 sites, 22 in a mapped metro
+  NOTE  infrastructure: infrastructure.json airports by class: L 6, M 9, S 7
+  NOTE  infrastructure: infrastructure.json ports: 20 of 52 sea ports not on the map (17 without coordinate, 3 without a land hex nearby; 36,7 Mio. t together): Lübeck 15,8 Mio. t, Brunsbüttel 10,1 Mio. t, Burgstaaken/Fehmarn 5,5 Mio. t, Sassnitz 3,2 Mio. t, Rendsburg 360 Tsd. t, Wolgast 280 Tsd. t, Husum 238 Tsd. t, Greifswald 222 Tsd. t, Büsum 190 Tsd. t, Norderney 190 Tsd. t, Dagebüll 159 Tsd. t, Wedel 156 Tsd. t, Heiligenhafen 150 Tsd. t, List/Sylt 80 Tsd. t, Helgoland 33 Tsd. t, Amrum 24 Tsd. t, Glückstadt 10 Tsd. t, Leer 9 Tsd. t, Borkum 0 t, Hörnum/Sylt 0 t
+  NOTE  infrastructure: infrastructure.json corridors (known city pairs joined by the network): Autobahn 21/21; Bahn-Hauptstrecke 18/21 (nicht: Bremen–Hamburg, Saarbrücken–Frankfurt am Main, Nürnberg–Waidhaus); Bahn gesamt 20/21 (nicht: Nürnberg–Waidhaus)
+  PASS  lenses: 22 Linsen mit resolution: hex ×4, nuts2 ×5, nuts3 ×7, raster_1km ×6
+  NOTE  lenses: Linse age: Abdeckung (Einwohner in Zellen mit Wert) Median 100,0 %, Minimum 100,0 %; 0 Kreise unter der Schwelle von 50 % ohne Wert
+  NOTE  lenses: Linse foreign: Abdeckung (Einwohner in Zellen mit Wert) Median 88,5 %, Minimum 37,6 %; 14 Kreise unter der Schwelle von 50 % ohne Wert
+  NOTE  lenses: Linse religion: Abdeckung (Einwohner in Zellen mit Wert) Median 98,6 %, Minimum 76,2 %; 0 Kreise unter der Schwelle von 50 % ohne Wert
+  NOTE  lenses: Linse homeownership: Abdeckung (Einwohner in Zellen mit Wert) Median 98,0 %, Minimum 86,4 %; 0 Kreise unter der Schwelle von 50 % ohne Wert
+  NOTE  lenses: Linse rent: Abdeckung (Einwohner in Zellen mit Wert) Median 98,2 %, Minimum 81,1 %; 0 Kreise unter der Schwelle von 50 % ohne Wert
+  NOTE  lenses: Linse vacancy: Abdeckung (Einwohner in Zellen mit Wert) Median 73,6 %, Minimum 34,9 %; 28 Kreise unter der Schwelle von 50 % ohne Wert
+  NOTE  lenses: Rasterbevölkerung (Zensus 2022) gegen Kreisbevölkerung (Eurostat 2025): 0 von 400 Kreisen weichen um mehr als ±10 % ab (Median −0,9 %, Spannweite −9,1 % bis +5,7 %; Kreisgrenzen 1:3 Mio.); größte Abweichungen: Kaufbeuren, Kreisfreie Stadt −9,1 %; Erlangen, Kreisfreie Stadt −7,3 %; Flensburg, Kreisfreie Stadt −6,5 %; Straubing, Kreisfreie Stadt −6,1 %; Coburg, Kreisfreie Stadt +5,7 %
+  NOTE  lenses: 38 Kreise ohne eigenes Hex (3.868.269 Einwohner), in einer Hex-Färbung nie einzeln sichtbar; ihre Werte bleiben in den Daten: Heidelberg, Stadtkreis; Pforzheim, Stadtkreis; Freiburg im Breisgau, Stadtkreis; Ulm, Stadtkreis; Landshut, Kreisfreie Stadt; Straubing, Kreisfreie Stadt; Amberg, Kreisfreie Stadt; Bamberg, Kreisfreie Stadt; Bayreuth, Kreisfreie Stadt; Coburg, Kreisfreie Stadt; Erlangen, Kreisfreie Stadt; Schwabach, Kreisfreie Stadt; Aschaffenburg, Kreisfreie Stadt; Schweinfurt, Kreisfreie Stadt; Kaufbeuren, Kreisfreie Stadt; Kempten (Allgäu), Kreisfreie Stadt; Frankfurt (Oder), Kreisfreie Stadt; Bremerhaven, Kreisfreie Stadt; Offenbach am Main, Kreisfreie Stadt; Rostock, Kreisfreie Stadt; Schwerin, Kreisfreie Stadt; Emden, Kreisfreie Stadt; Oberhausen, Kreisfreie Stadt; Bottrop, Kreisfreie Stadt; Bochum, Kreisfreie Stadt; Herne, Kreisfreie Stadt; Koblenz, Kreisfreie Stadt; Frankenthal (Pfalz), Kreisfreie Stadt; Landau in der Pfalz, Kreisfreie Stadt; Ludwigshafen am Rhein, Kreisfreie Stadt; Pirmasens, Kreisfreie Stadt; Speyer, Kreisfreie Stadt; Worms, Kreisfreie Stadt; Flensburg, Kreisfreie Stadt; Neumünster, Kreisfreie Stadt; Jena, Kreisfreie Stadt; Weimar, Kreisfreie Stadt; Suhl, Kreisfreie Stadt
+  NOTE  lenses: Kreise ohne Wert (in der Linse „keine Daten“, nie 0) von 400: foreign 14, unemployment 5, vacancy 28
+  PASS  resources: Datenstand im vintage: MaStR, Stand 2026-11-26; OPSD, Stand 2020-10-01 (Kohle, Gas, Öl; seither stillgelegte Blöcke können noch erscheinen, neuere fehlen)
+  NOTE  resources: hydro: in Betrieb 4.442 MW, mit Koordinate 3.778 MW, als Symbol gezeigt 1.213 MW (9 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: coal_plant: in Betrieb 29.809 MW, mit Koordinate 38.955 MW, als Symbol gezeigt 32.838 MW (24 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: gas_plant: in Betrieb 36.741 MW, mit Koordinate 23.347 MW, als Symbol gezeigt 12.219 MW (13 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: oil_plant: in Betrieb 7.223 MW, mit Koordinate 3.653 MW, als Symbol gezeigt 772 MW (1 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: pumped_storage: in Betrieb 6.246 MW, mit Koordinate 6.246 MW, als Symbol gezeigt 4.628 MW (6 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: geothermal: in Betrieb 56 MW, mit Koordinate 56 MW, als Symbol gezeigt 17 MW (1 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: wind: in Betrieb 72.277 MW, mit Koordinate 71.338 MW, als Symbol gezeigt 40.612 MW (257 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: wind_offshore: in Betrieb 11.689 MW, mit Koordinate 11.689 MW, als Symbol gezeigt 11.639 MW (25 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: solar: in Betrieb 118.143 MW, mit Koordinate 42.291 MW, als Symbol gezeigt 10.937 MW (73 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: battery: in Betrieb 21.618 MW, mit Koordinate 4.550 MW, als Symbol gezeigt 1.661 MW (18 Standorte); der Rest liegt unter der Bündelschwelle
+  NOTE  resources: biomass: in Betrieb 8.858 MW, mit Koordinate 4.549 MW, als Symbol gezeigt 210 MW (2 Standorte); der Rest liegt unter der Bündelschwelle
+  PASS  resources: mapped je Land: Summe über die Länder und ohne Land = mapped bei 11 Typen
+  PASS  resources: wind: jedes Land ab 1.000 MW mit Koordinate zeigt ein Symbol (BW 2, BY 1, BB 41, HE 10, MV 17, NI 60, NW 34, RP 17, SN 1, ST 29, SH 36, TH 7)
+  PASS  resources: solar: jedes Land ab 1.000 MW mit Koordinate zeigt ein Symbol (BW 2, BY 19, BB 22, HE 1, MV 5, NI 3, NW 1, RP 3, SN 3, ST 6, SH 7, TH 1)
+  PASS  resources: states.json energy = mapped.by_state für 16 Länder
+  PASS  resources: Offshore-Symbole auf Wasser, alle anderen auf Land
+  PASS  world: Kalibrierpunkt Brocken: Berge (Mittel 478 m)
+  PASS  world: Kalibrierpunkt Feldberg (Schwarzwald): Hügel (Mittel 1077 m)
+  PASS  world: Kalibrierpunkt Großer Arber: Berge (Mittel 915 m)
+  PASS  world: Kalibrierpunkt Zugspitze: Berge (Mittel 1537 m)
+  PASS  world: Kalibrierpunkt Hamburg: Flach (Mittel 14 m)
+  PASS  world: Kalibrierpunkt Berlin: Flach (Mittel 44 m)
+  PASS  world: Stadtpunkt Berlin: Siedlung (bebaut 48 %)
+  PASS  world: Stadtpunkt Hamburg: Siedlung (bebaut 47 %)
+  PASS  world: Stadtpunkt München: Siedlung (bebaut 48 %)
+  PASS  world: Stadtpunkt Köln: Siedlung (bebaut 29 %)
+  PASS  world: Stadtpunkt Frankfurt: Siedlung (bebaut 38 %)
+  NOTE  world: Reliefverteilung je Land (Land-Hexe flach/Hügel/Berge/Gipfel): BW 88/114/12/0, BY 241/147/37/0, BE 5/0/0/0, BB 180/1/0/0, HB 3/0/0/0, HH 4/0/0/0, HE 32/94/1/0, MV 143/0/0/0, NI 243/42/0/0, NW 133/77/0/0, RP 30/87/0/0, SL 8/9/0/0, SN 70/43/0/0, ST 111/11/1/0, SH 89/0/0/0, TH 29/67/0/0; gesamt 1409/692/51/0
+  PASS  world: Tiefland (SH, HH, HB, MV, BE, BB): 99,8 % der Land-Hexe flach (Soll mindestens 95 %)
+  NOTE  world: Baumbedeckung (WorldCover, Baumanteil, nicht Waldfläche): im Mittel 41,7 % der Land-Hexe; Wald-Hexe (Mischwald): 793 von 2152
+  NOTE  world: Kreise mit eigenem Hex: 362 von 400; ohne eigenes Hex (nur über Stichproben anteilig, Kreismitte über counties.json cell): DE125 Heidelberg, DE129 Pforzheim, DE131 Freiburg im Breisgau, DE144 Ulm, DE221 Landshut, DE223 Straubing, DE231 Amberg, DE241 Bamberg, DE242 Bayreuth, DE243 Coburg, DE252 Erlangen, DE255 Schwabach, DE261 Aschaffenburg, DE262 Schweinfurt, DE272 Kaufbeuren, DE273 Kempten (Allgäu), DE403 Frankfurt (Oder), DE502 Bremerhaven, DE713 Offenbach am Main, DE803 Rostock, DE804 Schwerin, DE942 Emden, DEA17 Oberhausen, DEA31 Bottrop, DEA51 Bochum, DEA55 Herne, DEB11 Koblenz, DEB31 Frankenthal (Pfalz), DEB33 Landau in der Pfalz, DEB34 Ludwigshafen am Rhein, DEB37 Pirmasens, DEB38 Speyer, DEB39 Worms, DEF01 Flensburg, DEF04 Neumünster, DEG03 Jena, DEG05 Weimar, DEG0S Suhl
+
+check: 62 pass, 0 warn, 0 fail

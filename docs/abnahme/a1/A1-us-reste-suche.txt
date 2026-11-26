@@ -1,0 +1,132 @@
+== 1 Dollar: $-Zeichen vor Zahl, USD, dollar, usd()
+web/js/format.js:27:export const dollars = (n) => (missing(n) ? "–" : nf.format(Math.round(n)) + NB + "€");
+web/js/ui/infoPanel.js:2:import { compact, dollars, esc, int, money, pct, yieldValue } from "../format.js";
+web/js/ui/infoPanel.js:72:    ${statRow("l-income", "💶", t("amen.income"), o.median_income, n.median_income, dollars, true)}
+web/js/ui/infoPanel.js:73:    ${statRow("l-home", "🏠", t("amen.home"), o.home_value, n.home_value, dollars, null)}
+web/js/ui/infoPanel.js:74:    ${statRow("l-homeownership", "🔑", t("amen.rent"), o.median_rent, n.median_rent, dollars, false)}
+web/js/ui/lenses.js:4:import { compact, dollars, esc, pct } from "../format.js";
+web/js/ui/lenses.js:28:    case "eur": return dollars(v);
+web/js/ui/yieldReport.js:10:import { compact, dollars, esc, int, money, pct } from "../format.js";
+web/js/ui/yieldReport.js:242:  const m = { fmt: money, exact: dollars };
+web/js/ext/layers/tips.js:13:function usd(n) {
+web/js/ext/layers/tips.js:78:      if (mt.rd_usd != null) lines.push(`R&amp;D ${usd(mt.rd_usd)} (FY${esc(mt.year)})${mt.federal_usd != null ? `, ${pct(mt.federal_usd / mt.rd_usd, 0)} federal` : ""}`);
+web/js/ext/layers/tips.js:101:      `<b>${usd(r.value_musd * 1e6)}</b> of freight a year, ${num(r.tons_k * 1e3)} short tons (FAF ${esc(t.year ?? "")} estimate)`,
+== 2 Meilen und US-Einheiten
+web/js/ext/layers/tips.js:101:      `<b>${usd(r.value_musd * 1e6)}</b> of freight a year, ${num(r.tons_k * 1e3)} short tons (FAF ${esc(t.year ?? "")} estimate)`,
+== 3 county/state in Literalen (ohne Kommentare grob: nur Zeilen mit Anführungszeichen)
+web/js/main.js:56:    loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
+web/js/main.js:127:    `${state.lens?.id ?? "terrain"}|${state.band ? state.band.join(",") : ""}|${state.showResources ? 1 : 0}|${dpr}|${cam.w}x${cam.h}` +
+web/js/main.js:128:    `|${state.selectedCity?.id ?? ""}|${resourceFilterSig(state.resourceFilter)}|${layersSig()}`;
+web/js/main.js:543:    const parts = [t("map.aria"), state.lens ? t("map.aria.lens", { lens: state.lens.name }) : t("map.aria.terrain")];
+web/js/main.js:592:    const sig = state.selectedCity ? `c${state.selectedCity.id}` : state.selectedState != null ? `s${state.selectedState}` : "";
+web/js/main.js:595:      events.emit("select", state.selectedCity ? { kind: "city", city: state.selectedCity }
+web/js/main.js:596:        : state.selectedState != null ? { kind: "state", index: state.selectedState, state: states?.[state.selectedState] ?? null, info: w.raw.states[state.selectedState] }
+web/js/main.js:787:      : state.selectedState != null ? { kind: "state", name: stateName(state.selectedState) } : null,
+web/js/main.js:796:      return `deutschland-${state.lens?.id || "terrain"}${sel ? "-" + slug(sel.name) : ""}.png`;
+web/js/main.js:1181:    loadCounties: () => loadData("counties"),
+web/js/ui/infoPanel.js:135: * spec: {kind: "city"|"state", kindLabel?, stripe, title, titleHtml?, sub, headExtra, sections: [{title, html}], foot, onClose, onPedia, wire(panel)}
+web/js/ui/infoPanel.js:139:  const kind = spec.kindLabel || (spec.kind === "state" ? term("l1") : t("kind.city"));
+web/js/ui/tooltip.js:48:    lines.push(`${countyName ? `${esc(countyName)}, ` : ""}${esc(raw.states[o].name)}`);
+web/js/ui/tooltip.js:67:  else if (o >= 0) lines.push(`<span class="muted">${esc(t("tip.click.state", { name: raw.states[o].name }))}</span>`);
+web/js/ui/cityPanel.js:23:      ? `<button class="chip" data-state="${i}" title="${esc(t("panel.state.open", { name: w.raw.states[i].name }))}">${esc(abbr)}</button>`
+web/js/ui/cityPanel.js:33:  if (kind === "metro" && city.counties?.length > 1) sub.push(esc(t("panel.counties", { n: city.counties.length })));
+web/js/ui/cityPanel.js:45:    sub: `${sub.join(" · ")}${states ? `<div class="chips">${states}</div>` : ""}`,
+web/js/ui/cityPanel.js:61:      panel.querySelectorAll("[data-state]").forEach((b) => (b.onclick = () => ctx.onState(+b.dataset.state)));
+web/js/ui/statePanel.js:22:    ? `<div class="stat-row"><span class="sl">${icon(null, "⚡", { size: 14 })}${esc(t("state.energy.total"))}</span><span><b>${powerText(energy.total)}</b></span></div>${r
+web/js/ui/statePanel.js:27:            Number.isFinite(n) ? `<span class="cmp">${esc(t(n === 1 ? "state.energy.plant1" : "state.energy.plants", { n }))}</span>` : ""}</span></div>`;
+web/js/ui/statePanel.js:30:    : `<p class="muted">${esc(t("state.energy.none"))}</p>`;
+web/js/ui/statePanel.js:31:  return `${body}<p class="muted">${esc(t("state.energy.hint"))}</p>`;
+web/js/ui/statePanel.js:54:          const multi = (c.states || []).length > 1 ? `<span class="muted"> · ${esc(c.states.join("–"))}</span>` : "";
+web/js/ui/statePanel.js:60:    : `<p class="muted">${esc(t("state.cities.none"))}</p>`;
+web/js/ui/statePanel.js:64:    kind: "state",
+web/js/ui/statePanel.js:72:        title: esc(t("state.yields")),
+web/js/ui/statePanel.js:73:        html: `<div class="yield-grid">${yieldGrid(nation, st.yields, st.ranks, count, t("rank.tip.states", { n: count }))}</div>`,
+web/js/ui/statePanel.js:76:      st.jobs && { title: esc(t("state.industries")), html: industries(st, nation, 8) },
+web/js/ui/statePanel.js:77:      st.energy && { title: esc(t("state.energy.title")), html: energyHtml(st.energy, w.resources) },
+web/js/ui/statePanel.js:78:      { title: esc(t("state.cities")), html: cityRows },
+web/js/ui/statePanel.js:79:      !hasEcon && { title: esc(t("state.nodata.title")), html: `<p class="muted">${esc(t("state.nodata"))}</p>` },
+web/js/ui/statePanel.js:82:      ${esc(t("state.foot.ranks", { n: count }))}`,
+web/js/ui/pedia.js:29:const PAGE_IDS = ["about", "yields", "states", "terrain", "lenses", "resources", "sources"];
+web/js/ui/pedia.js:30:const ALIAS = { "About this map": "about", Yields: "yields", States: "states", Terrain: "terrain", Lenses: "lenses", Resources: "resources", Sources: "sources" };
+web/js/ui/pedia.js:69:      ${h2("terrain", "🗺️", t("pedia.states.title", { l1s: term("l1s") }))}
+web/js/ui/pedia.js:70:      <p>${t("pedia.states.p1", { l1: esc(term("l1")), vintage, gdp: gdpVintage ? esc(t("pedia.states.gdp", { v: data.nation.gdp_vintage })) : "" })}</p>
+web/js/ui/pedia.js:71:      <p>${t("pedia.states.ranks", { l1s: esc(term("l1s")), n: data.states?.length || data.world.states.length })}</p>
+web/js/ui/pedia.js:72:      <p>${t("pedia.states.cities", { metros: esc(term("metros")), l3s: esc(term("l3s")) })}</p>
+web/js/ui/pedia.js:73:      <p>${t("pedia.states.counties", { l3: esc(term("l3")), l3s: esc(term("l3s")) })}</p>
+web/js/ui/pedia.js:74:      ${data.states ? "" : `<p class="muted">${esc(t("pedia.states.nofile"))}</p>`}`,
+web/js/ui/yieldReport.js:103:    .map((o, i) => (o ? { kind: "state", ref: i, name: o.name || o.abbr || "?", sub: o.abbr || "", o } : null))
+web/js/ui/yieldReport.js:107:    .map((c) => ({ kind: "city", ref: c.id, name: c.name, sub: [t(`kind.short.${cityKind(c)}`), (c.states || []).join("–")].filter(Boolean).join(" · "), o: c }));
+web/js/ui/yieldReport.js:373:  let tab = opts.states?.length ? "states" : "cities"; // über die Berichte hinweg gemerkt
+web/js/ui/yieldReport.js:404:    if (tab === "states" && !hasStates && hasCities) tab = "cities";
+web/js/ui/yieldReport.js:422:            <button role="tab" id="yr-tab-states" data-tab="states" aria-controls="yr-board" aria-selected="${tab === "states"}" tabindex="${tab === "states" ? 0 : -1}" ${
+web/js/ui/yieldReport.js:535:    if (b.dataset.kind === "state") {
+web/js/app/api.js:55:const CORE_KEYS = new Set(["lens", "city", "state", "at"]);
+web/js/app/api.js:95:  const sig = (core, ex) => `${core.lens || ""}|${core.city || ""}|${core.state || ""}|${ex.map((e) => e.join("=")).join("&")}`;
+web/js/app/urlstate.js:9:  const out = { lens: p.get("lens") || null, city: p.get("city") || null, state: p.get("state") || null, at: null };
+web/js/app/urlstate.js:19:  if (o.state) parts.push(`state=${encodeURIComponent(o.state)}`);
+web/js/app/urlstate.js:24:const sig = (o) => `${o.lens || ""}|${o.city || ""}|${o.state || ""}`;
+web/js/app/search.js:12: * opts: {cities, states (list of {name, abbr, population?}), onPick({kind:'city'|'state', city?, index?})}
+web/js/app/search.js:34:    entries.push({ kind: "state", index, name: s.name, n: norm(s.name), full: norm(s.abbr), abbr: (s.abbr || "").toLowerCase(),
+web/js/app/search.js:83:        <span class="sr-ic">${e.kind === "state" ? icon("terrain", "🗺️", { size: 16 }) : icon("pop", "🏙️", { size: 16 })}</span>
+web/js/app/search.js:100:    opts.onPick(e.kind === "city" ? { kind: "city", city: e.city } : { kind: "state", index: e.index });
+web/js/app/share.js:165:    ctx.fillText((sel.kind === "state" ? term("l1") : t("share.city")).toUpperCase(), rx, cy - 30);
+web/js/i18n/de.js:24:  "search.sub.state": "{l1}",
+web/js/i18n/de.js:50:  "state.fallback": "{l1}",
+web/js/i18n/de.js:117:  "infra.port.kind": "Seehafen{state}",
+web/js/i18n/de_ui.js:21:  "panel.state.open": "{name} öffnen",
+web/js/i18n/de_ui.js:23:  "panel.counties": "{n} {l3s}",
+web/js/i18n/de_ui.js:35:  "state.cities.none": "Zu diesem {l1} liegen keine Städte oder Kreise vor.",
+web/js/i18n/de_ui.js:36:  "state.yields": "Erträge · Rang der {l1s}",
+web/js/i18n/de_ui.js:37:  "state.industries": "Größte Wirtschaftszweige · wo Menschen arbeiten",
+web/js/i18n/de_ui.js:38:  "state.cities": "Größte Städte und Kreise",
+web/js/i18n/de_ui.js:39:  "state.nodata.title": "Daten",
+web/js/i18n/de_ui.js:40:  "state.nodata": "Die Statistik der {l1s} fehlt in dieser Datenfassung (states.json fehlt).",
+web/js/i18n/de_ui.js:41:  "state.foot.ranks": "Ränge im Vergleich der {n} {l1s} (1 = höchster Wert).",
+web/js/i18n/de_ui.js:48:  "rank.tip.states": "Rang im Vergleich der {n} {l1s} (1 = höchster Wert)",
+web/js/i18n/de_ui.js:79:  "state.energy.title": "Kraftwerke mit veröffentlichtem Standort",
+web/js/i18n/de_ui.js:80:  "state.energy.total": "Leistung zusammen",
+web/js/i18n/de_ui.js:81:  "state.energy.plants": "{n} Anlagen",
+web/js/i18n/de_ui.js:82:  "state.energy.plant1": "1 Anlage",
+web/js/i18n/de_ui.js:83:  "state.energy.none": "Keine Anlage mit veröffentlichter Koordinate in diesem Land.",
+web/js/i18n/de_ui.js:84:  "state.energy.hint": "Das ist nicht der Kraftwerksbestand des Landes: Gezählt sind alle Anlagen mit veröffentlichter Koordinate (Marktstammdatenregister ab 1 MW je Lokation
+web/js/i18n/de_ui.js:91:  "tip.click.state": "Klicken, um {name} zu öffnen",
+web/js/i18n/de_ui.js:211:  "pedia.page.states": "{l1s}",
+web/js/i18n/de_ui.js:241:  "pedia.states.title": "{l1s}",
+web/js/i18n/de_ui.js:242:  "pedia.states.gdp": "; BIP aus {v}",
+web/js/i18n/de_ui.js:243:  "pedia.states.p1": "Ein Klick auf ein Feld ohne Stadt öffnet sein {l1}. Die Zahlen eines {l1} sind die Landessummen aus derselben Quelle wie bei den Städten ({vintage}{gdp
+web/js/i18n/de_ui.js:244:  "pedia.states.ranks": "<b>Ränge</b> („Platz 3 von {n}“) vergleichen die {n} {l1s}; 1 ist der höchste Wert.",
+web/js/i18n/de_ui.js:245:  "pedia.states.cities": "{metros}, die Ländergrenzen überschreiten (etwa Berlin und Brandenburg), stehen bei jedem {l1}, das sie berühren, mit ihren Zahlen für die ganze 
+web/js/i18n/de_ui.js:246:  "pedia.states.counties": "Die Liste „Größte Städte und Kreise“ im Panel zeigt Metropolregionen und Banner der {l3s}, die zum {l1} gehören.",
+web/js/i18n/de_ui.js:247:  "pedia.states.nofile": "Diese Datenfassung hat keine states.json; Länderpanels zeigen nur Namen und Städte.",
+web/js/ext/layers/tips.js:28:      `<b>${esc(p.name)}</b> ${muted(t("infra.port.kind", { state: p.state ? `, ${esc(p.state)}` : "" }))}`,
+web/js/ext/layers/tips.js:36:    const lines = [`<b>${esc(a.iata || a.id)} · ${esc(a.name)}</b> ${muted(esc([a.city, a.state].filter(Boolean).join(", ")))}`];
+web/js/ext/layers/tips.js:56:      `<b>${esc(f.name)}</b> ${muted(esc(f.state || ""))}`,
+web/js/ext/layers/tips.js:66:      `<b>${esc(r.name)}</b> ${muted(esc(r.state || ""))}`,
+web/js/ext/layers/tips.js:75:    const lines = [`<b>${esc(x.name)}</b> ${muted(esc([x.state].filter(Boolean).join("")))}`];
+web/js/render/art/people.js:291:    label: "Born in this state", row: "nativity", cloth: "#5a7a3a", accent: "#f2d27a",
+web/js/render/art/people.js:295:    label: "Born in another state", row: "nativity", cloth: "#3a6a8a", accent: "#a8743a",
+web/js/render/overlays.js:24:  const sig = `${version}|${h.cells?.size ?? -1}|${h.states ? [...h.states].join(",") : ""}`;
+== 4 US-Ortsnamen und -Begriffe
+web/js/main.js:604:  // #state= accepts a FIPS code ("48", "6"), a postal code ("TX", "tx") or a name ("Texas"). Links keep the form
+web/js/main.js:605:  // they were opened with; the app itself writes FIPS.
+web/js/i18n/de.js:64:  "share.credit": "Daten: Eurostat, GISCO, Destatis, BNetzA, ESA, NOAA, Natural Earth – Einzelnachweise im Almanach",
+web/js/ext/layers/tips.js:2:// from and the caveat that matters for it (FAF values are model estimates; bases have no published headcount; the
+web/js/ext/layers/tips.js:60:    lines.push(muted("DoD MIRTA. Sized by boundary area: no per-base headcount is published."));
+web/js/ext/layers/tips.js:68:      muted("One of the 30 largest DoD boundaries (MIRTA), drawn on the hexes it covers."),
+web/js/ext/layers/tips.js:101:      `<b>${usd(r.value_musd * 1e6)}</b> of freight a year, ${num(r.tons_k * 1e3)} short tons (FAF ${esc(t.year ?? "")} estimate)`,
+web/js/ext/layers/tips.js:105:    lines.push(muted("Both directions summed. Drawn as an arc between each zone's largest city: FAF records where freight starts and ends, not its route."));
+web/js/render/art/improvements.js:19://   MODE_STYLE                                          per FAF mode: colour, dash, marker kind, label
+web/js/render/art/improvements.js:486:/** Per FAF mode: line colour (saturated, to read on any terrain over a parchment halo), dash pattern (in line widths;
+web/js/render/art/improvements.js:535: * they leave it as a spray rather than a single wedge. Neither form is data: FAF assigns no route.
+web/js/render/art/terrain.js:373:// Albers equal-area conic of the pipeline (pipeline/core/geo.py Albers + MapProjection); keep in sync.
+web/js/render/art/terrain.js:391:/** Lon/lat table of the world, or null: no US regions, no projection, or one that is not the Albers above (LAEA). */
+web/js/render/art/terrain.js:432:/** The Great Basin (Nevada, western Utah, eastern Oregon and California): basin-and-range country. */
+web/js/render/art/terrain.js:465:    // Township-and-range country: fields squared to the meridians. Rotating north by the Albers convergence
+== 5 web/data: US-Begriffe
+ 520 web/data/cities.json:1:county
+ 260 web/data/cities.json:1:counties
+  54 web/data/infrastructure.json:1:county
+  12 web/data/lenses.json:1:counties
+   6 web/data/lenses.json:1:county
+   1 web/data/world.json:1:county
+   1 web/data/world.json:1:counties
