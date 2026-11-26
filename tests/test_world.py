@@ -1,11 +1,324 @@
 """build/world.py: relief and land-cover rules from the profile, and a synthetic build."""
 
+import contextlib
+import io
+import json
+import os
+import re
+import tempfile
 import unittest
 from collections import Counter
+from pathlib import Path
+from unittest import mock
 
 from pipeline.build import world
 from pipeline.build.world import is_valley_floor
-from pipeline.core import profile
+from pipeline.core import paths, profile, store
+from pipeline.core.geo import MapProjection
+from pipeline.core.hexgrid import HexGrid
+
+# --- synthetic mini area around (10° E, 51° N) ------------------------------------------------------
+# Two states side by side, a foreign country to the east, sea everywhere else.
+DE1 = (9.4, 50.8, 10.0, 51.2)
+DE2 = (10.0, 50.8, 10.6, 51.2)
+CZ = (10.6, 50.6, 11.4, 51.4)
+TINY = (10.30, 51.10, 10.305, 51.105)  # a county far smaller than a hex (Schwabach-sized), inside DE2
+ROUGH_W = 10.2  # DE2 is hilly east of this meridian; the gap keeps DE1's border hexes on flat ground
+URBAN = (9.60, 50.94, 9.76, 51.06)  # built-up block in DE1, somewhat larger than a hex
+SEA_M, DE_M, CZ_M = -200.0, 100.0, 300.0
+
+
+def inside(box, lon, lat):
+    x0, y0, x1, y1 = box
+    return x0 <= lon <= x1 and y0 <= lat <= y1
+
+
+def rect(box, step=0.01):
+    """Closed ring along the box edges, densified so the projected polygon follows meridians and parallels."""
+    x0, y0, x1, y1 = box
+    n = max(1, round((x1 - x0) / step))
+    m = max(1, round((y1 - y0) / step))
+    ring = [[x0 + (x1 - x0) * k / n, y0] for k in range(n)]
+    ring += [[x1, y0 + (y1 - y0) * k / m] for k in range(m)]
+    ring += [[x1 - (x1 - x0) * k / n, y1] for k in range(n)]
+    ring += [[x0, y1 - (y1 - y0) * k / m] for k in range(m)]
+    return [[round(a, 6), round(b, 6)] for a, b in ring] + [[round(x0, 6), round(y0, 6)]]
+
+
+def hill_amplitude(r):
+    """A spread between the hill and mountain thresholds, so the test follows P3d's calibration."""
+    return (r.hills_std_m + r.mountains_std_m) / 2
+
+
+def write_interims(p, wc_west=9.3):
+    """Write the five interims of 00 §5.7.1–§5.7.5 for the mini area (store paths must be patched)."""
+    store.save_interim("gisco_nuts", {
+        "nuts_version": 2024,
+        "states": [
+            {"fips": "DE2", "abbr": "BY", "name": "Bayern", "rings": [rect(DE2)]},
+            {"fips": "DE1", "abbr": "BW", "name": "Baden-Württemberg", "rings": [rect(DE1)]},
+        ],
+        "counties": [
+            {"geoid": "DE212", "name": "Winzigstadt", "state_fips": "DE2", "rings": [rect(TINY, 0.005)],
+             "lon": 10.3025, "lat": 51.1025},
+            {"geoid": "DE211", "name": "Umland", "state_fips": "DE2", "rings": [rect(DE2), rect(TINY, 0.005)],
+             "lon": 10.3, "lat": 51.0},
+            {"geoid": "DE111", "name": "Westkreis", "state_fips": "DE1", "rings": [rect(DE1)], "lon": 9.7, "lat": 51.0},
+        ],
+    })
+    store.save_interim("gisco_countries", {"countries": [{"id": "CZ", "name": "Tschechien", "rings": [rect(CZ)]}]})
+    store.save_interim("natural_earth", {
+        "lakes": [],
+        "rivers": [
+            {"name": "Werra", "rank": 5, "featurecla": "River", "line": [[9.45, 51.0], [10.0, 51.01], [10.55, 51.0]]},
+            {"name": "Nebenbach", "rank": p.river_max_rank + 1, "featurecla": "River",
+             "line": [[9.5, 50.9], [10.5, 50.9]]},
+        ],
+    })
+    a = hill_amplitude(p.relief)
+    base = p.relief.valley_max_alt_m + 2 * a  # lower samples stay above the valley-floor ceiling
+    lat, lon, alt = [], [], []
+    for iy in range(121):  # 0.02° lattice over lat 49.8–52.2, lon 8.0–12.6 (the whole map)
+        for ix in range(231):
+            la, lo = round(49.8 + 0.02 * iy, 4), round(8.0 + 0.02 * ix, 4)
+            if inside(DE2, lo, la) and lo >= ROUGH_W:
+                v = base + (a if (ix + iy) % 2 else -a)
+            elif inside(DE1, lo, la) or inside(DE2, lo, la):
+                v = DE_M
+            elif inside(CZ, lo, la):
+                v = CZ_M
+            else:
+                v = SEA_M
+            lat.append(la)
+            lon.append(lo)
+            alt.append(v)
+    store.save_interim("etopo", {"lat": lat, "lon": lon, "alt": alt})
+    d = 0.005
+    cols, nrows = round((10.7 - wc_west) / d), round((51.3 - 50.7) / d)
+    x0, y0 = wc_west + d / 2, 51.3 - d / 2  # centre of pixel (0, 0)
+    rows = []
+    for r in range(nrows):
+        la = y0 - r * d
+        line = []
+        for c in range(cols):
+            lo = x0 + c * d
+            if inside(URBAN, lo, la):
+                line.append("u")
+            elif inside(DE1, lo, la):
+                line.append("c")
+            elif inside(DE2, lo, la):
+                line.append("f")
+            elif inside(CZ, lo, la):
+                line.append("n")
+            else:
+                line.append("w")
+        rows.append("".join(line))
+    store.save_interim("worldcover", {"scheme": "worldcover", "level": 5, "x0": x0, "y0": y0, "dx": d, "dy": -d,
+                                      "cols": cols, "rows": rows,
+                                      "legend": {"n": 0, "f": 10, "c": 40, "u": 50, "w": 80}})
+
+
+def real_outputs():
+    """Fingerprints of the real files a leaking test would touch."""
+    out = {}
+    for path in (paths.WEB_DATA / "world.json", paths.INTERIM / "_world.json"):
+        st = path.stat() if path.exists() else None
+        out[str(path)] = (st.st_size, st.st_mtime_ns) if st else None
+    return out
+
+
+class SyntheticBuild:
+    """Runs world.build() on the mini area in a temp directory; nothing outside it is read or written."""
+
+    def __init__(self, wc_west=9.3):
+        self.p = profile.get("de")
+        before = real_outputs()
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {profile.ENV: "de"}), \
+                mock.patch.object(store, "INTERIM", Path(tmp) / "interim"), \
+                mock.patch.object(store, "WEB_DATA", Path(tmp) / "web"):
+            write_interims(self.p, wc_west)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                world.build()
+            self.log = out.getvalue()
+            self.w = json.loads((Path(tmp) / "web" / "world.json").read_text())
+            self.i = store.load_interim("_world")
+            self.tmp_files = sorted(f.name for f in Path(tmp).rglob("*.json"))
+        self.leaked = before != real_outputs()
+        self.proj = MapProjection(**self.i["projection"])
+        self.grid = HexGrid(**self.i["grid"])
+
+    def samples(self, i):
+        """lon/lat of the hex's seven sample points (centre first)."""
+        cx, cy = self.grid.center(*self.grid.col_row(i))
+        return [self.proj.inverse(cx + dx, cy + dy) for dx, dy in world.sample_offsets(self.p.radius_km)]
+
+
+def kind_of(lon, lat, tol=0.002):
+    """'DE1', 'DE2', 'CZ', 'sea', or None when within tol degrees of an outline (ambiguous)."""
+    for name, box in (("DE1", DE1), ("DE2", DE2), ("CZ", CZ)):
+        x0, y0, x1, y1 = box
+        near = min(abs(lon - x0), abs(lon - x1)) < tol and y0 - tol <= lat <= y1 + tol \
+            or min(abs(lat - y0), abs(lat - y1)) < tol and x0 - tol <= lon <= x1 + tol
+        if near:
+            return None
+    for name, box in (("DE1", DE1), ("DE2", DE2), ("CZ", CZ)):
+        if inside(box, lon, lat):
+            return name
+    return "sea"
+
+
+class BuildSyntheticTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.b = SyntheticBuild()
+
+    def by_state(self, s, arr):
+        w = self.b.w
+        return Counter(arr[k] for k, o in enumerate(w["owner"]) if o == s)
+
+    def test_no_real_files_touched(self):
+        self.assertFalse(self.b.leaked)
+        self.assertIn("world.json", self.b.tmp_files)
+        self.assertIn("_world.json", self.b.tmp_files)
+
+    def test_plan_assertions(self):
+        w, i = self.b.w, self.b.i
+        self.assertEqual(w["version"], 3)
+        self.assertEqual(w["projection"]["kind"], "laea")
+        self.assertEqual(w["projection"]["epsg"], 3035)
+        self.assertEqual(w["profile"]["id"], "de")
+        self.assertEqual(w["profile"], profile.DE.web_dict())
+        self.assertEqual([s["abbr"] for s in w["states"]], ["BW", "BY"])
+        self.assertEqual(i["state_abbr"], ["BW", "BY"])
+        self.assertEqual(w["grid"]["radius"], 8.0)
+        self.assertEqual(w["margin"], profile.DE.margin_km)
+        own = Counter(o for o in w["owner"] if o >= 0)
+        self.assertEqual(set(own), {0, 1})
+        self.assertIn(world.FOREIGN, w["owner"])
+        self.assertTrue(all("worldcover" in c for c in w["tables"]["cover"] if c["id"]))
+        self.assertFalse(any("nlcd" in c for c in w["tables"]["cover"]))
+        self.assertEqual(self.by_state(0, w["cover"]).most_common(1)[0][0], 7)
+        self.assertEqual(self.by_state(1, w["cover"]).most_common(1)[0][0], 3)
+        self.assertGreater(self.by_state(1, w["relief"])[world.HILLS], 0)
+        self.assertEqual(set(self.by_state(0, w["relief"])), {world.FLAT})
+        self.assertTrue(w["rivers"])
+
+    def test_world_interim(self):
+        i = self.b.i
+        self.assertEqual(i["states"], ["DE1", "DE2"])
+        self.assertEqual(i["counties"], ["DE111", "DE211", "DE212"])
+        self.assertEqual(set(i), {"grid", "projection", "owner", "county", "county_samples", "states", "state_abbr",
+                                  "counties", "water", "cover", "pct"})
+        self.assertEqual(i["projection"], self.b.w["projection"])
+        self.assertEqual(MapProjection(**i["projection"]).to_dict(), i["projection"])  # rekonstruierbar
+        self.assertEqual(i["owner"], self.b.w["owner"])
+
+    def test_projection_fits_the_states_with_the_profile_margin(self):
+        w, proj, p = self.b.w, self.b.proj, self.b.p
+        xs, ys = zip(*(proj(lon, lat) for box in (DE1, DE2) for lon, lat in rect(box)))
+        self.assertAlmostEqual(min(xs), p.margin_km, places=6)
+        self.assertAlmostEqual(min(ys), p.margin_km, places=6)
+        self.assertAlmostEqual(w["width"], round(max(xs) + p.margin_km, 1), places=1)
+        self.assertAlmostEqual(w["height"], round(max(ys) + p.margin_km, 1), places=1)
+
+    def test_rivers_filtered_by_profile_rank(self):
+        names = {r["name"] for r in self.b.w["rivers"]}
+        self.assertEqual(names, {"Werra"})
+
+    def test_border_hexes_follow_the_sample_majority(self):
+        """Review focus 1: own state against foreign land from the same GISCO source, by sample majority."""
+        w, checked, mixed = self.b.w, 0, 0
+        for i in range(self.b.grid.size):
+            kinds = [kind_of(*ll) for ll in self.b.samples(i)]
+            if None in kinds or "sea" in kinds or not {"DE2", "CZ"} >= set(kinds):
+                continue
+            n_de, n_cz = kinds.count("DE2"), kinds.count("CZ")
+            self.assertEqual(w["owner"][i], 1 if n_de > n_cz else world.FOREIGN, (i, kinds))
+            checked += 1
+            mixed += n_de > 0 and n_cz > 0
+        self.assertGreater(mixed, 0, "no hex straddles the DE2/CZ border")
+        self.assertGreater(checked, mixed)
+
+    def test_tiny_county_only_where_a_sample_hits_it(self):
+        """Review focus 2: a county smaller than a hex gets no hex unless one of its seven samples falls in it."""
+        w, i = self.b.w, self.b.i
+        k_tiny = i["counties"].index("DE212")
+        k_rest = i["counties"].index("DE211")
+        hits = 0
+        for c in range(self.b.grid.size):
+            if w["owner"][c] < 0:
+                self.assertEqual(i["county_samples"][c], [])
+                continue
+            hit = any(inside(TINY, lon, lat) for lon, lat in self.b.samples(c))
+            self.assertEqual(k_tiny in i["county_samples"][c], hit, c)
+            hits += hit
+            if w["owner"][c] == 1 and not hit:
+                self.assertEqual(w["county"][c], k_rest, c)
+        self.assertIn("DE212", [x["geoid"] for x in w["counties"]])
+        if not hits:
+            self.assertNotIn(k_tiny, w["county"])
+
+    def test_urban_block(self):
+        w, p = self.b.w, self.b.p
+        urban = [k for k, o in enumerate(w["owner"]) if o == 0 and w["cover"][k] == world.URBAN_ID]
+        self.assertTrue(urban)
+        for k in urban:
+            self.assertGreaterEqual(w["pct"]["developed"][k], p.urban_min_pct)
+        self.assertEqual(max(w["pct"]["developed"][k] for k, o in enumerate(w["owner"]) if o == 1), 0)
+
+    def test_shares_only_on_own_land(self):
+        w = self.b.w
+        for key, arr in w["pct"].items():
+            self.assertTrue(all(v == 0 for v, o in zip(arr, w["owner"]) if o < 0), key)
+        self.assertTrue(all(c == 0 for c, o in zip(w["cover"], w["owner"]) if o < 0))
+
+    def test_sea_next_to_land_is_coast_even_when_deep(self):
+        """Review focus 4: a sea hex deeper than coast_depth_m next to land stays coast."""
+        w, g, p = self.b.w, self.b.grid, self.b.p
+        deep_coast = 0
+        for i in range(g.size):
+            if w["water"][i] in (world.OCEAN, world.COAST):
+                near_land = any(w["water"][j] == world.LAND for j in g.neighbours(i))
+                if near_land:
+                    self.assertEqual(w["water"][i], world.COAST, i)
+                    deep_coast += w["elev"][i] < p.coast_depth_m
+                elif w["elev"][i] <= p.coast_depth_m:
+                    self.assertEqual(w["water"][i], world.OCEAN, i)
+        self.assertGreater(deep_coast, 0)
+        self.assertIn(world.OCEAN, w["water"])
+
+
+class OwnerRuleTest(unittest.TestCase):
+    F = world.FOREIGN
+
+    def test_majority_against_foreign(self):
+        self.assertEqual(world.land_owner([1, 1, 1, 1, self.F, self.F, self.F]), 1)
+        self.assertEqual(world.land_owner([self.F, self.F, self.F, self.F, 1, 1, 1]), self.F)
+
+    def test_tie_goes_to_the_centre(self):
+        self.assertEqual(world.land_owner([1, 1, 1, self.F, self.F, self.F, "sea"]), 1)
+        self.assertEqual(world.land_owner([self.F, 1, 1, 1, self.F, self.F, "sea"]), self.F)
+        self.assertEqual(world.land_owner([0, 1, 1, 0, 1, 0, "sea"]), 0)
+
+
+class MissingCoverTest(unittest.TestCase):
+    """Review focus 3: hexes without raster pixels keep cover 0 and shares 0, stay land and are counted."""
+
+    def test_hexes_outside_the_raster(self):
+        b = SyntheticBuild(wc_west=10.0)  # raster covers DE2 only
+        w = b.w
+        self.assertFalse(b.leaked)
+        none = [k for k, o in enumerate(w["owner"]) if o >= 0 and w["cover"][k] == 0]
+        self.assertTrue(none)
+        for k in none:
+            self.assertEqual(w["water"][k], world.LAND)
+            self.assertTrue(all(arr[k] == 0 for arr in w["pct"].values()))
+        m = re.search(r"(\d+) Hexe ohne WorldCover-Pixel, (\d+) nur mit Wasser oder ohne Daten", b.log)
+        self.assertIsNotNone(m, b.log)
+        self.assertGreater(int(m.group(1)), 0)
+        self.assertEqual(int(m.group(1)) + int(m.group(2)), len(none))
 
 
 class ValleyFloorTest(unittest.TestCase):
