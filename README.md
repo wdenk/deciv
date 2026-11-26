@@ -1,7 +1,13 @@
-# usaciv: the United States as a strategy game, built from real data
+# euciv: Deutschland als Strategiekarte aus echten Daten
 
-**Live: [karpathy.ai/usaciv](https://karpathy.ai/usaciv)** · Source code:
-[usaciv-source.zip](https://karpathy.ai/usaciv/usaciv-source.zip) (also linked from the in-app help, `?`)
+## Herkunft
+
+euciv ist ein Fork von **usaciv** von Andrej Karpathy (https://karpathy.ai/usaciv, MIT-Lizenz, siehe `LICENSE`).
+Der unveränderte Originalstand ist der erste Commit dieses Repositorys. Die Anpassung an Deutschland beschreibt
+`docs/superpowers/specs/2026-11-26-deutschland-karte-design.md`.
+
+**Live: [example.invalid/euciv](https://example.invalid/euciv/)** · Source code:
+[euciv-source.zip](https://example.invalid/euciv/euciv-source.zip) (also linked from the in-app help, `?`)
 
 ![The lower 48 drawn as a 4X strategy map: painted hex terrain, rivers, state names and bronze city banners](docs/images/hero.jpg)
 
@@ -77,11 +83,11 @@ static site that you can upload to any static host (Netlify, S3, GitHub Pages…
 To make a deploy package:
 
 ```bash
-uv run python -m pipeline package      # → usaciv.zip: one file to upload
+uv run python -m pipeline package      # → euciv.zip: one file to upload
 ```
 
-`usaciv.zip` unzips to a `usaciv/` folder: `web/` without the dev pages, plus `usaciv-source.zip`: this whole project, minus downloads and
-caches, which the in-app help links to. If you publish your own copy, change the address `karpathy.ai/usaciv` in
+`euciv.zip` unzips to a `euciv/` folder: `web/` without the dev pages, plus `euciv-source.zip`: this whole project, minus downloads and
+caches, which the in-app help links to. If you publish your own copy, change the address `example.invalid/euciv` in
 `web/index.html` (the social-card tags), in `SITE_URL` in `web/js/app/share.js` (printed on share images) and in
 `web/dev/trailer/storyboard.js`.
 
@@ -145,7 +151,7 @@ uv run python -m pipeline build --force               # rebuild everything
 uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
 uv run python -m pipeline all [--offline]             # fetch + process + build + check
 uv run python -m pipeline serve [--port 8765]         # serve web/
-uv run python -m pipeline package                     # usaciv.zip: the site to upload, with the source inside
+uv run python -m pipeline package                     # euciv.zip: the site to upload, with the source inside
 uv run python -m unittest discover -s tests           # tests
 ```
 
