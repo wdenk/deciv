@@ -15,7 +15,12 @@ const nameOf = (table, id) => table.find((x) => x.id === id)?.name;
 // „Kreisfreie Stadt Chemnitz“, „Berlin (Metropolregion)“), nicht nur den Namen.
 export const cityTipLine = (city) =>
   `<b>${esc(city.full || city.name)}</b> <span class="muted">· ${popShort(city.population)} ${esc(t("pop.residents"))}${
-    city.state_capital ? ` · ${esc(t("panel.stateCapital"))}` : ""}</span>`;
+    city.state_capital ? ` · ${esc(capitalText(city))}` : ""}</span>`;
+
+// Zusatz für cities.json `state_capital`: eine Metropolregion trägt ihn wegen ihres namensgebenden Orts („mit
+// Landeshauptstadt Kiel“, nicht die Region selbst), eine Stadt oder ein Kreisbanner heißt „Landeshauptstadt“; sonst "".
+export const capitalText = (city) =>
+  !city?.state_capital ? "" : city.metro ? t("panel.stateCapitalIn", { name: city.name }) : t("panel.stateCapital");
 
 // Quelle und Stand eines Ressourcentyps: das Feld `vintage` aus resources.json („MaStR, Stand 2026-11-26“), P10d statt
 // eines Musters in der Beschreibung; ohne Typ oder vintage "" (der Tooltip nennt dann keine Quelle).

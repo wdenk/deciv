@@ -23,6 +23,7 @@ export default {
   "panel.counties": "{n} {l3s}",
   "panel.capital": "Bundeshauptstadt",
   "panel.stateCapital": "Landeshauptstadt",
+  "panel.stateCapitalIn": "mit Landeshauptstadt {name}",
   "panel.yields": "Erträge",
   "panel.amenities": "Wohlstand & Wohnen",
   "panel.industries": "Wirtschaftszweige · wo Menschen arbeiten",

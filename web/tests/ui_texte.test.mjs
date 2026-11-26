@@ -221,14 +221,19 @@ test("Landeshauptstadt im Hex-Tooltip und im Stadtpanel (state_capital, P10d)", 
   assert.equal(t("panel.stateCapital"), "Landeshauptstadt");
   const kiel = cities.find((c) => c.name === "Kiel");
   assert.equal(kiel.state_capital, true);
-  assert.match(cityTipLine(kiel), /Landeshauptstadt/);
+  // Korrekturrunde 1: bei einer Metropolregion ist der Ort gemeint, nicht die Region
+  assert.match(n(cityTipLine(kiel)), /Kiel \(Metropolregion\)<\/b>.*mit Landeshauptstadt Kiel/);
+  assert.doesNotMatch(n(cityTipLine(kiel)), /· Landeshauptstadt/);
+  const town = { name: "Schwerin", full: "Kreisfreie Stadt Schwerin", metro: false, state_capital: true, population: 98000 };
+  assert.match(n(cityTipLine(town)), /· Landeshauptstadt/);
+  assert.doesNotMatch(n(cityTipLine(town)), /mit Landeshauptstadt/);
   assert.doesNotMatch(cityTipLine(cities.find((c) => c.id === "DE931")), /Landeshauptstadt/);
   // genau die Städte, die nach einer Landeshauptstadt heißen (Potsdam liegt in der Metropolregion Berlin)
   const caps = cities.filter((c) => c.state_capital).map((c) => c.name).sort();
   assert.deepEqual(caps, ["Berlin", "Bremen", "Dresden", "Düsseldorf", "Erfurt", "Hamburg", "Hannover", "Kiel", "Magdeburg",
     "Mainz", "München", "Saarbrücken", "Schwerin", "Stuttgart", "Wiesbaden"].sort());
   const panel = readFileSync(new URL("../js/ui/cityPanel.js", import.meta.url), "utf8");
-  assert.match(panel, /state_capital[^\n]*t\("panel\.stateCapital"\)/);
+  assert.match(panel, /state_capital[^\n]*capitalText\(city\)/);
 });
 
 test("Ressourcen-Tooltip: Quelle und Stand aus dem Feld vintage des Typs", () => {

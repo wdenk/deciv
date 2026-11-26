@@ -2,6 +2,7 @@ import { css } from "../color.js";
 import { esc } from "../format.js";
 import { t } from "../i18n.js";
 import { isCapital } from "../world.js";
+import { capitalText } from "./tooltip.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPanel, hidePanel, kindLabel, cityKind, STATE_ONLY } from "./infoPanel.js";
 
 /**
@@ -25,7 +26,7 @@ export function openCityPanel(city, ctx) {
 
   // Untertitel: vollständige Bezeichnung, größter Ort (bei Landkreisen immer, sonst nur wenn er anders heißt) und Kreiszahl.
   const sub = [esc(city.full || city.name)];
-  if (city.state_capital) sub.push(esc(t("panel.stateCapital"))); // Landeshauptstadt (cities.json state_capital, P10d)
+  if (city.state_capital) sub.push(esc(capitalText(city))); // cities.json state_capital (P10d; Metro: „mit Landeshauptstadt …“)
   if (city.place && (kind === "landkreis" || kind === "kreis" || (kind === "metro" && city.place !== city.name))) {
     sub.push(esc(t("panel.place", { place: city.place })));
   }
