@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from collections import Counter
 
+from ..core import profile
 from ..core.geo import AlbersEllipsoid, MapProjection, Shape, ShapeIndex
 from ..core.hexgrid import SQRT3, HexGrid
 from ..core.store import load_interim, save_interim, write_web
@@ -57,78 +58,96 @@ RELIEF_NOTE = (
     "count; all samples are used if none qualify. Water hexes are always flat."
 )
 
-URBAN_MIN_PCT = 30
-# id, key, name, colour, NLCD codes, rule. Ids are fixed by docs/DATA_CONTRACTS.md.
-COVER = [
-    (1, "forest_deciduous", "Deciduous forest", "#4f7a35", [41], "Forest (41+42+43) is the largest group and deciduous (41) the largest forest type."),
-    (2, "forest_evergreen", "Conifer forest", "#2f5a3a", [42], "Forest is the largest group and evergreen (42) the largest forest type."),
-    (3, "forest_mixed", "Mixed forest", "#43703f", [43], "Forest is the largest group and mixed (43) the largest forest type."),
-    (4, "scrub", "Scrub & desert", "#c9b07a", [52], "Shrub/scrub (52) is the largest group: deserts, chaparral, sagebrush."),
-    (5, "grassland", "Grassland", "#a9b35a", [71, 21], "Grassland/herbaceous (71) plus developed open space (21: lawns, parks) is the largest group."),
-    (6, "pasture", "Pasture", "#8fb04e", [81], "Pasture/hay (81) is the largest group."),
-    (7, "cropland", "Cropland", "#c2b84e", [82], "Cultivated crops (82) is the largest group."),
-    (8, "wetland", "Wetland", "#4f8a6e", [90, 95], "Woody (90) plus emergent herbaceous (95) wetlands is the largest group."),
-    (9, "urban", "Urban", "#8a8378", [22, 23, 24], f"Developed low/medium/high intensity (22+23+24) is ≥ {URBAN_MIN_PCT}% of the hex's land, whatever else is there."),
-    (10, "barren", "Barren", "#bfae95", [31], "Barren land (31: rock, sand, playa) is the largest group."),
-    (11, "ice", "Ice & snow", "#e8eef2", [12], "Perennial ice/snow (12) is the largest group."),
-]
-COVER_NOTE = (
-    "From NLCD 2021 (~2 km pixels), sampled on a 2 km lattice inside each US hex (about 400 points). Open water (11) "
-    "and no-data pixels are ignored; shares are of the remaining land points, rounded to whole percent, and the urban "
-    "threshold is applied to the rounded developed share. NLCD covers only the lower 48, so foreign hexes (Canada, "
-    "Mexico, the Caribbean) have cover 0 (none)."
-)
-# Groups competing for the dominant cover (urban is decided by its threshold first).
-GROUPS = {
-    "forest": (41, 42, 43), "scrub": (52,), "grassland": (71, 21), "pasture": (81,), "cropland": (82,),
-    "wetland": (90, 95), "barren": (31,), "ice": (12,),
+# --- land cover ------------------------------------------------------------------------------
+# One scheme per land-cover raster; the raster interim's "scheme" picks it. Cover ids and keys are fixed by
+# docs/DATA_CONTRACTS.md; "codes" are the raster classes behind each id (world.json tables.cover[].<scheme>).
+#   cover:     (id, key, name, colour, codes, rule)
+#   groups:    classes competing for the dominant cover, dict order breaks ties (urban is decided first)
+#   forest_id: forest class → cover id (the largest forest class wins)
+#   group_id:  other groups → cover id
+#   urban:     classes counted against the urban threshold (profile urban_min_pct, % of the hex's land)
+#   pct:       per-hex shares written to world.json pct (% of land)
+#   ignore:    classes that count neither as land nor in any share (water, no data)
+COVER_SCHEMES: dict[str, dict] = {
+    "worldcover": {
+        "cover": [
+            (1, "forest_deciduous", "Laubwald", "#4f7a35", [],
+             "WorldCover trennt Laub- und Nadelwald nicht; diese Klasse wird nicht vergeben."),
+            (2, "forest_evergreen", "Nadelwald", "#2f5a3a", [],
+             "WorldCover trennt Laub- und Nadelwald nicht; diese Klasse wird nicht vergeben."),
+            (3, "forest_mixed", "Mischwald", "#43703f", [10],
+             "Baumbedeckung (10) ist die größte Gruppe. WorldCover trennt Laub- und Nadelwald nicht, "
+             "daher ist jeder Wald Mischwald."),
+            (4, "scrub", "Gebüsch und Heide", "#c9b07a", [20], "Strauchland (20) ist die größte Gruppe."),
+            (5, "grassland", "Grasland", "#a9b35a", [100], "Moose und Flechten (100) sind die größte Gruppe."),
+            (6, "pasture", "Grünland", "#8fb04e", [30],
+             "Grasland (30), in Deutschland überwiegend Wiesen und Weiden, ist die größte Gruppe."),
+            (7, "cropland", "Acker", "#c2b84e", [40], "Ackerland (40) ist die größte Gruppe."),
+            (8, "wetland", "Feuchtgebiet", "#4f8a6e", [90, 95],
+             "Krautige Feuchtgebiete (90) und Mangroven (95) zusammen sind die größte Gruppe."),
+            (9, "urban", "Siedlung", "#8a8378", [50], "Bebaute Fläche (50) erreicht die Siedlungsschwelle."),
+            (10, "barren", "Kahlfläche", "#bfae95", [60],
+             "Kahle oder spärlich bewachsene Fläche (60) ist die größte Gruppe."),
+            (11, "ice", "Eis und Schnee", "#e8eef2", [70], "Schnee und Eis (70) sind die größte Gruppe."),
+        ],
+        "groups": {
+            "forest": (10,), "scrub": (20,), "grassland": (100,), "pasture": (30,), "cropland": (40,),
+            "wetland": (90, 95), "barren": (60,), "ice": (70,),
+        },
+        "forest_id": {10: 3},
+        "group_id": {"scrub": 4, "grassland": 5, "pasture": 6, "cropland": 7, "wetland": 8, "barren": 10, "ice": 11},
+        "urban": (50,),
+        "pct": {
+            "forest": (10,), "crop": (40,), "pasture": (30,), "grass": (100,), "shrub": (20,),
+            "wetland": (90, 95), "developed": (50,),
+        },
+        "ignore": (0, 80),
+    },
 }
-FOREST_ID = {41: 1, 42: 2, 43: 3}
-GROUP_ID = {"scrub": 4, "grassland": 5, "pasture": 6, "cropland": 7, "wetland": 8, "barren": 10, "ice": 11}
 URBAN_ID = 9
-PCT = {
-    "forest": (41, 42, 43), "crop": (82,), "pasture": (81,), "grass": (71, 21), "shrub": (52,),
-    "wetland": (90, 95), "developed": (22, 23, 24),
-}
-NLCD_STEP_KM = 2.0
 
 
-def classify_relief(mean: float, std: float) -> int:
-    if mean >= 2700:
+def classify_relief(mean: float, std: float, relief: profile.Relief | None = None) -> int:
+    r = relief or profile.get().relief
+    if mean >= r.peaks_mean_m:
         return PEAKS
-    if std >= 260 or mean >= 2300:
+    if std >= r.mountains_std_m or mean >= r.mountains_mean_m:
         return MOUNTAINS
-    if std >= 85:
+    if std >= r.hills_std_m:
         return HILLS
     return FLAT
 
 
-def is_valley_floor(samples: list) -> bool:
-    """True when the lower 60% of a hex's land samples is flat lowland (within 60 m, under 400 m): the hex is mostly
-    valley floor even if a range at its edge makes the whole hex's spread look hilly or mountainous."""
-    if len(samples) < 6:
+def is_valley_floor(samples: list, relief: profile.Relief | None = None) -> bool:
+    """True when the lower part (valley_low_share) of a hex's land samples is flat lowland (spread under
+    valley_span_m, top under valley_max_alt_m): the hex is mostly valley floor even if a range at its edge makes
+    the whole hex's spread look hilly or mountainous."""
+    r = relief or profile.get().relief
+    if len(samples) < r.valley_min_samples:
         return False
     v = sorted(samples)
-    lo = v[: max(3, int(len(v) * 0.6))]
-    return lo[-1] < 400 and lo[-1] - lo[0] < 60
+    lo = v[: max(3, int(len(v) * r.valley_low_share))]
+    return lo[-1] < r.valley_max_alt_m and lo[-1] - lo[0] < r.valley_span_m
 
 
-def dominant_cover(counts: Counter, land: int) -> int:
-    """Cover id for a hex from its NLCD class counts (land = points that are not water or no-data)."""
+def dominant_cover(counts: Counter, land: int, scheme: str = "worldcover", urban_min_pct: int | None = None) -> int:
+    """Cover id for a hex from its raster class counts (land = points whose class the scheme does not ignore)."""
     if not land:
         return 0
-    if round(100 * sum(counts[c] for c in (22, 23, 24)) / land) >= URBAN_MIN_PCT:  # same rounding as pct.developed
+    sc = COVER_SCHEMES[scheme]
+    threshold = profile.get().urban_min_pct if urban_min_pct is None else urban_min_pct
+    if round(100 * sum(counts[c] for c in sc["urban"]) / land) >= threshold:  # same rounding as pct.developed
         return URBAN_ID
     best, best_n = None, 0
-    for g, codes in GROUPS.items():  # dict order breaks ties
+    for g, codes in sc["groups"].items():  # dict order breaks ties
         n = sum(counts[c] for c in codes)
         if n > best_n:
             best, best_n = g, n
     if best is None:
-        return 0  # only developed land below the urban threshold
+        return 0  # only built-up land below the urban threshold
     if best == "forest":
-        return FOREST_ID[max((41, 42, 43), key=lambda c: counts[c])]
-    return GROUP_ID[best]
+        return sc["forest_id"][max(sc["groups"]["forest"], key=lambda c: counts[c])]
+    return sc["group_id"][best]
 
 
 def simplify(points: list[tuple[float, float]], min_km: float) -> list[tuple[float, float]]:
