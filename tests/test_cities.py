@@ -36,6 +36,59 @@ class DisplayNameTest(unittest.TestCase):
         self.assertEqual(cities.norm("Herxheim bei Landau/ Pfalz"), cities.norm("Herxheim bei Landau/Pfalz"))
 
 
+class CountyNameTest(unittest.TestCase):
+    """Korrekturrunde 1: Kreisname, Kreisart und Bannername der Kreisbanner (GISCO-Muster des echten Datensatzes)."""
+
+    def test_clean_county_name(self):
+        for gisco, want in [("Passau, Landkreis", "Passau"), ("Passau, Kreisfreie Stadt", "Passau"),
+                            ("Baden-Baden, Stadtkreis", "Baden-Baden"), ("Friesland (DE)", "Friesland"),
+                            ("Prignitz", "Prignitz"), ("Weiden i. d. Opf, Kreisfreie Stadt", "Weiden i. d. Opf"),
+                            ("Kempten (Allgäu), Kreisfreie Stadt", "Kempten (Allgäu)"), ("Rotenburg (Wümme)", "Rotenburg (Wümme)"),
+                            ("Landkreis Rostock", "Landkreis Rostock"), ("Rhein-Sieg-Kreis", "Rhein-Sieg-Kreis")]:
+            self.assertEqual(cities.clean_county_name(gisco), want, gisco)
+
+    def test_kind_by_name_and_by_count(self):
+        self.assertEqual(cities.kind_by_name("Passau, Kreisfreie Stadt"), "kreisfrei")
+        self.assertEqual(cities.kind_by_name("Baden-Baden, Stadtkreis"), "kreisfrei")
+        self.assertEqual(cities.kind_by_name("Passau, Landkreis"), "landkreis")
+        self.assertEqual(cities.kind_by_name("Prignitz"), "landkreis")
+        self.assertEqual(cities.kind_by_count(1), "kreisfrei")
+        self.assertEqual(cities.kind_by_count(38), "landkreis")
+
+    def test_has_genus(self):
+        for name in ("Rhein-Sieg-Kreis", "Region Hannover", "Städteregion Aachen", "Regionalverband Saarbrücken",
+                     "Landkreis Rostock", "Märkischer Kreis", "Eifelkreis Bitburg-Prüm", "Ostalbkreis"):
+            self.assertTrue(cities.has_genus(name), name)
+        for name in ("Prignitz", "Passau", "Friesland", "Rotenburg (Wümme)"):
+            self.assertFalse(cities.has_genus(name), name)
+
+    def test_full_name(self):
+        self.assertEqual(cities.full_name("Prignitz", "landkreis"), "Landkreis Prignitz")
+        self.assertEqual(cities.full_name("Passau", "kreisfrei"), "Kreisfreie Stadt Passau")
+        self.assertEqual(cities.full_name("Rhein-Sieg-Kreis", "landkreis"), "Rhein-Sieg-Kreis")
+        self.assertEqual(cities.full_name("Region Hannover", "landkreis"), "Region Hannover")
+
+    def banner(self, id, place, county_name, kind):
+        return {"id": id, "metro": False, "name": None, "place": place, "county_name": county_name, "county_kind": kind}
+
+    def test_banner_names_and_collisions(self):
+        cs = [{"id": "DE003M", "metro": True, "name": "Kassel", "place": "Kassel", "county_name": None, "county_kind": None},
+              self.banner("DE222", "Passau", "Passau", "kreisfrei"),
+              self.banner("DE228", "Vilshofen an der Donau", "Passau", "landkreis"),
+              self.banner("DE734", "Baunatal", "Kassel", "landkreis"),  # collides with a metro name
+              self.banner("DE92X", "Wittenberge", "Prignitz", "landkreis"),
+              self.banner("DEA2C", "Troisdorf", "Rhein-Sieg-Kreis", "landkreis"),
+              self.banner("DE80K", "Güstrow", "Landkreis Rostock", "landkreis")]
+        cities.banner_names(cs)
+        self.assertEqual([c["name"] for c in cs],
+                         ["Kassel", "Passau", "Lkr. Passau", "Lkr. Kassel", "Prignitz", "Rhein-Sieg-Kreis", "Landkreis Rostock"])
+
+    def test_banner_names_unique_or_error(self):
+        cs = [self.banner("DE001", "Adorf", "Adorf", "kreisfrei"), self.banner("DE002", "Adorf", "Adorf", "kreisfrei")]
+        with self.assertRaises(ValueError):
+            cities.banner_names(cs)
+
+
 class MembersTest(unittest.TestCase):
     def test_members_cover_all_counties_once(self):
         metros = {"DE001MC": {"name": "Berlin", "members": ["DE300"]}, "DE032M": {"name": "Erfurt", "members": ["DEG01", "DEG0T"]}}
@@ -119,6 +172,9 @@ class RanksTest(unittest.TestCase):
 # Four counties side by side along 48° N (lon/lat boxes); a fifth and sixth only for the fallbacks.
 BOXES = {"DE111": (9.0, 48.0, 9.2, 48.2), "DE112": (9.2, 48.0, 9.6, 48.2), "DE113": (9.6, 48.0, 9.8, 48.2),
          "DE114": (9.8, 48.0, 10.0, 48.2), "DE115": (10.0, 48.0, 10.2, 48.2), "DE116": (10.2, 48.0, 10.4, 48.2)}
+# GISCO names in the forms of the real file: ", Kreisfreie Stadt", ", Landkreis", plain name
+GISCO_NAMES = {"DE111": "Aastadt, Kreisfreie Stadt", "DE112": "Bedorfer Kreis", "DE113": "Dedorfer Land",
+               "DE114": "Eheim, Landkreis", "DE115": "Fstadt, Kreisfreie Stadt", "DE116": "Fstadt, Landkreis"}
 POP = {"DE111": 700_000, "DE112": 300_000, "DE113": 100_000, "DE114": 200_000, "DE115": 30_000, "DE116": 60_000}
 
 
@@ -130,7 +186,7 @@ def rect(box):
 def gisco():
     return {"nuts_version": 2024,
             "states": [{"fips": "DE1", "abbr": "BW", "name": "Baden-Württemberg", "rings": [rect((9.0, 48.0, 10.4, 48.2))]}],
-            "counties": [{"geoid": g, "name": f"Kreis {g}", "state_fips": "DE1", "rings": [rect(b)],
+            "counties": [{"geoid": g, "name": GISCO_NAMES[g], "state_fips": "DE1", "rings": [rect(b)],
                           "lon": (b[0] + b[2]) / 2, "lat": (b[1] + b[3]) / 2} for g, b in BOXES.items()]}
 
 
@@ -139,7 +195,7 @@ def lau():
            ("08112001", "Bedorf, Stadt", "DE112", 90_000), ("08112002", "Cehausen", "DE112", 30_000),
            ("08113001", "Dedorf/Dedno, Stadt", "DE113", 40_000), ("08113002", "Klein Dedorf", "DE113", 2_000),
            ("08114001", "Eheim, Stadt", "DE114", 70_000), ("08115001", "Fstadt, Stadt", "DE115", 20_000),
-           ("08116001", "Gdorf", "DE116", 10_000)]
+           ("08116001", "Gdorf", "DE116", 10_000), ("08116002", "Hdorf", "DE116", 5_000)]
     return {"gemeinden": [{"ags": a, "name": n, "nuts3": g, "population": p, "area_km2": 10.0, "city_id": None}
                           for a, n, g, p in gem],
             "kreise": {a[:5]: g for a, _, g, _ in gem}}
@@ -364,9 +420,19 @@ class BuildSyntheticTest(unittest.TestCase):
 
     def test_names_full_states(self):
         b = self.by_id["DE113"]
-        self.assertEqual((b["name"], b["full"], b["counties"], b["states"]), ("Dedorf", "Kreis DE113", ["DE113"], ["BW"]))
-        m = self.by_id["DE001MC"]
-        self.assertEqual((m["name"], m["full"], m["counties"]), ("Berlin", "Berlin (Metropolregion)", ["DE111", "DE112"]))
+        self.assertEqual((b["name"], b["place"], b["full"], b["county_name"], b["county_kind"], b["counties"], b["states"]),
+                         ("Dedorfer Land", "Dedorf", "Landkreis Dedorfer Land", "Dedorfer Land", "landkreis", ["DE113"], ["BW"]))
+        k = self.by_id["DE115"]  # kreisfreie Stadt: named after the town
+        self.assertEqual((k["name"], k["place"], k["full"], k["county_name"], k["county_kind"]),
+                         ("Fstadt", "Fstadt", "Kreisfreie Stadt Fstadt", "Fstadt", "kreisfrei"))
+        lk = self.by_id["DE116"]  # Landkreis of the same name: prefix
+        self.assertEqual((lk["name"], lk["place"], lk["full"], lk["county_name"], lk["county_kind"]),
+                         ("Lkr. Fstadt", "Gdorf", "Landkreis Fstadt", "Fstadt", "landkreis"))
+        m = self.by_id["DE001MC"]  # metros unchanged, place = largest place
+        self.assertEqual((m["name"], m["full"], m["counties"], m["place"], m["county_name"], m["county_kind"]),
+                         ("Berlin", "Berlin (Metropolregion)", ["DE111", "DE112"], "Aastadt", None, None))
+        self.assertEqual(len({c["name"] for c in self.cities}), len(self.cities))
+        self.assertIn("Kreisart nach Name und Gemeindezahl gleich: 3 von 3", self.log)
 
     def test_position_and_place_source(self):
         self.assertEqual({c["id"]: c["place_source"] for c in self.cities},
@@ -424,7 +490,8 @@ class BuildSyntheticTest(unittest.TestCase):
 
     def test_check_on_the_build(self):
         self.assertIn(("PASS", "6 Kreise, je genau einer Stadt zugeordnet"), self.check)
-        self.assertIn(("NOTE", "2 Städte an der Kreismitte platziert (kein Ortstreffer): Gdorf, Fstadt"), self.check)
+        self.assertIn(("NOTE", "2 Städte an der Kreismitte platziert (kein Ortstreffer): Lkr. Fstadt, Fstadt"), self.check)
+        self.assertIn(("PASS", "5 Bannernamen, alle verschieden"), self.check)
         self.assertIn(("NOTE", "Science: 0 von 5 Städten mit Wert; Culture: 0 von 5 Städten mit Wert"), self.check)
         self.assertIn(("NOTE", "2 Metropolregionen, 3 Kreisbanner"), self.check)
         self.assertFalse([m for lv, m in self.check if lv in ("FAIL", "WARN")], self.check)
@@ -480,6 +547,15 @@ class CheckTest(unittest.TestCase):
         self.assertIn(("NOTE", "Science: 1 von 2 Städten mit Wert; Culture: 0 von 2 Städten mit Wert"), out)
         bad = self.run_check([self.city("DE001MC", ["DE111", "DE112", "DE113"], source="irgendwo")])
         self.assertTrue(any(lv == "FAIL" and "place_source" in m for lv, m in bad), bad)
+
+    def test_duplicate_names_and_bad_county_kind_fail(self):
+        a, b = self.city("DE001MC", ["DE111", "DE112"]), self.city("DE113", ["DE113"], False, cell=2)
+        b["name"] = a["name"]
+        out = self.run_check([a, b])
+        self.assertTrue(any(lv == "FAIL" and "Bannernamen" in m and a["name"] in m for lv, m in out), out)
+        b["name"], b["county_kind"] = "anders", "stadt"
+        out = self.run_check([a, b])
+        self.assertTrue(any(lv == "FAIL" and "county_kind" in m for lv, m in out), out)
 
     def test_banner_on_a_hex_of_another_county_is_counted(self):
         out = self.run_check([self.city("DE001MC", ["DE111", "DE112"]), self.city("DE113", ["DE113"], False, cell=0)])

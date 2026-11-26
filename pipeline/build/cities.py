@@ -63,6 +63,59 @@ def base_name(name: str) -> str:
     return s.strip()
 
 
+# ---------------------------------------------------------------- county banners: county name, kind, banner name
+
+_KREISFREI = re.compile(r",\s*(?:Kreisfreie Stadt|Stadtkreis)$")
+_GENUS = re.compile(r"kreis|^region |^regionalverband |^städteregion ", re.IGNORECASE)
+LKR = "Lkr. "  # prefix of a Landkreis whose name another banner already carries (Passau, Landshut, Kassel …)
+
+
+def clean_county_name(gisco_name: str) -> str:
+    """Kreisname ohne die GISCO-Zusätze ", Kreisfreie Stadt", ", Stadtkreis", ", Landkreis" und " (DE)"
+    ("Passau, Landkreis" → "Passau", "Friesland (DE)" → "Friesland"); Gattungen im Namen bleiben ("Landkreis Rostock")."""
+    s = re.sub(r",\s*(?:Kreisfreie Stadt|Stadtkreis|Landkreis)$", "", gisco_name.strip())
+    return re.sub(r"\s*\(DE\)$", "", s).strip()
+
+
+def kind_by_name(gisco_name: str) -> str:
+    """Kreisart nach dem GISCO-Namen: "kreisfrei" mit Zusatz ", Kreisfreie Stadt" oder ", Stadtkreis", sonst "landkreis"."""
+    return "kreisfrei" if _KREISFREI.search(gisco_name.strip()) else "landkreis"
+
+
+def kind_by_count(n_gemeinden: int) -> str:
+    """Kreisart nach der Zahl der Gemeinden in eurostat_lau: eine Gemeinde = kreisfreie Stadt."""
+    return "kreisfrei" if n_gemeinden == 1 else "landkreis"
+
+
+def has_genus(county_name: str) -> bool:
+    """Trägt der Kreisname schon eine Gattung ("Rhein-Sieg-Kreis", "Region Hannover", "Städteregion Aachen",
+    "Regionalverband Saarbrücken", "Landkreis Rostock")?"""
+    return bool(_GENUS.search(county_name))
+
+
+def full_name(county_name: str, kind: str) -> str:
+    """`full` eines Kreisbanners: "Kreisfreie Stadt Passau", "Landkreis Prignitz"; Namen mit Gattung bleiben."""
+    if kind == "kreisfrei":
+        return f"Kreisfreie Stadt {county_name}"
+    return county_name if has_genus(county_name) else f"Landkreis {county_name}"
+
+
+def banner_names(cities: list[dict]) -> None:
+    """Setzt `name` der Kreisbanner: kreisfrei = der Ort (`place`), Landkreis = der bereinigte Kreisname; trägt ein
+    anderer Banner (auch eine Metro) schon diesen Namen, bekommt der Landkreis das Präfix LKR (Namen mit Gattung
+    bleiben). Metros bleiben unverändert. Zwei gleiche Namen danach sind ein Fehler (ValueError)."""
+    banners = [c for c in cities if not c["metro"]]
+    for c in banners:
+        c["name"] = c["place"] if c["county_kind"] == "kreisfrei" else c["county_name"]
+    count = Counter(norm(c["name"]) for c in cities)
+    for c in banners:
+        if c["county_kind"] == "landkreis" and count[norm(c["name"])] > 1 and not has_genus(c["county_name"]):
+            c["name"] = LKR + c["county_name"]
+    dup = sorted(n for n, k in Counter(norm(c["name"]) for c in cities).items() if k > 1)
+    if dup:
+        raise ValueError(f"Bannernamen mehrfach vergeben: {', '.join(dup)}")
+
+
 def _match(items: list[dict], key: str, name: str) -> tuple[str, list[dict]] | None:
     """(getroffener Name, Treffer) für `name` unter `items[key]`: erst gleiche Vergleichsform, dann gleiche Stammform
     (bei mehreren Namen der mit den meisten Zeilen), dann dasselbe für den ersten Teil eines Doppelnamens mit "-"
@@ -354,7 +407,7 @@ def build() -> None:
     county_name = {c["geoid"]: c["name"] for c in gisco["counties"]}
     county_pop = {g: (regions.get(g) or {}).get("population") for g in world["counties"]}
 
-    cities, no_pop = [], []
+    cities, no_pop, kinds_differ = [], [], []
     for cid, grp in groups.items():
         members = grp["members"]
         rec = sum_regions(members, regions)
@@ -363,21 +416,30 @@ def build() -> None:
             continue
         lon, lat, place, source = idx.place_of(members, county_pop)
         x, y = proj(lon, lat)
+        cname = kind = None
+        if not grp["metro"]:
+            gname = county_name.get(cid, place)
+            cname, kind = clean_county_name(gname), kind_by_name(gname)
+            if kind != kind_by_count(len(idx.gemeinden.get(cid, ()))):
+                kinds_differ.append(f"{cid} {gname} ({len(idx.gemeinden.get(cid, ()))} Gemeinden)")
         cities.append({
             "id": cid,
-            "name": grp["name"] if grp["metro"] else place,
-            "full": f"{grp['name']} (Metropolregion)" if grp["metro"] else county_name.get(cid, place),
+            "name": grp["name"],  # Kreisbanner: banner_names() below
+            "full": f"{grp['name']} (Metropolregion)" if grp["metro"] else full_name(cname, kind),
+            "place": place,
+            "county_name": cname,
+            "county_kind": kind,
             "states": sorted({abbr[nuts.parent(g, 1)] for g in members}),
             "metro": grp["metro"],
             "capital": cid == area.capital,
             "x": round(x, 1),
             "y": round(y, 1),
-            "place": place,  # internal (console); removed before writing
             "place_source": source,
             "cell": -1,
             **economy(rec, None, years, None),
             "counties": members,
         })
+    banner_names(cities)
     cities.sort(key=lambda c: (-c["population"], c["id"]))
 
     cells = assign_cells(cities, world, grid)
@@ -395,7 +457,13 @@ def build() -> None:
     print(f"    {len(cities)} Städte: {n_metro} Metropolregionen, {len(cities) - n_metro} Kreisbanner; "
           f"Position: " + ", ".join(f"{k} {src[k]}" for k in PLACE_SOURCES))
     metro_places = [f"{c['name']} → {c['place']}" for c in cities if c["metro"] and c["place"] != c["name"]]
+    banners = [c for c in cities if not c["metro"]]
+    print(f"    Kreisart nach Name und Gemeindezahl gleich: {len(banners) - len(kinds_differ)} von {len(banners)}; "
+          f"kreisfrei {sum(c['county_kind'] == 'kreisfrei' for c in banners)}, "
+          f"Landkreis {sum(c['county_kind'] == 'landkreis' for c in banners)}")
     for label, items in (
+        ("Kreise, deren Art nach Name und Gemeindezahl verschieden ist (Name gilt)", kinds_differ),
+        ("Landkreise mit Präfix „Lkr.“ (Name schon vergeben)", [c["name"] for c in banners if c["name"].startswith(LKR)]),
         ("Metros weggelassen", [f"{i} ({why})" for i, why in dropped]),
         ("Städte ohne Bevölkerung weggelassen", no_pop),
         ("an der Kreismitte platziert (kein Ortstreffer)", [c["name"] for c in cities if c["place_source"] == "kreismitte"]),
@@ -407,9 +475,7 @@ def build() -> None:
         ("mit Ein-Hex-Footprint (kein Hex mit Stichprobenmehrheit)", own_only),
     ):
         if items:
-            print(f"    {len(items)} {label}: {_names(items)}")
-    for c in cities:
-        del c["place"]
+            print(f"    {len(items)} {label}: {_names(items, 40 if label.startswith('Landkreise') else 8)}")
 
     nation = economy(regions[area.country], None, years, None)
     print(f"    Einwohner aller Städte {sum(c['population'] for c in cities):,} ".replace(",", ".")
@@ -467,6 +533,18 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
                    if isinstance(c.get("cell"), int) and 0 <= c["cell"] < len(county) and county[c["cell"]] >= 0
                    and county[c["cell"]] not in {index.get(g) for g in c.get("counties") or []}]
             out.append(("NOTE", f"{len(off)} Banner auf dem Hex eines anderen Kreises" + (f": {_names(off, 40)}" if off else "")))
+
+    names = Counter(norm(str(c.get("name"))) for c in rows)
+    dup = sorted(n for n, k in names.items() if k > 1)
+    out.append(("FAIL", f"Bannernamen mehrfach vergeben: {', '.join(dup)}") if dup
+               else ("PASS", f"{len(rows)} Bannernamen, alle verschieden"))
+    kinds = [str(c.get("id")) for c in rows if c.get("county_kind") not in (None, "kreisfrei", "landkreis")
+             or (c.get("metro") is True and c.get("county_kind") is not None)]
+    if kinds:
+        out.append(("FAIL", f"county_kind muss kreisfrei, landkreis (Kreisbanner) oder null (Metro) sein: {_names(kinds)}"))
+    lkr = [str(c.get("name")) for c in rows if str(c.get("name")).startswith(LKR)]
+    if lkr:
+        out.append(("NOTE", f"{len(lkr)} Landkreise mit Präfix „Lkr.“: {_names(lkr, 40)}"))
 
     bad = [str(c.get("id")) for c in rows if "place_source" in c and c["place_source"] not in PLACE_SOURCES]
     if bad:
