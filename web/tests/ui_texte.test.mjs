@@ -10,7 +10,7 @@ import { formatLensValue, formatLensTick, lensTexts, resolutionName } from "../j
 import { cityTipLine, resourceSource } from "../js/ui/tooltip.js";
 import { powerText, energyHtml } from "../js/ui/statePanel.js";
 import { lensScaleText } from "../js/ui/pedia.js";
-import { svgIcon } from "../js/icons.js";
+import { svgIcon, hasIcon } from "../js/icons.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, signedPct, cityKind, kindLabel } from "../js/ui/infoPanel.js";
 
 const json = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), "utf8"));
@@ -231,12 +231,15 @@ test("Landeshauptstadt im Hex-Tooltip und im Stadtpanel (state_capital, P10d)", 
   assert.match(panel, /state_capital[^\n]*t\("panel\.stateCapital"\)/);
 });
 
-test("Ressourcen-Tooltip: Quelle und Stand aus der Typbeschreibung", () => {
+test("Ressourcen-Tooltip: Quelle und Stand aus dem Feld vintage des Typs", () => {
   const res = json("resources");
   const by = Object.fromEntries(res.types.map((x) => [x.id, x]));
-  assert.equal(resourceSource(by.wind), "MaStR, Stand 2026-11-26");
+  assert.equal(resourceSource(by.wind), by.wind.vintage);
+  assert.match(resourceSource(by.wind), /^MaStR, Stand \d{4}-\d{2}-\d{2}$/);
   assert.equal(resourceSource(by.coal_plant), "OPSD, Stand 2020-10-01");
-  assert.equal(resourceSource({ description: "ohne" }), "");
+  assert.equal(resourceSource({ vintage: "X, Stand 2000-01-01" }), "X, Stand 2000-01-01");
+  // kein Rückfall auf die Beschreibung (P10d)
+  assert.equal(resourceSource({ description: "… Quelle: MaStR, Stand 2026-11-26. …" }), "");
   assert.equal(resourceSource(null), "");
 });
 
@@ -278,4 +281,13 @@ test("Almanach: Einheit der Skala steht nur einmal", () => {
   const g = n(lensScaleText(by.gdp_per_capita));
   assert.equal((g.match(/€/g) || []).length, 2, g); // zwei Werte mit €, Klammer nur „je Einwohner“
   assert.equal(lensScaleText(by.religion), "");
+});
+
+test("Jeder Ressourcentyp hat ein eigenes Icon (P10d: Biomasse, Windkraft auf See)", () => {
+  const res = json("resources");
+  for (const ty of res.types) assert.ok(hasIcon(ty.icon), `${ty.id}: ${ty.icon}`);
+  const by = Object.fromEntries(res.types.map((x) => [x.id, x]));
+  assert.equal(by.biomass.icon, "r-biomass");
+  assert.equal(by.wind_offshore.icon, "r-wind_offshore");
+  assert.notEqual(svgIcon("r-wind_offshore"), svgIcon("r-wind"));
 });

@@ -1,4 +1,5 @@
-"""Population growth helper (pipeline/build/growth.py): active code used by cities.py and states.py, also without PEP."""
+"""Population growth helper (pipeline/build/growth.py). No active builder imports it in A1; it stays for the time series
+of a later stage, and this test keeps it working."""
 
 import unittest
 from unittest import mock

@@ -60,7 +60,7 @@ TYPES = [
     _t("pumped_storage", "Pumpspeicherkraftwerk", "🔄", "#2f7fb8", "mastr", "pumped_storage", "site", "pumped_storage"),
     _t("geothermal", "Geothermie", "♨️", "#d9534f", "mastr", "geothermal", "cluster", "geothermal"),
     _t("wind", "Windkraft", "🌬️", "#9fd8cb", "mastr", "wind", "cluster", "wind"),
-    _t("wind_offshore", "Windkraft auf See", "🌊", "#4f9fd0", "mastr", "wind", "cluster", "wind", icon="r-wind",
+    _t("wind_offshore", "Windkraft auf See", "🌊", "#4f9fd0", "mastr", "wind", "cluster", "wind",
        offshore=True),
     _t("solar", "Solarenergie", "☀️", "#ffc93c", "mastr", "solar", "cluster", "solar"),
     _t("battery", "Batteriespeicher", "🔋", "#7bc96f", "mastr", "battery", "cluster", "battery"),
