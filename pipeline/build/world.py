@@ -6,8 +6,10 @@ so the other builders can drop their data onto the same hexes.
 
 from __future__ import annotations
 
+import json
 import math
 from collections import Counter
+from pathlib import Path
 
 from ..core import profile
 from ..core.geo import MapProjection, Shape, ShapeIndex
@@ -29,6 +31,31 @@ LAND, OCEAN, COAST, LAKE = range(4)
 TIDAL_SEA_SHARE = 0.5  # share of ETOPO samples below 0 m that keeps a sea-centred hex as water
 FLAT, HILLS, MOUNTAINS, PEAKS = range(4)
 LAND_MIN_ALT_M = -100  # ETOPO samples below this inside a land hex are treated as sea floor
+
+# --- calibration points (Entwurf §6.14), checked by check() ------------------------------------
+# (name, lon, lat, expected relief): "flat" = Flach, "hills+" = at least Hügel, "mountains+" = at least Berge.
+# Summit and city-centre coordinates as publicly listed. These six are the test set: P3d chose the profile
+# thresholds on other points and on the per-Land distribution, not on these.
+CALIBRATION: list[tuple[str, float, float, str]] = [
+    ("Brocken", 10.6156, 51.7991, "hills+"),
+    ("Feldberg (Schwarzwald)", 8.0043, 47.8742, "hills+"),
+    ("Großer Arber", 13.1361, 49.1128, "hills+"),
+    ("Zugspitze", 10.9853, 47.4211, "mountains+"),
+    ("Hamburg", 9.9937, 53.5511, "flat"),
+    ("Berlin", 13.4050, 52.5200, "flat"),
+]
+# City centres whose hex should be urban (cover Siedlung); WARN otherwise.
+URBAN_POINTS: list[tuple[str, float, float]] = [
+    ("Berlin", 13.4050, 52.5200),
+    ("Hamburg", 9.9937, 53.5511),
+    ("München", 11.5755, 48.1374),
+    ("Köln", 6.9603, 50.9375),
+    ("Frankfurt", 8.6821, 50.1109),
+]
+# Länder of the North German Plain (ISO abbrs) and the share of their land hexes that should be flat
+# (Review focus 1 of P3d: a threshold fitted to six points must not tilt whole landscapes).
+LOWLAND_STATES = ("SH", "HH", "HB", "MV", "BE", "BB")
+LOWLAND_MIN_FLAT = 0.95
 
 
 def de_number(v: float, digits: int | None = None) -> str:
@@ -637,3 +664,76 @@ def build() -> None:
             "pct": pct,
         },
     )
+
+
+# --- builder check (pipeline check, part 3) --------------------------------------------------------
+
+def check(web_dir: Path) -> list[tuple[str, str]]:
+    """Calibration points (Entwurf §6.14), city points, the relief per Land and counties without an own hex."""
+    path = Path(web_dir) / "world.json"
+    if not path.exists():
+        return [("NOTE", "world.json fehlt")]
+    w = json.loads(path.read_text())
+    proj, grid = MapProjection(**w["projection"]), HexGrid(**w["grid"])
+    relief_name = {r["id"]: r["name"] for r in w["tables"]["relief"]}
+    cover_name = {c["id"]: c["name"] for c in w["tables"]["cover"]}
+    owner, water, relief = w["owner"], w["water"], w["relief"]
+    out: list[tuple[str, str]] = []
+
+    want_name = {"flat": f"erwartet {relief_name[FLAT]}", "hills+": f"erwartet mindestens {relief_name[HILLS]}",
+                 "mountains+": f"erwartet mindestens {relief_name[MOUNTAINS]}"}
+    cells = [grid.cell_at(*proj(lon, lat)) for _, lon, lat, _ in CALIBRATION]
+    if max(cells) < 0:  # a map without any of the points (test fixtures, another area): nothing to calibrate
+        out.append(("NOTE", "Kalibrierpunkte: keiner liegt auf der Karte, nicht geprüft"))
+    for (name, lon, lat, want), i in zip(CALIBRATION if max(cells) >= 0 else [], cells):
+        if i < 0:
+            out.append(("FAIL", f"Kalibrierpunkt {name}: außerhalb der Karte"))
+            continue
+        if water[i] != LAND:
+            out.append(("FAIL", f"Kalibrierpunkt {name}: Wasser (Zelle {i}), {want_name[want]}"))
+            continue
+        rel = relief[i]
+        ok = rel == FLAT if want == "flat" else rel >= (HILLS if want == "hills+" else MOUNTAINS)
+        # world.json carries no per-hex spread (only the ETOPO samples do), so the line names the mean only
+        msg = f"Kalibrierpunkt {name}: {relief_name[rel]} (Mittel {w['elev'][i]} m)"
+        out.append(("PASS", msg) if ok else ("FAIL", f"{msg}, {want_name[want]}"))
+
+    developed = w["pct"]["developed"]
+    for name, lon, lat in URBAN_POINTS if max(cells) >= 0 else []:
+        i = grid.cell_at(*proj(lon, lat))
+        if i < 0:
+            out.append(("WARN", f"Stadtpunkt {name}: außerhalb der Karte"))
+            continue
+        c = w["cover"][i]
+        out.append(("PASS" if c == URBAN_ID else "WARN",
+                    f"Stadtpunkt {name}: {cover_name.get(c, c)} (bebaut {developed[i]} %)"))
+
+    abbr = [s["abbr"] for s in w["states"]]
+    per: dict[int, Counter] = {}
+    for i, o in enumerate(owner):
+        if o >= 0 and water[i] == LAND:
+            per.setdefault(o, Counter())[relief[i]] += 1
+    total = sum(per.values(), Counter())
+
+    def dist(c: Counter) -> str:
+        return "/".join(str(c[k]) for k in (FLAT, HILLS, MOUNTAINS, PEAKS))
+
+    out.append(("NOTE", "Reliefverteilung je Land (Land-Hexe flach/Hügel/Berge/Gipfel): "
+                + ", ".join(f"{abbr[o]} {dist(per[o])}" for o in sorted(per)) + f"; gesamt {dist(total)}"))
+    low = sum((per[o] for o in per if abbr[o] in LOWLAND_STATES), Counter())
+    if low:
+        share = low[FLAT] / sum(low.values())
+        out.append(("PASS" if share >= LOWLAND_MIN_FLAT else "WARN",
+                    f"Norddeutsches Tiefland ({', '.join(a for a in LOWLAND_STATES if a in abbr)}): "
+                    f"{de_number(100 * share, 1)} % der Land-Hexe flach (Soll mindestens "
+                    f"{de_number(100 * LOWLAND_MIN_FLAT)} %)"))
+
+    # A county smaller than a hex may own no hex (its centre and sample majority go to a neighbour). It keeps
+    # its share of county_samples and its counties.json cell (DATA_CONTRACTS); this line makes the number visible.
+    counties = w["counties"]
+    owned = {k for k in w["county"] if k >= 0}
+    missing = [f"{c['geoid']} {c['name'].split(',')[0]}" for k, c in enumerate(counties) if k not in owned]
+    out.append(("NOTE", f"Kreise mit eigenem Hex: {len(counties) - len(missing)} von {len(counties)}"
+                + ("; ohne eigenes Hex (nur über Stichproben anteilig, Kreismitte über counties.json cell): "
+                   + ", ".join(missing) if missing else "")))
+    return out
