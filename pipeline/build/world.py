@@ -32,29 +32,9 @@ TIDAL_SEA_SHARE = 0.5  # share of ETOPO samples below 0 m that keeps a sea-centr
 FLAT, HILLS, MOUNTAINS, PEAKS = range(4)
 LAND_MIN_ALT_M = -100  # ETOPO samples below this inside a land hex are treated as sea floor
 
-# --- calibration points (Entwurf §6.14), checked by check() ------------------------------------
-# (name, lon, lat, expected relief): "flat" = Flach, "hills+" = at least Hügel, "mountains+" = at least Berge.
-# Summit and city-centre coordinates as publicly listed. These six are the test set: P3d chose the profile
-# thresholds on other points and on the per-Land distribution, not on these.
-CALIBRATION: list[tuple[str, float, float, str]] = [
-    ("Brocken", 10.6156, 51.7991, "hills+"),
-    ("Feldberg (Schwarzwald)", 8.0043, 47.8742, "hills+"),
-    ("Großer Arber", 13.1361, 49.1128, "hills+"),
-    ("Zugspitze", 10.9853, 47.4211, "mountains+"),
-    ("Hamburg", 9.9937, 53.5511, "flat"),
-    ("Berlin", 13.4050, 52.5200, "flat"),
-]
-# City centres whose hex should be urban (cover Siedlung); WARN otherwise.
-URBAN_POINTS: list[tuple[str, float, float]] = [
-    ("Berlin", 13.4050, 52.5200),
-    ("Hamburg", 9.9937, 53.5511),
-    ("München", 11.5755, 48.1374),
-    ("Köln", 6.9603, 50.9375),
-    ("Frankfurt", 8.6821, 50.1109),
-]
-# Länder of the North German Plain (ISO abbrs) and the share of their land hexes that should be flat
-# (Review focus 1 of P3d: a threshold fitted to six points must not tilt whole landscapes).
-LOWLAND_STATES = ("SH", "HH", "HB", "MV", "BE", "BB")
+# Calibration and city points and the lowland Länder are profile fields (calibration_relief, calibration_urban,
+# lowland_states), checked by check(). Share of the lowland Länder's land hexes that should be flat (Review
+# focus 1 of P3d: a threshold fitted to a few points must not tilt whole landscapes).
 LOWLAND_MIN_FLAT = 0.95
 
 
@@ -669,10 +649,12 @@ def build() -> None:
 # --- builder check (pipeline check, part 3) --------------------------------------------------------
 
 def check(web_dir: Path) -> list[tuple[str, str]]:
-    """Calibration points (Entwurf §6.14), city points, the relief per Land and counties without an own hex."""
+    """Calibration and city points of the profile (Entwurf §6.14), the relief per Land, the lowland's flat share,
+    the tree-cover share and counties without an own hex."""
     path = Path(web_dir) / "world.json"
     if not path.exists():
         return [("NOTE", "world.json fehlt")]
+    p = profile.get()
     w = json.loads(path.read_text())
     proj, grid = MapProjection(**w["projection"]), HexGrid(**w["grid"])
     relief_name = {r["id"]: r["name"] for r in w["tables"]["relief"]}
@@ -680,14 +662,24 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     owner, water, relief = w["owner"], w["water"], w["relief"]
     out: list[tuple[str, str]] = []
 
+    def locate(kind: str, name: str, lon: float, lat: float) -> int | None:
+        """The point's cell, or None after a NOTE when it lies off the map or on a foreign land hex."""
+        i = grid.cell_at(*proj(lon, lat))
+        if i < 0:
+            out.append(("NOTE", f"{kind} {name}: außerhalb der Karte, nicht geprüft"))
+            return None
+        if owner[i] == FOREIGN:
+            out.append(("NOTE", f"{kind} {name}: auf einem Auslands-Hex (Zelle {i}), nicht geprüft"))
+            return None
+        return i
+
     want_name = {"flat": f"erwartet {relief_name[FLAT]}", "hills+": f"erwartet mindestens {relief_name[HILLS]}",
                  "mountains+": f"erwartet mindestens {relief_name[MOUNTAINS]}"}
-    cells = [grid.cell_at(*proj(lon, lat)) for _, lon, lat, _ in CALIBRATION]
-    if max(cells) < 0:  # a map without any of the points (test fixtures, another area): nothing to calibrate
-        out.append(("NOTE", "Kalibrierpunkte: keiner liegt auf der Karte, nicht geprüft"))
-    for (name, lon, lat, want), i in zip(CALIBRATION if max(cells) >= 0 else [], cells):
-        if i < 0:
-            out.append(("FAIL", f"Kalibrierpunkt {name}: außerhalb der Karte"))
+    if not p.calibration_relief:
+        out.append(("NOTE", f"keine Kalibrierpunkte im Profil {p.id}"))
+    for name, lon, lat, want in p.calibration_relief:
+        i = locate("Kalibrierpunkt", name, lon, lat)
+        if i is None:
             continue
         if water[i] != LAND:
             out.append(("FAIL", f"Kalibrierpunkt {name}: Wasser (Zelle {i}), {want_name[want]}"))
@@ -699,10 +691,9 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
         out.append(("PASS", msg) if ok else ("FAIL", f"{msg}, {want_name[want]}"))
 
     developed = w["pct"]["developed"]
-    for name, lon, lat in URBAN_POINTS if max(cells) >= 0 else []:
-        i = grid.cell_at(*proj(lon, lat))
-        if i < 0:
-            out.append(("WARN", f"Stadtpunkt {name}: außerhalb der Karte"))
+    for name, lon, lat in p.calibration_urban:
+        i = locate("Stadtpunkt", name, lon, lat)
+        if i is None:
             continue
         c = w["cover"][i]
         out.append(("PASS" if c == URBAN_ID else "WARN",
@@ -720,11 +711,11 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
 
     out.append(("NOTE", "Reliefverteilung je Land (Land-Hexe flach/Hügel/Berge/Gipfel): "
                 + ", ".join(f"{abbr[o]} {dist(per[o])}" for o in sorted(per)) + f"; gesamt {dist(total)}"))
-    low = sum((per[o] for o in per if abbr[o] in LOWLAND_STATES), Counter())
+    low = sum((per[o] for o in per if abbr[o] in p.lowland_states), Counter())
     if low:
         share = low[FLAT] / sum(low.values())
         out.append(("PASS" if share >= LOWLAND_MIN_FLAT else "WARN",
-                    f"Norddeutsches Tiefland ({', '.join(a for a in LOWLAND_STATES if a in abbr)}): "
+                    f"Tiefland ({', '.join(a for a in p.lowland_states if a in abbr)}): "
                     f"{de_number(100 * share, 1)} % der Land-Hexe flach (Soll mindestens "
                     f"{de_number(100 * LOWLAND_MIN_FLAT)} %)"))
 

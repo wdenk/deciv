@@ -1,6 +1,7 @@
 """build/world.py: relief and land-cover rules from the profile, and a synthetic build."""
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -455,33 +456,35 @@ class ClassificationTest(unittest.TestCase):
 
 
 class CalibrationCheckTest(unittest.TestCase):
-    """world.check(web_dir): the calibration points of Entwurf §6.14 on a hand-made world.json."""
+    """world.check(web_dir): the profile's calibration points (Entwurf §6.14) on a hand-made world.json."""
 
     WANT = {"flat": world.FLAT, "hills+": world.HILLS, "mountains+": world.MOUNTAINS}
+    CAL = profile.DE.calibration_relief
+    URB = profile.DE.calibration_urban
 
     def make_world(self):
         """A world.json covering all calibration and city points; every cell own flat land, cropland."""
         p = profile.DE
-        pts = [(lon, lat) for _, lon, lat, _ in world.CALIBRATION] + [(lon, lat) for _, lon, lat in world.URBAN_POINTS]
+        pts = [(lon, lat) for _, lon, lat, _ in self.CAL] + [(lon, lat) for _, lon, lat in self.URB]
         probe = MapProjection(0.0, 0.0, 0.0, kind=p.projection, params=p.projection_params, epsg=p.projection_epsg)
         xs, ys = zip(*(probe.native(lon, lat) for lon, lat in pts))
         proj = MapProjection(min(xs), max(ys), p.margin_km, kind=p.projection, params=p.projection_params,
                              epsg=p.projection_epsg)
         grid = HexGrid.covering(max(xs) - min(xs) + 2 * p.margin_km, max(ys) - min(ys) + 2 * p.margin_km, p.radius_km)
         n = grid.size
-        self.cell = {name: grid.cell_at(*proj(lon, lat)) for name, lon, lat, _ in world.CALIBRATION}
-        self.city = {name: grid.cell_at(*proj(lon, lat)) for name, lon, lat in world.URBAN_POINTS}
+        self.cell = {name: grid.cell_at(*proj(lon, lat)) for name, lon, lat, _ in self.CAL}
+        self.city = {name: grid.cell_at(*proj(lon, lat)) for name, lon, lat in self.URB}
         w = {
             "projection": proj.to_dict(), "grid": grid.to_dict(),
             "owner": [0] * n, "county": [0] * n, "water": [world.LAND] * n, "relief": [world.FLAT] * n,
-            "elev": [100] * n, "cover": [7] * n, "pct": {"developed": [0] * n},
+            "elev": [100] * n, "cover": [7] * n, "pct": {"developed": [0] * n, "forest": [0] * n},
             "tables": {"relief": world.relief_table(p),
                        "cover": [{"id": 0, "name": "Keine"}] + [{"id": c[0], "name": c[2]}
                                                                 for c in world.COVER_SCHEMES["worldcover"]["cover"]]},
             "states": [{"fips": "DE3", "abbr": "BE", "name": "Berlin"}],
             "counties": [{"geoid": "DE300", "name": "Berlin"}, {"geoid": "DE999", "name": "Winzigstadt"}],
         }
-        for name, _, _, want in world.CALIBRATION:
+        for name, _, _, want in self.CAL:
             w["relief"][self.cell[name]] = self.WANT[want]
             w["elev"][self.cell[name]] = 900 if want != "flat" else 20
         for name in self.city.values():
@@ -489,8 +492,10 @@ class CalibrationCheckTest(unittest.TestCase):
             w["pct"]["developed"][name] = 40
         return w
 
-    def run_check(self, w):
-        with tempfile.TemporaryDirectory() as tmp:
+    def run_check(self, w, prof=None):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.dict(os.environ, {profile.ENV: "de"}), \
+                mock.patch.dict(profile.PROFILES, {"de": prof or profile.DE}):
             if w is not None:
                 (Path(tmp) / "world.json").write_text(json.dumps(w))
             return world.check(Path(tmp))
@@ -498,10 +503,13 @@ class CalibrationCheckTest(unittest.TestCase):
     def lines(self, out, prefix):
         return [(lvl, msg) for lvl, msg in out if msg.startswith(prefix)]
 
-    def test_points(self):
-        self.assertEqual([n for n, *_ in world.CALIBRATION],
+    def test_points_are_profile_fields(self):
+        self.assertEqual([n for n, *_ in self.CAL],
                          ["Brocken", "Feldberg (Schwarzwald)", "Großer Arber", "Zugspitze", "Hamburg", "Berlin"])
-        self.assertEqual([n for n, *_ in world.URBAN_POINTS], ["Berlin", "Hamburg", "München", "Köln", "Frankfurt"])
+        self.assertEqual([n for n, *_ in self.URB], ["Berlin", "Hamburg", "München", "Köln", "Frankfurt"])
+        self.assertEqual(profile.DE.lowland_states, ("SH", "HH", "HB", "MV", "BE", "BB"))
+        for name in ("CALIBRATION", "URBAN_POINTS", "LOWLAND_STATES"):
+            self.assertFalse(hasattr(world, name), name)
 
     def test_all_pass(self):
         w = self.make_world()
@@ -544,23 +552,40 @@ class CalibrationCheckTest(unittest.TestCase):
         self.assertIn(("WARN", "Stadtpunkt Köln: Acker (bebaut 12 %)"), city)
         self.assertEqual(sum(lvl == "PASS" for lvl, _ in city), 4)
 
-    def test_map_without_any_point_is_a_note(self):
+    def test_profile_without_points(self):
+        bare = dataclasses.replace(profile.DE, calibration_relief=(), calibration_urban=(), lowland_states=())
+        out = self.run_check(self.make_world(), bare)
+        self.assertIn(("NOTE", "keine Kalibrierpunkte im Profil de"), out)
+        self.assertEqual(self.lines(out, "Kalibrierpunkt "), [])
+        self.assertEqual(self.lines(out, "Stadtpunkt "), [])
+        self.assertEqual(self.lines(out, "Tiefland"), [])
+        self.assertEqual([l for l in out if l[0] in ("FAIL", "WARN")], [])
+
+    def test_points_off_the_map_are_notes(self):
+        w = self.make_world()
+        w["projection"]["min_x"] += 200  # the map starts 200 km further east: Feldberg (8° E) and Köln fall off
+        out = self.run_check(w)
+        self.assertIn(("NOTE", "Kalibrierpunkt Feldberg (Schwarzwald): außerhalb der Karte, nicht geprüft"), out)
+        self.assertIn(("NOTE", "Stadtpunkt Köln: außerhalb der Karte, nicht geprüft"), out)
+        self.assertEqual([m for l, m in out if l in ("FAIL", "WARN") and "außerhalb" in m], [])
+
+    def test_map_without_any_point(self):
         w = self.make_world()
         w["projection"]["min_x"] += 10_000  # the same grid 10 000 km further east: no point on the map
         out = self.run_check(w)
-        self.assertIn(("NOTE", "Kalibrierpunkte: keiner liegt auf der Karte, nicht geprüft"), out)
-        self.assertEqual(self.lines(out, "Kalibrierpunkt "), [])
-        self.assertEqual(self.lines(out, "Stadtpunkt "), [])
+        pts = self.lines(out, "Kalibrierpunkt ") + self.lines(out, "Stadtpunkt ")
+        self.assertEqual(len(pts), 11)
+        self.assertEqual({lvl for lvl, _ in pts}, {"NOTE"})
 
-    def test_one_point_off_the_map_fails(self):
+    def test_point_on_a_foreign_hex_is_a_note(self):
         w = self.make_world()
-        w["projection"]["min_x"] += 200  # the map starts 200 km further east: Feldberg (8° E) falls off the map
+        z, k = self.cell["Zugspitze"], self.city["Köln"]
+        w["owner"][z], w["relief"][z] = world.FOREIGN, world.FLAT  # flat would FAIL if it were judged
+        w["owner"][k], w["cover"][k] = world.FOREIGN, 0
         out = self.run_check(w)
-        cal = self.lines(out, "Kalibrierpunkt ")
-        self.assertIn(("FAIL", "Kalibrierpunkt Feldberg (Schwarzwald): außerhalb der Karte"), cal)
-        self.assertEqual([m for _, m in cal if "außerhalb" in m],
-                         ["Kalibrierpunkt Feldberg (Schwarzwald): außerhalb der Karte"])
-        self.assertIn(("WARN", "Stadtpunkt Köln: außerhalb der Karte"), out)
+        self.assertIn(("NOTE", f"Kalibrierpunkt Zugspitze: auf einem Auslands-Hex (Zelle {z}), nicht geprüft"), out)
+        self.assertIn(("NOTE", f"Stadtpunkt Köln: auf einem Auslands-Hex (Zelle {k}), nicht geprüft"), out)
+        self.assertEqual([l for l in out if l[0] in ("FAIL", "WARN")], [])
 
     def test_missing_world(self):
         self.assertEqual(self.run_check(None), [("NOTE", "world.json fehlt")])
@@ -575,12 +600,12 @@ class CalibrationCheckTest(unittest.TestCase):
         self.assertIn(f"BE {n - 4}/3/1/0", dist[0][1])  # flach/Hügel/Berge/Gipfel: 3 hill points, Zugspitze
 
     def test_lowland_share(self):
-        w = self.make_world()  # the only state is Berlin, a lowland Land
-        low = self.lines(self.run_check(w), "Norddeutsches Tiefland")
+        w = self.make_world()  # the only state is Berlin, a lowland Land of the profile
+        low = self.lines(self.run_check(w), "Tiefland (BE)")
         self.assertEqual(low[0][0], "PASS", low)
         for i in range(0, len(w["relief"]), 10):
             w["relief"][i] = world.HILLS
-        low = self.lines(self.run_check(w), "Norddeutsches Tiefland")
+        low = self.lines(self.run_check(w), "Tiefland (BE)")
         self.assertEqual(low[0][0], "WARN", low)
 
     def test_counties_without_own_hex(self):

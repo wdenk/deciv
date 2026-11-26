@@ -65,6 +65,10 @@ class Profile:
     terms: dict
     art: dict
     web: dict
+    # Check points of world.check() (Entwurf §6.14, P3d). Empty tuples = nothing to check for this profile.
+    calibration_relief: tuple = ()  # ((name, lon, lat, "flat" | "hills+" | "mountains+"), ...)
+    calibration_urban: tuple = ()  # ((name, lon, lat), ...): city centres whose hex should be urban
+    lowland_states: tuple = ()  # ISO abbrs of Länder whose land hexes should be almost all flat
 
     @property
     def margin_km(self) -> float:
@@ -154,6 +158,24 @@ DE = Profile(
     art={"us_regions": False},
     web={"max_rpx": 150, "portrait_zoom": 1.3, "focus_city_min_rpx": 20,
          "focus_state_max_rpx": 55, "port_tiers_t": [50_000_000, 10_000_000]},
+    # Summit and city-centre coordinates as publicly listed. These are the test set: P3d chose the thresholds
+    # on other points and on the per-Land distribution (see the P3d report for what was known when).
+    calibration_relief=(
+        ("Brocken", 10.6156, 51.7991, "hills+"),
+        ("Feldberg (Schwarzwald)", 8.0043, 47.8742, "hills+"),
+        ("Großer Arber", 13.1361, 49.1128, "hills+"),
+        ("Zugspitze", 10.9853, 47.4211, "mountains+"),
+        ("Hamburg", 9.9937, 53.5511, "flat"),
+        ("Berlin", 13.4050, 52.5200, "flat"),
+    ),
+    calibration_urban=(
+        ("Berlin", 13.4050, 52.5200),
+        ("Hamburg", 9.9937, 53.5511),
+        ("München", 11.5755, 48.1374),
+        ("Köln", 6.9603, 50.9375),
+        ("Frankfurt", 8.6821, 50.1109),
+    ),
+    lowland_states=("SH", "HH", "HB", "MV", "BE", "BB"),  # Norddeutsches Tiefland
 )
 
 PROFILES: dict[str, Profile] = {"de": DE}
