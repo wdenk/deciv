@@ -14,7 +14,7 @@
 //   prepareNetwork(w, infra) → net                     once per data load
 //   drawRoads(ctx, net, vp, o) / drawRail(ctx, net, vp, o)   world transform (km), o = the static-layer options
 //   ROAD_MIN_RPX, MAJOR_MIN_RPX, RAIL2_MIN_RPX           zoom thresholds (hex radius in css px)
-//   portTier(port), drawPort(ctx, x, y, sizeKm, opts), drawAirport(ctx, x, y, sizeKm, opts)   (any transform)
+//   portTier(port, tiersT), drawPort(ctx, x, y, sizeKm, opts), drawAirport(ctx, x, y, sizeKm, opts)   (any transform)
 //   prepareRoutes(w, trade) → routes; drawTradeRoutes(ctx, routes, vp, o); hitRoute(routes, x, y, Rpx, s)
 //   MODE_STYLE                                          per FAF mode: colour, dash, marker kind, label
 //   routeArc(grid, cellA, cellB, bow) → arc               the trade-route arc geometry (for advisors drawing the same)
@@ -26,8 +26,8 @@ const TILE_KM = 300;
 const DIR_COS = [0, 1, 2, 3, 4, 5].map((d) => Math.cos((d * Math.PI) / 3));
 const DIR_SIN = [0, 1, 2, 3, 4, 5].map((d) => Math.sin((d * Math.PI) / 3));
 
-export const ROAD_MIN_RPX = 10; // Interstates and main-line rail from the region view ("mid") in
-export const MAJOR_MIN_RPX = 18; // major highways and secondary rail once hexes are big enough to read them
+export const ROAD_MIN_RPX = 10; // Autobahnen and main-line rail from the region view ("mid") in
+export const MAJOR_MIN_RPX = 18; // Fernstraßen and secondary rail once hexes are big enough to read them
 export const RAIL2_MIN_RPX = 18;
 const DETAIL_RPX = 30; // cobbles, centre dashes, sleepers
 
@@ -94,7 +94,7 @@ function buildPieces(w, links, classes, offsetOf = null) {
 
 /**
  * infrastructure.json → {roads: tiles, rail: tiles, roadLinks: Set, ports, airports, counts}.
- * Road classes: 0 Interstate, 1 major highway. Rail tiers: 0 main, 1 secondary.
+ * Road classes: 0 Autobahn, 1 Fernstraße. Rail tiers: 0 Hauptstrecke, 1 Nebenstrecke.
  */
 export function prepareNetwork(w, infra) {
   const roads = Array.isArray(infra?.roads) ? infra.roads : [];
@@ -132,7 +132,7 @@ export function roadWidths(Rpx) {
   return { inter: clamp(Rpx * 0.095, 1.7, 9), major: clamp(Rpx * 0.06, 1.1, 5.5) };
 }
 
-/** Paved Interstates (stone kerbs, pale paving, cobble joints when close) and dirt-track major highways. */
+/** Paved Autobahnen (stone kerbs, pale paving, cobble joints when close) and dirt-track Fernstraßen. */
 export function drawRoads(ctx, net, vp, o) {
   if (!net || o.Rpx < ROAD_MIN_RPX) return;
   const s = vp.s, Rpx = o.Rpx;
@@ -144,7 +144,7 @@ export function drawRoads(ctx, net, vp, o) {
   ctx.lineJoin = "round";
   const a0 = ctx.globalAlpha;
   ctx.globalAlpha = a0 * fade;
-  // Major highways: a packed-earth track with a darker rut edge.
+  // Fernstraßen: a packed-earth track with a darker rut edge.
   if (Rpx >= MAJOR_MIN_RPX) {
     ctx.strokeStyle = "rgba(74,56,34,.55)";
     ctx.lineWidth = (major + 1.4) / s;
@@ -160,7 +160,7 @@ export function drawRoads(ctx, net, vp, o) {
       ctx.setLineDash([]);
     }
   }
-  // Interstates: dark stone kerb, pale paving, then (close) a cobble rhythm and a faint crown line.
+  // Autobahnen: dark stone kerb, pale paving, then (close) a cobble rhythm and a faint crown line.
   ctx.strokeStyle = "rgba(52,40,26,.8)";
   ctx.lineWidth = (inter + 2.2) / s;
   strokeAll(ctx, tiles, 0);
@@ -255,10 +255,13 @@ function inkStroke(g, upx, wPx = 1.1, col = "rgba(28,20,10,.9)") {
 
 // --- ports ----------------------------------------------------------------------------------------------------------
 
-/** 0: 100M+ short tons, 1: 25–100M, 2: under 25M (the research's tonnage tiers). */
-export function portTier(p) {
+/**
+ * Port glyph tier from the annual handling in metric tonnes: 0 from tiersT[0] up, 1 from tiersT[1] up, else 2.
+ * `tiersT` = world.json `profile.web.port_tiers_t` (descending, e.g. [50e6, 10e6]); there is no built-in default.
+ */
+export function portTier(p, tiersT) {
   const t = p?.tons;
-  return t == null ? 2 : t >= 1e8 ? 0 : t >= 2.5e7 ? 1 : 2;
+  return t == null ? 2 : t >= tiersT[0] ? 0 : t >= tiersT[1] ? 1 : 2;
 }
 
 /**
@@ -366,7 +369,7 @@ function paintPort(g, upx, tier, river) {
 // --- airports -------------------------------------------------------------------------------------------------------
 
 const HUB_ORDER = { L: 0, M: 1, S: 2, N: 3 };
-/** 0 large hub … 3 nonhub, 4 cargo-only (no FAA hub class). */
+/** 0 Großflughafen … 3 Regionalflughafen, 4 cargo-only (freight but no passenger class). */
 export const airportTier = (a) => (a?.hub && HUB_ORDER[a.hub] != null ? HUB_ORDER[a.hub] : 4);
 
 /**
@@ -528,7 +531,7 @@ export function routeArc(grid, ca, cb, bow = 0.16) {
  * trade.json → [{route, a, b, pts: Float64Array [x,y,…] (a sampled arc), path, ends, len, bbox, weight, top, bow, style}],
  * biggest first. Each route is drawn as a gentle arc between its two anchor cities (the ends of trade.json `path`),
  * like a caravan route on a strategy map: arcs keep the 40 routes legible where a road-following drawing would bundle
- * them along the same Interstates. Routes that share an anchor fan out (alternating sides, growing bow by rank) so
+ * them along the same Autobahnen. Routes that share an anchor fan out (alternating sides, growing bow by rank) so
  * they leave it as a spray rather than a single wedge. Neither form is data: FAF assigns no route.
  */
 export function prepareRoutes(w, trade) {
