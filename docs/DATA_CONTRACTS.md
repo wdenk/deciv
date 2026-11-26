@@ -302,7 +302,7 @@ this table changes then.
 
 ## lenses.json
 
-*vorläufig bis Paket P6a* (Eurostat, NUTS 2 and land lenses) *bzw. P6b* (census grid, broadband and VGR lenses).
+Built by P6a (Eurostat, NUTS 2 and land lenses) and P6b (census grid, broadband and VGR lenses); the 22 lenses are real data.
 Produced by `pipeline/build/lenses.py`.
 
 ```jsonc
@@ -328,6 +328,10 @@ Produced by `pipeline/build/lenses.py`.
       "by_county": {"DE111": 0.9993}   // NUTS-3 code → share of the county's inhabitants (from the raster itself) who live in
     }                                  // cells with a value; also for counties below the threshold (their value is null)
   }],
+  "raster_check": {"eurostat_year": 2025, "n": 400, "limit": 0.1, "over_limit": 29, "median": -0.01, "p5": -0.108, "p95": 0.051,
+                   "min": -0.31, "max": 0.21, "outliers": [{"geoid": "DE944", "name": "…", "raster": 114498, "eurostat": 166057,
+                   "deviation": -0.31}]},  // optional, with raster lenses: raster population (Zensus 2022) ÷ county population
+                                           // (Eurostat) − 1; the five largest deviations; the note of every raster lens quotes it
   "skipped": {"vacancy": "reason"}     // optional, only when a raster lens was not built because most counties are below the
 }                                      // threshold (MIN_COUNTIES_WITH_VALUE in lenses.py); lenses.check() reports a NOTE
 ```
@@ -342,7 +346,7 @@ Produced by `pipeline/build/lenses.py`.
   category is dropped whole); these are mostly small cells. County values are therefore weighted means over the open cells
   (population of the cell as the weight; rent: number of rented dwellings), and `coverage.by_county` says for each county
   what share of its raster inhabitants live in cells with a value. Below `threshold` the county value is null. The
-  description names the median and range of the coverage; the note holds the caveat (secrecy, weights, cut-off, census date).
+  description names the median and range of the coverage; the note holds the caveat (secrecy, weights, cut-off, census date, accuracy of the county borders). Per county, `kreiswerte.extra_values()` also delivers `<lens>_coverage`, `raster_pop` and `raster_ratio` (= raster population ÷ `nuts_stats` population; the deviation is `raster_ratio − 1`) for the counties table of P6c.
 
 * **`resolution`**: `nuts3` = one value per county, spread to hexes with the population weights of the original
   (`lenses.py` county spreading); `nuts2` = a value of the NUTS 2 region inherited by all its counties, with the note
@@ -387,11 +391,11 @@ counties.json land columns keep the v2 names `forest`, `crop`, `pasture`, `devel
 `pasture` for `grassland`; for every other lens `key` equals the id.
 
 **Categorical lenses** (`"format": "category"`, here `religion`): each value is an integer index into `categories` (or
-null); `"categories": [{"id": "catholic", "name": "Römisch-katholisch", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp`
+null); `"categories": [{"id": "catholic", "name": "römisch-katholisch", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp`
 = the categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1]` (so the ramp stops land exactly
 on the colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check`
-enforces all of this. The `religion` categories follow the census grid theme: `catholic`, `protestant`, `other`
-(*vorläufig bis Paket P6b*).
+enforces all of this. The `religion` categories follow the census grid theme: `catholic` (römisch-katholisch), `protestant` (evangelisch),
+`other` (sonstige/keine); the category names are lower case.
 
 ## resources.json
 

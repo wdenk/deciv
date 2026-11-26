@@ -32,6 +32,9 @@ import time
 from ..core.geo import MapProjection, Shape, ShapeIndex
 from ..core.store import load_interim
 
+# Gegenprobe Rasterbevölkerung/Eurostat: Abweichungen über diesem Betrag werden gezählt und gemeldet.
+POP_CHECK_LIMIT = 0.10
+
 # Kreiswerte aus dem Raster gelten erst ab diesem Anteil der Kreiseinwohner in Zellen mit Wert. Festgelegt nach
 # Sichtung der Verteilung (Bericht P6b: Kreise je Abdeckungsklasse und Linse); darunter bleibt der Wert null.
 COVERAGE_MIN = 0.5
@@ -228,6 +231,17 @@ def ags_values(missing: list[str] | None = None, quiet: bool = False) -> dict[st
     return values
 
 
+def add_population_ratio(values: dict[str, dict], regions: dict[str, dict]) -> None:
+    """Ergänzt je Kreis `raster_ratio` = Rasterbevölkerung (Zensus 2022) ÷ Bevölkerung aus `nuts_stats` (4 Stellen).
+
+    Abweichung vom Wert 1 (Kreisgrenzen 1:10 Mio., Zeitabstand 2022/2025) = `raster_ratio − 1`; P6c bildet damit die
+    Abweichung für die Kreistabelle. Ohne Referenzbevölkerung bleibt `raster_ratio` None (nie 0)."""
+    for code, rec in values.items():
+        ref = (regions.get(code) or {}).get("population")
+        if rec.get("raster_pop") is not None:
+            rec["raster_ratio"] = round(rec["raster_pop"] / ref, 4) if ref else None
+
+
 def extra_values(world: dict | None = None, gisco: dict | None = None) -> tuple[dict[str, dict], list[str]]:
     """(Werte je NUTS 3, fehlende Quellen): Zensus-Linsen, Breitband und Einkommen; fehlende Interims entfallen.
 
@@ -239,6 +253,10 @@ def extra_values(world: dict | None = None, gisco: dict | None = None) -> tuple[
     values = zensus_values(world, gisco, missing)
     for code, row in ags_values(missing).items():
         values.setdefault(code, {}).update(row)
+    try:  # Referenzbevölkerung für `raster_ratio`; fehlt nuts_stats, bleibt das Feld weg (kein Pflichtinterim hier)
+        add_population_ratio(values, load_interim("nuts_stats").get("regions") or {})
+    except FileNotFoundError:
+        pass
     return values, sorted(set(missing))
 
 
@@ -277,7 +295,7 @@ MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August"
 def population_check(values: dict[str, dict], regions: dict[str, dict]) -> dict:
     """Gegenprobe: Rasterbevölkerung je Kreis (Zensus 2022) gegen die Bevölkerung aus `nuts_stats` (anderes Jahr).
 
-    Liefert `{"n", "median", "p5", "p95", "min", "max", "over10", "outliers"}` mit der Abweichung `Raster ÷ Eurostat − 1`;
+    Liefert `{"n", "median", "p5", "p95", "min", "max", "limit", "over10", "outliers"}` mit der Abweichung `Raster ÷ Eurostat − 1`;
     `outliers` sind die fünf größten Abweichungen als `(geoid, Raster, Eurostat, Abweichung)`."""
     rows = []
     for code, rec in values.items():
@@ -289,5 +307,5 @@ def population_check(values: dict[str, dict], regions: dict[str, dict]) -> dict:
     dev = sorted(r[3] for r in rows)
     pick = lambda q: dev[int(q * (len(dev) - 1))]  # noqa: E731
     return {"n": len(rows), "median": pick(0.5), "p5": pick(0.05), "p95": pick(0.95), "min": dev[0], "max": dev[-1],
-            "over10": sum(1 for d in dev if abs(d) > 0.10),
+            "limit": POP_CHECK_LIMIT, "over10": sum(1 for d in dev if abs(d) > POP_CHECK_LIMIT),
             "outliers": sorted(rows, key=lambda r: -abs(r[3]))[:5]}

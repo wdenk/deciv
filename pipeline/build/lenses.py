@@ -70,13 +70,48 @@ WORLDCOVER_YEAR = 2021
 MIN_COUNTIES_WITH_VALUE = 0.5
 
 
-def _zensus_note(weight: str) -> str:
-    """Vorbehalt jeder Zensus-Linse: Geheimhaltung, Gewichtung, Abdeckungsschwelle, Stichtag."""
+def _zensus_note(weight: str, secret: bool = True) -> str:
+    """Vorbehalt jeder Zensus-Linse: Geheimhaltung, Gewichtung, Abdeckungsschwelle, Stichtag (`secret` False: keine
+    Zelle des Themas ist geheim, wie beim Durchschnittsalter)."""
+    if not secret:
+        return ("Aus dem Zensus-2022-Gitter (1 km) auf Kreise gemittelt, Stichtag 15.05.2022. Für dieses Merkmal ist "
+                f"keine Zelle geheim gehalten. {weight}")
     limit = _de(kreiswerte.COVERAGE_MIN * 100)
     return (f"Aus dem Zensus-2022-Gitter (1 km) auf Kreise gemittelt, Stichtag 15.05.2022. Geheim gehaltene Zellen fehlen "
             f"und sind nicht ersetzt: Der Wert beschreibt nur die Zellen mit Angabe, und das sind überwiegend dichter "
             f"besiedelte Zellen. {weight} Kreise, in denen weniger als {limit} % der Einwohner in Zellen mit Wert "
             f"leben, zeigen keinen Wert.")
+
+
+def raster_check_doc(check: dict, names: dict[str, str], eurostat_year) -> dict:
+    """Gegenprobe Rasterbevölkerung gegen Kreisbevölkerung für lenses.json (`raster_check`)."""
+    return {"eurostat_year": eurostat_year, "n": check["n"], "limit": check["limit"], "over_limit": check["over10"],
+            "median": round(check["median"], 6), "p5": round(check["p5"], 6), "p95": round(check["p95"], 6),
+            "min": round(check["min"], 6), "max": round(check["max"], 6),
+            "outliers": [{"geoid": c, "name": names.get(c) or c, "raster": ras, "eurostat": ref, "deviation": round(dev, 6)}
+                         for c, ras, ref, dev in check["outliers"]]}
+
+
+def _signed_pct(v: float, digits: int = 0) -> str:
+    return ("+" if v > 0 else "") + _de(100 * v, digits).replace("-", "−") + " %"
+
+
+def polygon_sentence(rc: dict) -> str:
+    """Satz für die `note` der Raster-Linsen: Zuordnung hängt an den Kreisgrenzen; Zahlen aus `raster_check`."""
+    top = ", ".join(f"{o['name']} ({_signed_pct(o['deviation'])})" for o in rc["outliers"][:3])
+    return (f"Die Zuordnung der Zellen zu Kreisen hängt von der Genauigkeit der Kreisgrenzen ab (Maßstab 1:10 Mio.): Bei "
+            f"kleinen kreisfreien Städten und ihrem Umland können Zellen im falschen Kreis landen. Bei {rc['over_limit']} von "
+            f"{rc['n']} Kreisen weicht die Rasterbevölkerung (Zensus 2022) um mehr als {_de(100 * rc['limit'])} % von der "
+            f"Eurostat-Bevölkerung ({rc['eurostat_year']}) ab, am stärksten bei {top}.")
+
+
+def raster_check_note(rc: dict) -> str:
+    """check-NOTE: Kreise über der Grenze und die fünf größten Abweichungen mit Namen."""
+    top = "; ".join(f"{o['name']} {_signed_pct(o['deviation'], 1)}" for o in rc["outliers"])
+    return (f"Rasterbevölkerung (Zensus 2022) gegen Kreisbevölkerung (Eurostat {rc['eurostat_year']}): {rc['over_limit']} von "
+            f"{rc['n']} Kreisen weichen um mehr als ±{_de(100 * rc['limit'])} % ab (Median {_signed_pct(rc['median'], 1)}, "
+            f"Spannweite {_signed_pct(rc['min'], 1)} bis {_signed_pct(rc['max'], 1)}; grobe Kreisgrenzen, Stadt und Umland "
+            f"tauschen Zellen); größte Abweichungen: {top}")
 
 
 def _lens(id, key, group, name, icon, emoji, unit, format, scale, ramp, higher_is, source, resolution, description,
@@ -115,13 +150,15 @@ LENS_DEFS: list[dict] = [
           "Durchschnittsalter der Einwohner (Zensus 2022, vollendete Lebensjahre am Stichtag), je Kreis aus den "
           "1-km-Zellen des Zensus-Gitters gemittelt und je Hex nach Einwohnern gewichtet.",
           _zensus_note("Gewichtet mit den Einwohnern der Zelle; die Rohwerte kleiner Zellen schwanken stark und gehen "
-                       "nur mit ihrem kleinen Gewicht ein.")),
+                       "nur mit ihrem kleinen Gewicht ein.", secret=False)),
     _lens("foreign", "foreign", "people", "Ausländeranteil", "l-foreign-born", "🌍", "Anteil der Einwohner", "pct",
           "linear", ["#06182b", "#0f3d5e", "#1b6a85", "#3b9a9a", "#86c9a8", "#e6f5c0"], "neutral", "zensus_grid",
           "raster_1km",
           "Anteil der Einwohner mit nicht deutscher Staatsangehörigkeit (Zensus 2022), je Kreis aus den 1-km-Zellen "
           "des Zensus-Gitters gemittelt; Personen mit deutscher und weiterer Staatsangehörigkeit gelten als Deutsche.",
-          _zensus_note("Gewichtet mit den Einwohnern der Zelle; besonders viele Zellen sind geheim gehalten.")),
+          _zensus_note("Gewichtet mit den Einwohnern der Zelle; besonders viele Zellen sind geheim gehalten. Ob die geheimen "
+                       "Zellen mehr oder weniger Ausländer haben als die offenen, lässt sich aus den Daten nicht ablesen; die "
+                       "Richtung der Verzerrung ist daher offen.")),
     _lens("religion", "religion", "people", "Größte Konfession", "l-faith-tradition", "⛪", "größte Gruppe", "category",
           "linear", [c["color"] for c in RELIGION_CATEGORIES], "neutral", "zensus_grid", "raster_1km",
           "Die Gruppe mit dem größten Einwohneranteil im Kreis (Zensus 2022, Zugehörigkeit zu einer "
@@ -183,7 +220,9 @@ LENS_DEFS: list[dict] = [
           "Anteil der leer stehenden Wohnungen an allen bewohnten und leer stehenden Wohnungen in Wohngebäuden (Zensus "
           "2022, ohne Ferien- und Freizeitwohnungen), je Kreis aus den 1-km-Zellen des Zensus-Gitters gemittelt.",
           _zensus_note("Gewichtet mit den Einwohnern der Zelle; die Zahl der Wohnungen je Zelle liegt nicht vor, die "
-                       "Einwohner sind eine Näherung dafür. Die meisten Zellen sind geheim gehalten.")),
+                       "Einwohner sind eine Näherung dafür. Die meisten Zellen sind geheim gehalten, und das sind vor allem kleine "
+                       "Zellen; in den kleineren der offenen Zellen eines Kreises ist der Leerstand im Mittel höher als in den "
+                       "größeren. Bei geringer Abdeckung liegt der Kreiswert daher eher zu niedrig.")),
     _lens("tourism", "tourism", "life", "Übernachtungen je Einwohner", "l-amenities", "🏖️",
           "Übernachtungen je Einwohner und Jahr", "float", "linear",
           ["#0b2230", "#12506a", "#1f84a0", "#4fb3b8", "#a5dcc0", "#f5f3c4"], "neutral", "nuts_stats", "nuts3",
@@ -504,9 +543,12 @@ def build() -> None:
     homeless, homeless_pop = counties_without_hex(world["counties"], world["county"], stats)
     print(f"    {len(homeless)} Kreise ohne eigenes Hex ({_de(homeless_pop)} Einwohner)")
     caveat = kreis_vorbehalt(homeless, homeless_pop)
+    raster_check = None
     if extra:
         check_pop = kreiswerte.population_check(extra, stats.get("regions") or {})
         if check_pop.get("n"):
+            raster_check = raster_check_doc(check_pop, {r["geoid"]: r["name"] for r in records if r},
+                                            (stats.get("years") or {}).get("population"))
             print(f"    Gegenprobe Rasterbevölkerung (Zensus 2022) gegen Kreisbevölkerung (Eurostat {stats['years'].get('population')}): "
                   f"Abweichung Median {100 * check_pop['median']:+.1f} %, 5.–95. Perzentil {100 * check_pop['p5']:+.1f} % bis "
                   f"{100 * check_pop['p95']:+.1f} %, Spannweite {100 * check_pop['min']:+.1f} % bis {100 * check_pop['max']:+.1f} %; "
@@ -566,6 +608,8 @@ def build() -> None:
         note = defn.get("note", "")
         if lid == "pop_change":
             note = pop_change_note(records, stats, note)
+        if raster_check and defn["resolution"] == "raster_1km":
+            note = f"{note.rstrip('.')}. {polygon_sentence(raster_check)}"
         if caveat and defn["resolution"] != "hex":
             note = f"{note.rstrip('.')}. {caveat}" if note else caveat
         if note:
@@ -589,6 +633,8 @@ def build() -> None:
     doc = {"vintage": vintage, "groups": groups, "lenses": lenses}
     if skipped:
         doc["skipped"] = skipped
+    if raster_check and any(l["resolution"] == "raster_1km" for l in lenses):
+        doc["raster_check"] = raster_check
     write_web("lenses.json", doc)
 
 
@@ -617,7 +663,12 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             if l.get("resolution") in ("nuts2", "raster_1km") and not str(l.get("note") or "").strip()]
     bad += [f"Linse {l.get('id')}: coverage fehlt (resolution raster_1km braucht die Abdeckung je Kreis)" for l in rows
             if l.get("resolution") == "raster_1km" and not isinstance(l.get("coverage"), dict)]
+    bad += [f"Linse {l.get('id')}: year muss eine ganze Zahl oder null sein, nicht {l['year']!r}" for l in rows
+            if "year" in l and l["year"] is not None and (isinstance(l["year"], bool) or not isinstance(l["year"], int))]
     out += [("FAIL", m) for m in bad]
+    missing_year = [l.get("id") for l in rows if "year" not in l]
+    if missing_year:
+        out.append(("NOTE", f"year fehlt (ganze Zahl oder null) bei: {', '.join(map(str, missing_year))}"))
     if not bad:
         count = Counter(l["resolution"] for l in rows)
         out.append(("PASS", f"{len(rows)} Linsen mit resolution: " + ", ".join(f"{k} ×{n}" for k, n in sorted(count.items()))))
@@ -628,6 +679,10 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             out.append(("NOTE", f"Linse {l['id']}: Abdeckung (Einwohner in Zellen mit Wert) Median {_de(100 * cov['median'], 1)} %, "
                         f"Minimum {_de(100 * cov['min'], 1)} %; {cov['counties_null']} Kreise unter der Schwelle von "
                         f"{_de(100 * cov['threshold'])} % ohne Wert"))
+
+    rc = doc.get("raster_check")
+    if isinstance(rc, dict) and rc.get("outliers"):
+        out.append(("NOTE", raster_check_note(rc)))
 
     world_path = web_dir / "world.json"
     stats = _stats_or_none()

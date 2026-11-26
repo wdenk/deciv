@@ -343,14 +343,22 @@ class BuildP6bTest(unittest.TestCase):
             l = self.by[lid]
             self.assertIn("Zensus-2022-Gitter", l["note"], lid)
             self.assertIn("15.05.2022", l["note"], lid)
-            self.assertIn("Geheim gehaltene Zellen fehlen", l["note"], lid)
-            self.assertIn(f"weniger als {int(kreiswerte.COVERAGE_MIN * 100)} % der Einwohner", l["note"], lid)
+            if lid == "age":  # das Durchschnittsalter hat keine geheimen Zellen
+                self.assertNotIn("Geheim gehaltene Zellen fehlen", l["note"])
+                self.assertIn("keine Zelle geheim gehalten", l["note"])
+            else:
+                self.assertIn("Geheim gehaltene Zellen fehlen", l["note"], lid)
+                self.assertIn(f"weniger als {int(kreiswerte.COVERAGE_MIN * 100)} % der Einwohner", l["note"], lid)
+            self.assertIn("hängt von der Genauigkeit der Kreisgrenzen ab", l["note"], lid)
+            self.assertIn("können Zellen im falschen Kreis landen", l["note"], lid)
             self.assertIn("Abdeckung: Im Median der Kreise leben", l["description"], lid)
             self.assertIn("Spannweite", l["description"], lid)
             self.assertTrue(l["description"].startswith("Datenstand 15.05.2022: "), lid)
             self.assertEqual(l["year"], 2022, lid)
             self.assertEqual(l["source"], "zensus_grid")
             self.assertIn("1 Kreis ", l["note"], lid)  # Kreis ohne eigenes Hex (C) steht im Vorbehalt
+        self.assertIn("eher zu niedrig", self.by["vacancy"]["note"])
+        self.assertIn("Richtung der Verzerrung ist daher offen", self.by["foreign"]["note"])
         self.assertIn("Näherung", self.by["vacancy"]["note"])
         self.assertIn("vermieteten Wohnungen", self.by["rent"]["note"])
 
@@ -448,6 +456,50 @@ class BuildP6bTest(unittest.TestCase):
         self.assertIsNone(extra["DE112"]["foreign"])  # nicht 0
         self.assertEqual(extra["DE112"]["foreign_coverage"], 0.25)
         self.assertEqual(extra["DE112"]["raster_pop"], 4000)
+
+    def test_polygon_defect_is_in_the_note_with_computed_numbers_and_in_the_data(self):
+        self.build()
+        rc = self.doc["raster_check"]
+        self.assertEqual((rc["n"], rc["eurostat_year"], rc["limit"]), (3, 2025, 0.1))
+        self.assertEqual(rc["over_limit"], 3)  # Raster 4.000 / 4.000 / 500 gegen 600.000 / 400.000 / 50.000
+        self.assertEqual(rc["outliers"][0]["name"], "A")
+        self.assertEqual(rc["outliers"][0]["deviation"], round(4000 / 600000 - 1, 6))
+        note = self.by["rent"]["note"]
+        self.assertIn(f"Bei {rc['over_limit']} von {rc['n']} Kreisen weicht die Rasterbevölkerung", note)
+        self.assertIn("um mehr als 10 % von der Eurostat-Bevölkerung (2025) ab", note)
+        self.assertIn("A (−99 %)", note)
+        self.assertNotIn("falschen Kreis", self.by["broadband"].get("note", ""))  # nur Raster-Linsen
+
+    def test_check_has_the_population_note_with_the_five_largest_deviations(self):
+        self.build()
+        notes = [m for lv, m in lenses.check(self.web) if lv == "NOTE" and m.startswith("Rasterbevölkerung (Zensus 2022)")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("3 von 3 Kreisen weichen um mehr als ±10 % ab", notes[0])
+        self.assertIn("größte Abweichungen: A −99,3 %", notes[0])
+
+    def test_county_records_carry_the_ratio_raster_to_eurostat(self):
+        extra, _ = kreiswerte.extra_values()
+        self.assertEqual(extra["DE111"]["raster_ratio"], round(4000 / 600000, 4))
+        self.assertEqual(extra["DE113"]["raster_ratio"], 0.01)
+
+    def test_ratio_without_reference_population_is_null(self):
+        values = {"DE111": {"raster_pop": 100}, "DE112": {"raster_pop": 5}, "DE113": {}}
+        kreiswerte.add_population_ratio(values, {"DE111": {"population": 80}, "DE112": {"population": None}})
+        self.assertEqual(values["DE111"]["raster_ratio"], 1.25)
+        self.assertIsNone(values["DE112"]["raster_ratio"])
+        self.assertNotIn("raster_ratio", values["DE113"])
+
+    def test_check_validates_the_year_field(self):
+        def run(l):
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "lenses.json").write_text(json.dumps({"vintage": "x", "groups": [], "lenses": [
+                    {"id": "density", "resolution": "nuts3", "values": [], **l}]}))
+                return lenses.check(Path(tmp))
+        self.assertEqual([m for lv, m in run({"year": 2025}) if lv == "FAIL"], [])
+        self.assertEqual([m for lv, m in run({"year": None}) if lv == "FAIL"], [])
+        for bad in ("2025", 2025.5, True):
+            self.assertTrue(any("year" in m for lv, m in run({"year": bad}) if lv == "FAIL"), bad)
+        self.assertTrue(any("year fehlt" in m for lv, m in run({}) if lv == "NOTE"))
 
 
 if __name__ == "__main__":
