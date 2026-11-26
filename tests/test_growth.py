@@ -5,6 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from disabled import skip_if_disabled
+
+skip_if_disabled("pep", source=True)
+
 from pipeline.build import growth
 from pipeline.core import fetch
 from pipeline.sources.acs import AcsMetro1Yr

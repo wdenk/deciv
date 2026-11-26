@@ -5,6 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from disabled import skip_if_disabled
+
+skip_if_disabled("trade")
+
 from pipeline.build import trade
 from pipeline.core.hexgrid import HexGrid
 

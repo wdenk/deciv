@@ -8,6 +8,10 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+from disabled import skip_if_disabled
+
+skip_if_disabled("military")
+
 from pipeline.build import military
 from pipeline.sources import dmdc, mirta
 
