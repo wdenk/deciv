@@ -1,0 +1,51 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Rhein",
+    "scalerank": 3,
+    "featurecla": "River"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      7,
+      47
+     ],
+     [
+      8,
+      49
+     ],
+     [
+      8,
+      51
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "name": "Mississippi",
+    "scalerank": 3,
+    "featurecla": "River"
+   },
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -91,
+      30
+     ],
+     [
+      -90,
+      35
+     ]
+    ]
+   }
+  }
+ ]
+}

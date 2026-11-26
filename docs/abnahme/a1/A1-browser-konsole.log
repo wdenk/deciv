@@ -1,0 +1,19 @@
+[  294465ms] [WARNING] P11-Probe: Konsolenaufzeichnung @ :1
+[  334701ms] [ERROR] TypeError: Cannot read properties of null (reading 'web')
+    at createModel (http://127.0.0.1:8790/js/ext/layers/model.js:78:28)
+    at renderLayers (http://127.0.0.1:8790/dev/gallery.js:547:17)
+    at renderAll (http://127.0.0.1:8790/dev/gallery.js:708:13) @ http://127.0.0.1:8790/dev/gallery.js:710
+[  339710ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8790/data/wonders.json:1
+[  339711ms] Error: wonders.json: HTTP 404
+    at json (http://127.0.0.1:8790/dev/trailer/stage.js:28:20)
+    at async Promise.all (index 9)
+    at async loadStage (http://127.0.0.1:8790/dev/trailer/stage.js:35:16)
+    at async http://127.0.0.1:8790/dev/trailer/main.js:38:11
+[  339711ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8790/data/military.json:1
+[  339711ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8790/data/trade.json:1
+[  339711ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8790/data/districts.json:1
+[  339711ms] [ERROR] Failed to load resource: the server responded with a status of 404 (File not found) @ http://127.0.0.1:8790/data/citizens.json:1
+[  358410ms] [ERROR] TypeError: Cannot read properties of null (reading 'web')
+    at createModel (http://127.0.0.1:8790/js/ext/layers/model.js:78:28)
+    at renderLayers (http://127.0.0.1:8790/dev/gallery.js:547:17)
+    at renderAll (http://127.0.0.1:8790/dev/gallery.js:708:13) @ http://127.0.0.1:8790/dev/gallery.js:710

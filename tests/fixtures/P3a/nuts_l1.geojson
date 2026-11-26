@@ -1,0 +1,113 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "NUTS_ID": "DE1",
+    "LEVL_CODE": 1,
+    "CNTR_CODE": "DE",
+    "NUTS_NAME": "Baden-Württemberg"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       8,
+       48
+      ],
+      [
+       10,
+       48
+      ],
+      [
+       10,
+       50
+      ],
+      [
+       8,
+       50
+      ],
+      [
+       8,
+       48
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "NUTS_ID": "DE2",
+    "LEVL_CODE": 1,
+    "CNTR_CODE": "DE",
+    "NUTS_NAME": "Bayern"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       10,
+       48
+      ],
+      [
+       12,
+       48
+      ],
+      [
+       12,
+       50
+      ],
+      [
+       10,
+       50
+      ],
+      [
+       10,
+       48
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "NUTS_ID": "AT1",
+    "LEVL_CODE": 1,
+    "CNTR_CODE": "AT",
+    "NUTS_NAME": "Ostösterreich"
+   },
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       15,
+       47
+      ],
+      [
+       16,
+       47
+      ],
+      [
+       16,
+       48
+      ],
+      [
+       15,
+       48
+      ],
+      [
+       15,
+       47
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

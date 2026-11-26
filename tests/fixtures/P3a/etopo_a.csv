@@ -1,0 +1,5 @@
+latitude,longitude,altitude
+degrees_north,degrees_east,m
+45.0,2.0,100
+45.0,2.0166666666666515,NaN
+46.99999999999999,2.0,150

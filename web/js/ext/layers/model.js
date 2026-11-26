@@ -14,6 +14,7 @@
 import { prepareNetwork, prepareRoutes, portTier, airportTier } from "../../render/art/improvements.js";
 import { prepareCellSet, fortKind, isAirfieldName } from "../../render/art/sites.js";
 import { metroSpill } from "../../render/art/city.js";
+import { t } from "../../i18n.js";
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -55,7 +56,7 @@ const RING = ring(0.52), CITY_RING = ring(0.64);
 // Zoom rules (hex radius in css px) and sizes (css px), per site kind. Exported for the gallery and the docs.
 export const SITE_RULES = {
   port: {
-    minRpx: (p) => (p.rank <= 12 ? 10 : p.rank <= 50 ? 22 : 40),
+    minRpx: (tier) => [10, 16, 26][tier], // by handling tier (profile.web.port_tiers_t), not by rank
     size: (tier, Rpx) => clamp(Rpx * [1.0, 0.86, 0.72][tier], 13, [66, 58, 50][tier]),
   },
   airport: {
@@ -73,6 +74,10 @@ export const SITE_RULES = {
 };
 
 export function createModel(w) {
+  // port tier limits in t, [big, medium]: world.json profile.web.port_tiers_t, checked by world.js requireProfile
+  // (w.profile is null for a world built without a profile block, e.g. the art gallery's synthetic ones)
+  const tiersT = w.profile?.web?.port_tiers_t;
+  if (!tiersT) throw new Error(t("loading.noProfile"));
   const m = {
     w, version: 0, data: {},
     net: null, ports: [], airports: [], installations: [], ranges: [], parks: [], wonders: [], routes: [],
@@ -83,10 +88,10 @@ export function createModel(w) {
     m.data[name] = data || null;
     if (name === "infrastructure") {
       m.net = data ? prepareNetwork(w, data) : null;
-      m.ports = (data?.ports || []).filter(okCell(w)).map((p) => ({
-        kind: "port", data: p, cell: p.cell, tier: portTier(p), prio: 300 + (p.rank || 999),
-        minRpx: SITE_RULES.port.minRpx(p), pref: waterAngle(w, p),
-      }));
+      m.ports = (data?.ports || []).filter(okCell(w)).map((p) => {
+        const tier = portTier(p, tiersT);
+        return { kind: "port", data: p, cell: p.cell, tier, prio: 300 + (p.rank || 999), minRpx: SITE_RULES.port.minRpx(tier), pref: waterAngle(w, p) };
+      });
       m.airports = (data?.airports || []).filter(okCell(w)).map((a, k) => {
         const tier = airportTier(a);
         return { kind: "airport", data: a, cell: a.cell, tier, prio: 400 + tier * 1000 + k, minRpx: SITE_RULES.airport.minRpx(tier), pref: towards(w, a, 30) };

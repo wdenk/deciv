@@ -9,12 +9,15 @@ from __future__ import annotations
 import importlib
 import pkgutil
 
+from ..core import profile
 from ..core.source import Source
 
 
 def _discover() -> list[Source]:
     found: dict[str, Source] = {}
     for m in pkgutil.iter_modules(__path__):
+        if profile.is_disabled_source(m.name):
+            continue
         mod = importlib.import_module(f"{__name__}.{m.name}")
         for obj in vars(mod).values():
             if (

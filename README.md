@@ -1,235 +1,216 @@
-# usaciv: the United States as a strategy game, built from real data
+# euciv: Deutschland als Strategiekarte aus echten Daten
 
-**Live: [karpathy.ai/usaciv](https://karpathy.ai/usaciv)** · Source code:
-[usaciv-source.zip](https://karpathy.ai/usaciv/usaciv-source.zip) (also linked from the in-app help, `?`)
+## Herkunft
 
-![The lower 48 drawn as a 4X strategy map: painted hex terrain, rivers, state names and bronze city banners](docs/images/hero.jpg)
+euciv ist ein Fork von **usaciv** von Andrej Karpathy (https://karpathy.ai/usaciv, MIT-Lizenz, siehe `LICENSE`).
+Der unveränderte Originalstand ist der erste Commit dieses Repositorys. Die Anpassung an Deutschland beschreibt
+`docs/superpowers/specs/2026-11-26-deutschland-karte-design.md`.
 
-A visualizer (not a game) that draws the **real** United States like a turn-based strategy map. Hex terrain comes
-from elevation and land-cover data. Cities have yield banners built from GDP and job counts. Resources are real
-power plants, mines and shale plays. Roads, railroads, ports, forts and wonders sit on the tiles. There are lenses,
-a City View with citizens and districts, and a council of Advisors for slicing the data. Every number traces back
-to a public source in the in-app **Almanac**.
+Arbeitsname „euciv“; eine veröffentlichte Fassung gibt es noch nicht. Die Adresse `example.invalid/euciv` in
+`web/index.html`, `web/js/app/share.js` und `web/dev/trailer/storyboard.js` ist ein Platzhalter, der nie auflöst.
 
-It is a static site: plain ES modules and Canvas 2D, with no framework, no npm and no build step. The data is built
-by a small Python pipeline that uses only the standard library, from public downloads that need no API keys.
+![Deutschland als Hex-Strategiekarte: Gelände, Bundesländer, Stadtbanner mit Einwohnerzahlen und Kraftwerkssymbole](docs/abnahme/a1/A1-deutschland.jpg)
 
-<table>
-  <tr>
-    <td><img src="docs/images/east-coast.jpg" alt="The Northeast at mid zoom: Interstates and railroads between city tiles, ports, universities and the city banners of New York, Philadelphia, Baltimore and Washington"></td>
-    <td><img src="docs/images/california.jpg" alt="Central California up close: the snowy Sierra, Central Valley farmland and the coast from San Luis Obispo to Los Angeles"></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/rockies.jpg" alt="The Rockies and the Colorado Plateau: snow-capped ranges, mesas, the Great Basin, Denver and Salt Lake City"></td>
-    <td><img src="docs/images/lens-income.jpg" alt="The income lens: every county coloured by median household income"></td>
-  </tr>
-</table>
+Ein Visualisierer (kein Spiel), der das **reale** Deutschland wie eine rundenbasierte Strategiekarte zeichnet.
+Das Hex-Gelände kommt aus Höhen- und Landbedeckungsdaten, die Städte tragen Ertragsbanner aus Bruttoinlandsprodukt
+und Erwerbstätigenzahlen, die Ressourcen sind echte Kraftwerke. Jede Zahl lässt sich im **Almanach** der App auf
+eine öffentliche Quelle zurückführen.
 
-## What's in it
+Die Seite ist statisch: ES-Module und Canvas 2D, ohne Framework, ohne npm und ohne Build-Schritt. Die Daten baut eine
+kleine Python-Pipeline, die nur die Standardbibliothek nutzt, aus öffentlichen Downloads ohne Anmeldung und ohne
+API-Schlüssel.
 
-- **The map.** Painted hex terrain: forests, crop patchwork, wooded hills, snowy ranges, Great Basin ranges and
-  playas, Colorado Plateau mesas, marsh and suburbs. Coasts and lakes are smoothed. There are rivers and state
-  colours. Cities grow from villages into skylines across several hexes. All art is drawn in code.
-- **Yields.** The top bar and the city banners show Food, Production, Gold, Science and Culture. Gold is GDP from BEA.
-  The others are job counts by industry from the ACS. Click a yield for a report with leaderboards.
-- **Tile improvements.** Interstates and major highways, railroads, the principal ports (ranked by tonnage) and the
-  busiest airports. Turn them on and off from the **Map** menu.
-- **Military.** DoD installations are drawn as forts, one glyph per service, and the largest ranges as restricted
-  ground. The Military advisor has troops and defense dollars by state.
-- **Wonders.** 52 wonders, each chosen by a published rule: the most-visited national parks, the R1 universities
-  with the most R&D, and a set of landmarks.
-- **Trade routes.** The largest interstate freight flows between metro areas (FAF5) are drawn as caravan arcs.
-- **Lenses.** Colour every county by income, degrees, poverty, growth, broadband, homeownership, land cover, faith,
-  wellbeing, disasters, veterans and more. The legend is a histogram you can brush, and it states the caveats.
-- **City View.** Click a city:
-  - Its **citizens** appear as rows of little figures by occupation, age, commute, education and origin, so
-    San Jose's row looks different from Elkhart's.
-  - Its **districts** come from real industry specialisation (BLS QCEW location quotients): Campus, Commercial hub,
-    Industrial zone, Harbor, Theater square, Aerodrome and others. It gets a city-type badge such as
-    "Tech city" or "Motor city".
-  - It also shows GDP by industry, the workforce, resource sites, peer cities and the metro's hexes on the map.
-- **Advisors.** Docked dashboards for Energy & Resources, Economy, People, Prosperity & Housing, Knowledge, Land,
-  Military, Commerce and Culture, each linked both ways with the map. The **Explorer** turns any column of
-  states, metros or 3,100+ counties into a table and a scatter plot, and highlights your selection on the map.
-- **Sharing and navigation.**
-  - Every view has a link (the URL hash holds it), and share images are rendered off-screen.
-  - Search with `/`; press `?` for keyboard help.
-  - Works on phones.
-- **Art gallery** at `/dev/art.html`: every terrain, city, water, icon, banner and map-layer specimen at four zoom
-  levels, for working on the art.
-- **Trailer maker** at `/dev/trailer.html`: renders a 30-second 1080p MP4 trailer of the map frame by frame,
-  entirely in the browser (WebCodecs H.264 and AAC, and a small hand-written MP4 writer, with no tools to install).
-  Its soundtrack is an original score synthesised in code with the Web Audio API and timed to the cuts
-  (`web/dev/trailer/score.js`). The shots, captions, title and URL are in `web/dev/trailer/storyboard.js`.
+## Was drin ist (erster Abschnitt, „A1“)
 
-## Quick start
+- **Die Karte.** Ein Hex-Raster mit 8 km Radius in der flächentreuen Projektion EPSG:3035 (ETRS89-LAEA): 7.100
+  Zellen, davon 2.152 deutsche Landfelder, 16 Bundesländer, 400 Kreise (NUTS 2024), Nachbarländer als Gelände ohne
+  Daten, Flüsse, Seen, Nord- und Ostsee. Relief aus ETOPO1, Landbedeckung aus ESA WorldCover 2021.
+- **Städte mit Erträgen.** 260 Banner: 68 Metropolregionen nach Eurostat und 192 Kreisbanner für die Kreise
+  außerhalb davon (33 kreisfreie Städte, 159 Landkreise). Jeder Kreis gehört zu genau einer Stadt; die Einwohner
+  aller Banner ergeben zusammen die Bundeszahl (83.577.140). Erträge: Nahrung, Produktion und Gold für Städte und
+  Kreise; Wissenschaft und Kultur nur für Länder und Bund (siehe unten).
+- **Länder und Bund.** Länderpanels mit Erträgen, Rängen, Wirtschaftszweigen und der Leistung der Kraftwerke mit
+  veröffentlichter Koordinate; Kopfzeile mit den Bundeswerten und einem Ertragsbericht mit Ranglisten.
+- **22 Linsen.** Bevölkerungsdichte, -veränderung, Anteil ab 65, Durchschnittsalter, Ausländeranteil, größte
+  Konfession, BIP und verfügbares Einkommen je Einwohner, Arbeitslosenquote, Armutsgefährdung, tertiärer Abschluss,
+  F&E-Ausgaben, Gigabit-Versorgung, Eigentümerquote, Nettokaltmiete, Leerstand, Übernachtungen, Lebenserwartung,
+  Wald, Acker, Grünland, Bebauung. Jede Legende nennt ihre Auflösung (Hex, Kreis, NUTS-2-Region oder
+  1-km-Zensusraster), ihr Datenjahr und ihre Vorbehalte.
+- **Kraftwerke.** 11 Typen, 429 Symbole: Wind an Land, Wind auf See (auf ihren Wasserfeldern), Solar, Wasser,
+  Pumpspeicher, Batteriespeicher, Biomasse, Geothermie aus dem Marktstammdatenregister; Kohle, Gas und Öl aus Open
+  Power System Data (Stand 2020).
+- **Verkehr.** Autobahnen und Fernstraßen, Bahnstrecken (Natural Earth 1:10 Mio.), 32 Seehäfen nach Güterumschlag
+  und 22 Flughäfen nach Fluggästen, je als Ebene ein- und ausschaltbar.
+- **Teilen und Bedienung.** Jede Ansicht hat einen Link (der URL-Hash hält sie fest), Teilen-Bilder (1600×900 PNG)
+  werden im Browser gerechnet, Suche mit `/`, Hilfe mit `?`, eine Ansicht für schmale Bildschirme.
+- **Kunstgalerie** unter `/dev/art.html` zum Arbeiten an der Geländekunst (Entwicklerseite, englisch).
 
-You need [uv](https://docs.astral.sh/uv/), which fetches a suitable Python for you (3.11+). Nothing else needs
-installing.
+**Abgeschaltet, nicht gelöscht:** Die Stadtansicht, die Berater (Advisors) sowie Bürger, Bezirke, Militär, Handel,
+Katastrophen und Wunder des Originals stehen auf der Abschaltliste des Profils (`pipeline/core/profile.py`,
+`disabled`). Ihr Code, ihre Tests (übersprungen) und ihre Vertragsabschnitte bleiben für spätere Abschnitte erhalten.
+Ebenso bleiben die 26 US-Quellmodule unter `pipeline/sources/` liegen, werden aber nicht geladen.
+
+## Schnellstart
+
+Nötig ist nur [uv](https://docs.astral.sh/uv/); es holt eine passende Python-Version (3.11 oder neuer).
 
 ```bash
 uv run python -m pipeline serve        # http://127.0.0.1:8765
 ```
 
-The built data (`web/data/`, about 6 MB) is included, so that is all it takes to run it. `web/` is a self-contained
-static site that you can upload to any static host (Netlify, S3, GitHub Pages…).
+Die gebauten Daten (`web/data/`, rund 1,9 MB) liegen im Repository, mehr braucht es zum Ansehen nicht. `web/` ist
+eine eigenständige statische Seite.
 
-To make a deploy package:
-
-```bash
-uv run python -m pipeline package      # → usaciv.zip: one file to upload
-```
-
-`usaciv.zip` unzips to a `usaciv/` folder: `web/` without the dev pages, plus `usaciv-source.zip`: this whole project, minus downloads and
-caches, which the in-app help links to. If you publish your own copy, change the address `karpathy.ai/usaciv` in
-`web/index.html` (the social-card tags), in `SITE_URL` in `web/js/app/share.js` (printed on share images) and in
-`web/dev/trailer/storyboard.js`.
-
-To rebuild the data from the original publishers:
+### Daten selbst neu bauen
 
 ```bash
-uv run python -m pipeline all          # download (cached) → process → build web/data/*.json → check
+uv run python -m pipeline all          # laden (mit Zwischenspeicher) → verarbeiten → web/data/*.json bauen → prüfen
 ```
 
-The first full run downloads about 500 MB into `data/raw/` (not included in the source zip). Later runs reuse the cache.
+**Der erste Lauf ist groß.** Gemessen am 2026-11-26 in einem leeren Datenverzeichnis:
 
-## How it works
+| Schritt | Dauer | Größe in `data/raw/` |
+|---|---|---|
+| Laden aller 17 Quellen außer dem Marktstammdatenregister | 170 s | 451 MB |
+| Laden des Marktstammdatenregisters (Gesamtexport, eine ZIP-Datei) | rund 27 min (im Machbarkeitsversuch gemessen, in der Abnahme nicht wiederholt) | 3,3 GB |
+| Verarbeiten, Bauen und Prüfen (`all` mit vollem Zwischenspeicher) | rund 4 min 40 s, davon 3,6 min für das Marktstammdatenregister | dazu 69 MB in `data/interim/` |
+
+Zusammen also rund 3,8 GB Download und gut eine halbe Stunde. Der Download des Marktstammdatenregisters lässt sich
+nicht fortsetzen: Bricht er ab, beginnt er von vorn. Spätere Läufe nutzen den Zwischenspeicher; mit `--offline`
+greift die Pipeline nie auf das Netz zu.
+
+## Befehle
+
+```bash
+uv run python -m pipeline list                        # Quellen und Builder (in Bau-Reihenfolge)
+uv run python -m pipeline fetch [quelle …]            # Rohdateien laden (zwischengespeichert; --force lädt neu)
+uv run python -m pipeline process [quelle …]          # Rohdaten → data/interim/<quelle>.json
+uv run python -m pipeline build [builder …]           # Interims → web/data; aktuelle Builder werden übersprungen
+uv run python -m pipeline build cities --deps         # …dazu die Builder, von denen `cities` abhängt
+uv run python -m pipeline build --force               # alles neu bauen
+uv run python -m pipeline check                       # web/data prüfen + Datenqualitätsbericht (Exit 1 bei FAIL)
+uv run python -m pipeline all [--offline]             # fetch + process + build + check
+uv run python -m pipeline serve [--port 8765]         # web/ ausliefern
+uv run python -m pipeline package                     # euciv.zip: die Seite samt Quellcode
+uv run python -m unittest discover -s tests           # Python-Tests
+node --test web/tests/                                # Browser-Logik-Tests (Node, ohne Abhängigkeiten)
+```
+
+Alle Befehle nehmen `--profile de` (Standard; auch über `EUCIV_PROFILE`). Das Profil bündelt alles
+Gebietsabhängige: Ausschnitt, Hex-Radius, Schwellen, Abschaltliste, Begriffe. Ein späteres Europa-Profil soll ein
+zweites Profil werden, kein Umbau.
+
+## Aufbau
 
 ```
 pipeline/
-  core/       shared plumbing: cached downloads with a provenance manifest (fetch.py), the Source base class,
-              projection (geo.py), hex grid (hexgrid.py), atomic JSON IO (store.py)
-  sources/    one module per data source: fetch() raw files, process() → data/interim/<id>.json
-  build/      builders that put the sources onto the hex map → web/data/*.json
-  check.py    validates web/data against docs/DATA_CONTRACTS.md and prints a data-quality report
-tests/        unittest suite (standard library only)
+  core/       gemeinsame Teile: Downloads mit Herkunftsnachweis (fetch.py), Source-Basisklasse, Projektion (geo.py,
+              LAEA), Hex-Raster (hexgrid.py), Profil (profile.py), NUTS-Versionen (nuts.py), deutsche Zahlen
+              (denum.py), XLSX- und TIFF-Leser, Eurostat-Zugriff
+  sources/    ein Modul je Quelle: fetch() lädt Rohdateien, process() → data/interim/<id>.json
+  build/      Builder, die die Quellen aufs Hex-Raster legen → web/data/*.json
+  check.py    prüft web/data gegen docs/DATA_CONTRACTS.md und druckt einen Datenqualitätsbericht
+tests/        unittest (nur Standardbibliothek)
 web/
-  js/         main.js (app shell), camera, hex grid (mirrors pipeline/core/hexgrid.py),
-              render/ (map layers, banners, off-screen snapshots) and render/art/ (all the tile art),
-              ui/ (panels, lenses, Almanac, minimap), app/ (app API, search, sharing, URL state),
-              ext/ (extensions: City View, Advisors, map layers)
-  data/       the generated JSON the browser loads
-  dev/        the art gallery
-docs/         DATA_CONTRACTS.md: the shape of every web/data file, shared by pipeline and browser
+  js/         main.js (App-Gerüst), Kamera, Hex-Raster, render/ (Karte, Banner), render/art/ (alle Kunst),
+              ui/ (Panels, Linsen, Almanach, Minikarte), app/ (App-API, Suche, Teilen, URL-Zustand),
+              i18n.js und i18n/ (deutsche Texte), ext/ (Erweiterungen: Kartenebenen; Stadtansicht und Berater
+              sind abgeschaltet)
+  data/       die erzeugten JSON-Dateien, die der Browser lädt
+  dev/        Kunstgalerie und Trailer-Werkzeug (Entwicklerseiten)
+docs/         DATA_CONTRACTS.md (v3): die Form jeder Datei in web/data; abnahme/a1/: Abnahmebelege
 ```
 
-The flow is always **source → interim → builder → web/data**:
+Der Fluss ist immer **Quelle → Interim → Builder → web/data**. `catalog` schreibt `sources.json` aus den
+Quellmodulen und den Download-Manifesten (Adresse, sha256, Größe und Datum jeder Datei): Das ist die Bibliographie
+des Almanachs. `check` ist das Tor: Jede Zeile ist PASS, NOTE, WARN oder FAIL, ein FAIL beendet mit Exit 1.
+Fehlende Werte bleiben `null`, nie 0.
 
-- **Sources** know nothing about hexes or the UI. Each one turns a publisher's files into tidy JSON. Any `Source`
-  subclass with a `SourceInfo` is discovered automatically.
-- **Builders** put that data onto the shared 25 km hex grid (an Albers equal-area projection). They declare
-  `REQUIRES` and `PRODUCES`, run in dependency order and are skipped when they are up to date. A builder may define
-  `check(web_dir)` to add its own lines to the data-quality report.
-- **`catalog`** writes `sources.json` from the source registry and the download manifests (URL, sha256, size and
-  date of every file). That is the Almanac's bibliography, so provenance stays accurate automatically.
-- **`check`** is the gate: every line is PASS, NOTE, WARN or FAIL, and any FAIL exits 1.
+## Datenquellen
 
-The browser side has a small app API (`web/js/app/api.js`, documented in `docs/DATA_CONTRACTS.md`). The City View,
-the Advisors and the map layers are all **extensions** built on it, and so can anything you add:
-- `registerStaticLayer` draws into the cached map.
-- `registerOverlay` draws per frame.
-- `registerMode` and `ui.dock` give you a docked screen.
-- `addMapToggle` adds a switch to the Map menu.
-- `loadData` lazy-loads a data file.
-- `setHighlight` links a view to the map.
+Alle sind öffentlich und ohne Anmeldung abrufbar. Der Almanach (Kopfzeile, „Almanach“ → „Quellen“) nennt je Quelle
+die genauen Dateien, Adressen, Prüfsummen, die Lizenzangabe und die Vorbehalte.
 
-### Commands
+Die Spalte „Lizenz laut Quellmodul“ gibt wieder, was das jeweilige Quellmodul in `sources.json` schreibt. **Keine
+dieser Angaben wurde in der Abnahme erneut geprüft.** Wo dort „nicht geprüft“ oder „Prüfung offen“ steht, ist die
+Lizenz ungeklärt. Eine Lizenzprüfung je Datei ist vor jeder Veröffentlichung nötig (Entwurf §6.4) und steht aus.
 
-```bash
-uv run python -m pipeline list                        # sources and builders (in build order)
-uv run python -m pipeline fetch [source …]            # download raw files (cached; --force re-downloads)
-uv run python -m pipeline process [source …]          # raw → data/interim/<source>.json
-uv run python -m pipeline build [builder …]           # interim → web/data; up-to-date builders are skipped
-uv run python -m pipeline build cities --deps         # …also run the builders `cities` depends on
-uv run python -m pipeline build --force               # rebuild everything
-uv run python -m pipeline check                       # validate web/data + data-quality report (exit 1 on FAIL)
-uv run python -m pipeline all [--offline]             # fetch + process + build + check
-uv run python -m pipeline serve [--port 8765]         # serve web/
-uv run python -m pipeline package                     # usaciv.zip: the site to upload, with the source inside
-uv run python -m unittest discover -s tests           # tests
-```
+| Quelle (Kennung) | Herausgeber | Verwendet für | Stand | Lizenz laut Quellmodul |
+|---|---|---|---|---|
+| GISCO NUTS 2024, 1:3 Mio. (`gisco_nuts`) | Eurostat GISCO | Länder- und Kreisgrenzen, Kreiszuordnung der Hexe | NUTS 2024 | GISCO-Nutzungsbedingungen, © EuroGeographics; **nicht geprüft** |
+| GISCO Länder 2024, 1:3 Mio. (`gisco_countries`) | Eurostat GISCO | Land und Ausland, Nachbarländer | 2024 | wie oben; **nicht geprüft** |
+| ETOPO1 über ERDDAP (`etopo`) | NOAA NCEI | Relief, Schummerung, Meerestiefe | ETOPO1, 1′ | gemeinfrei (Werk der US-Regierung); **nicht geprüft** |
+| ESA WorldCover 2021 v200 (`worldcover`) | ESA, WorldCover-Konsortium | Landbedeckung, Bebauung | 2021 | CC BY 4.0, Namensnennung „© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium“ |
+| Natural Earth 1:10m (`natural_earth`, `natural_earth_roads`) | Natural Earth | Flüsse, Seen, Straßen, Bahn | v5.1.2 | gemeinfrei |
+| Eurostat-Regionalstatistik (`nuts_stats`) | Eurostat | Einwohner, Erwerbstätige, BIP, Fläche, Kreis- und NUTS-2-Linsen | Bevölkerung 1.1.2025, Erwerbstätige und BIP 2023 | CC BY 4.0 (Eurostat-Standard, auf der Datenseite nicht gesondert geprüft) |
+| Metropolregionen (`eurostat_metro`) | Eurostat | Mitgliedskreise der Metropolregionen | NUTS 2016, auf 2024 übersetzt | **nicht geprüft** |
+| Gemeinden LAU 2025 (`eurostat_lau`) | Eurostat | Gemeinden mit AGS und Einwohnern, Kreisschlüssel | LAU 2025, NUTS 2024 | **nicht geprüft** |
+| Urban-Audit-Stadtpunkte (`gisco_urau`) | Eurostat GISCO | Stadtpunkte (Kontrolle) | URAU 2021 | **nicht geprüft** |
+| GeoNames (`geonames`) | GeoNames | Ortskoordinaten der Banner | cities15000, Postleitzahlen DE | CC BY 4.0 |
+| Zensus 2022, 1-km-Gitter (`zensus_grid`) | Statistische Ämter des Bundes und der Länder | Alter, Ausländeranteil, Konfession, Eigentümerquote, Miete, Leerstand | Stichtag 15.05.2022 | freie Nutzung mit Namensnennung („Quelle: Zensus 2022“) laut Zensus-Seite |
+| Breitbandatlas (`breitband`) | Bundesnetzagentur / Bundesministerium für Digitales und Staatsmodernisierung | Gigabit-Versorgung je Kreis | Juni 2026 | Datenlizenz Deutschland – Namensnennung – 2.0 laut Impressum; **Prüfung der einzelnen Datei offen** |
+| VGR der Länder, R2B3 (`vgrdl`) | Arbeitskreis Volkswirtschaftliche Gesamtrechnungen der Länder | verfügbares Einkommen je Einwohner | Berechnungsstand August 2025, Jahr 2024 | Verbreitung mit Quellenangabe gestattet (laut Impressum der Datei; keine förmliche Lizenz) |
+| Marktstammdatenregister (`mastr`) | Bundesnetzagentur | Wind, Solar, Wasser, Pumpspeicher, Batterien, Biomasse, Geothermie; Bundessummen in Betrieb | Gesamtexport vom 2026-11-26 | Datenlizenz Deutschland – Namensnennung – 2.0 laut Download-Seite |
+| Open Power System Data (`opsd`) | OPSD (Primärdaten: Bundesnetzagentur, Umweltbundesamt) | Kohle-, Gas- und Ölkraftwerke | 2020-10-01 (veraltet) | Zitierpflicht laut Datenpaket; **Lizenztext der Daten nicht geprüft** |
+| Seehäfen (`ports_eu`) | Eurostat (`mar_go_aa`); UN/LOCODE; Natural Earth | Güterumschlag und Lage der Seehäfen | 2025 | Eurostat CC BY 4.0; **UN/LOCODE und Natural Earth hier nicht geprüft** |
+| Flughäfen (`airports_eu`) | Eurostat (`avia_paoa`, `avia_gooa`); OurAirports | Fluggäste, Fracht, Lage | 2025 | Eurostat CC BY 4.0; **OurAirports nicht geprüft** |
 
-`--offline` never touches the network: it uses the newest complete cached release of each source.
+Bei einem Neuabruf am 2026-11-26 lieferten alle Herausgeber außer dem Marktstammdatenregister (dort nur Adresse und
+Teilabruf geprüft) Dateien mit denselben sha256-Prüfsummen wie der Stand, aus dem `web/data` gebaut ist.
 
-### Adding a data source
+## Die Karte ehrlich lesen
 
-1. Create `pipeline/sources/<name>.py` with a `Source` subclass. Give it a `SourceInfo` (title, publisher,
-   license, description, what it's used for), a `fetch()` that calls `self.download(url, filename)`, and a
-   `process()` that returns a dict.
-2. Use it from a builder: extend an existing one or add a module to `pipeline/build/` with `REQUIRES`, `PRODUCES`
-   and `build()`. A new lens is just another entry in `lenses.json`. Document any new file shape in
-   `docs/DATA_CONTRACTS.md`.
-3. Run `uv run python -m pipeline fetch <name> && uv run python -m pipeline process <name> && uv run python -m pipeline build --deps <builder> && uv run python -m pipeline check`.
+Die Karte ist zum Vergnügen gezeichnet, die Zahlen sind echt. Wo die Spielsprache aufhört:
 
-## Data sources
+- **Erträge sind Namen für echte Zahlen.** Gold ist das BIP (Eurostat, 2023). Nahrung ist die Zahl der
+  Erwerbstätigen in Land- und Forstwirtschaft, Fischerei; Produktion die im Produzierenden Gewerbe und Bau. Gezählt
+  wird **am Arbeitsort**, nicht am Wohnort: Kreisfreie Städte zählen ihre Einpendler mit, das Umland nicht. Eurostat
+  rundet Erwerbstätige auf 10 Personen, Summen weichen daher um einige zehn Personen ab.
+- **Vorläufig und wenig zuverlässig.** Bei Eurostat tragen die Erwerbstätigen und das BIP 2023 durchweg die
+  Kennzeichnung „p“ (vorläufig), einzelne Arbeitslosenquoten die Kennzeichnung „u“ (geringe Zuverlässigkeit; 10
+  Werte der Linse). Die Pipeline liest diese Kennzeichen noch nicht mit, die Karte zeigt sie deshalb nicht je Wert;
+  Ertragsbericht und Almanach sagen es allgemein. Die Zahlen können sich bei einer späteren Ausgabe ändern.
+- **Ein Banner einer Metropolregion zeigt die Region.** „Kiel 661 Tsd.“ sind die Einwohner der ganzen Metropolregion
+  (Eurostat-Abgrenzung, mehrere Kreise) unter dem Namen ihres Kernorts, nicht die der Stadt Kiel; Tooltip, Panel und
+  Almanach sagen es („Kiel (Metropolregion)“). Kreisbanner heißen dagegen nach dem Kreis.
+- **Wissenschaft und Kultur gibt es nur für Länder und Bund.** Eurostat veröffentlicht die Branchen Information und
+  Kommunikation, freiberufliche und wissenschaftliche Dienstleistungen sowie Kunst und Unterhaltung nicht für
+  Kreise; der Versuch mit der Beschäftigtenstatistik der Bundesagentur für Arbeit ist gescheitert (dort nur
+  zusammengefasste Gruppen je Kreis). Städte und Kreise zeigen deshalb „–“ und keinen Rang. Geschätzt wird nichts.
+- **Nicht jede Linse hat Kreisauflösung.** Fünf Linsen (Arbeitslosigkeit, Armutsgefährdung, tertiärer Abschluss,
+  F&E, Lebenserwartung) gibt es nur je NUTS-2-Region (Regierungsbezirk bzw. Land); alle Kreise einer Region tragen
+  denselben Wert. Sechs Linsen sind aus dem 1-km-Raster des Zensus 2022 auf Kreise gemittelt; geheim gehaltene Zellen
+  fehlen, und ein Kreis, in dem weniger als die Hälfte der Einwohner in Zellen mit Wert lebt, bleibt leer
+  (Ausländeranteil: 14 Kreise, Leerstand: 28 Kreise). Jede Legende sagt das.
+- **38 Kreise haben kein eigenes Hex.** Ein Hex misst rund 166 km²; kleine kreisfreie Städte wie Herne, Offenbach
+  oder Speyer (zusammen 3,9 Mio. Einwohner) liegen ganz in Hexen, die überwiegend zu Nachbarkreisen gehören. Ihre
+  Werte gehen in der Hex-Färbung nur verdünnt ein; ihr Banner und ihr Panel sind über die Suche erreichbar.
+- **Wald heißt Baumbedeckung.** WorldCover unterscheidet Laub- und Nadelwald nicht; ein Hex wird nur dann Wald, wenn
+  seine Baumbedeckung größer ist als Acker und Grünland zusammen. Grünland ist WorldCover „Grasland“, in Deutschland
+  überwiegend Wiesen und Weiden.
+- **Kohle, Gas und Öl haben den Stand 2020.** Das Marktstammdatenregister veröffentlicht für Großkraftwerke dieser
+  Brennstoffe keine Koordinaten; ihre Symbole kommen aus Open Power System Data (2020-10-01). Seither stillgelegte
+  Blöcke können noch erscheinen, neuere fehlen: Die Karte zeigt rund 39 GW Kohle mit Koordinate, in Betrieb sind laut
+  Marktstammdatenregister heute rund 30 GW. Die Länderpanels zählen nur Anlagen mit veröffentlichter Koordinate, nicht
+  den ganzen Bestand (Solar: 42 GW mit Koordinate von 118 GW in Betrieb).
+- **Häfen und Flughäfen.** Nur Seehäfen mit Umschlag bei Eurostat; Binnenhäfen wie Duisburg fehlen. 20 Seehäfen ohne
+  Koordinate oder ohne Landfeld (darunter Lübeck) erscheinen nicht auf der Karte, sind aber in `infrastructure.json`
+  aufgeführt.
+- **Lagen sind schematisch.** Ein Hex zeigt das Gelände, das es überdeckt; Straßen und Bahnen sind generalisiert.
+  Fehlende Daten bleiben fehlend (`null`, nie 0).
 
-All are public and none needs an API key: 31 sources in all. The Almanac (open it from the top bar) lists the exact
-files, URLs, checksums and caveats.
+**Was in diesem Abschnitt fehlt:** Stadtansicht, Berater, Bürger und Bezirke (die Kreistabelle `counties.json` wird
+gebaut, aber von der App noch nicht geladen), Hochschulen, Wunder, Handel, Militär, Katastrophen, Wachstum über die
+Zeit, eine englische Fassung, ein Europa-Profil und eine Veröffentlichung.
 
-| Source | Publisher | Used for |
-|---|---|---|
-| Cartographic boundaries 2023, 1:20M | U.S. Census Bureau | Land vs. water, state borders, county lookup |
-| Gazetteer 2024 | U.S. Census Bureau | City locations, county land area |
-| CBSA delineation files, July 2023 | Census / OMB | Metro member counties, principal cities |
-| American Community Survey 1-year (2025) | U.S. Census Bureau | City and state yields and panels, citizens, the national top bar |
-| American Community Survey 5-year (2024) | U.S. Census Bureau | County lenses, veterans |
-| Population estimates (vintage 2025) | U.S. Census Bureau | Population growth, yearly metro population |
-| CAGDP2, GDP by county and industry | Bureau of Economic Analysis | Gold yield (GDP), GDP by industry |
-| ETOPO1 via ERDDAP | NOAA NCEI | Relief, hill-shading, ocean depth |
-| NLCD 2021 | USGS / MRLC | Land cover |
-| Natural Earth 1:50m and 1:10m | Natural Earth | Neighbouring countries, lakes, rivers, roads, railroads |
-| EIA-860M generator inventory | Energy Information Administration | Power plants |
-| Mine-level coal production | Energy Information Administration | Coal mines |
-| Mines data set | Mine Safety and Health Administration | Mine locations, metal mines |
-| Tight oil & shale gas plays | Energy Information Administration | Oil and gas resources |
-| QCEW annual averages by county | Bureau of Labor Statistics | Districts and city-type badges |
-| Principal Ports of the United States | U.S. Army Corps of Engineers | Ports |
-| Enplanements, all-cargo data, NASR | Federal Aviation Administration | Airports |
-| Freight Analysis Framework FAF5 | FHWA / BTS | Trade routes |
-| MIRTA installations and ranges, FY2025 | Department of Defense | Forts, restricted ground |
-| Personnel by duty state | Defense Manpower Data Center | Troops by state |
-| Defense Spending by State | DoD Office of Local Defense Community Cooperation | Defense dollars by state |
-| Park boundaries; Visitor Use Statistics | National Park Service | Park wonders, protected land |
-| National Historic Landmarks | National Park Service | Landmark wonders |
-| IPEDS directory and enrollment | NCES, Department of Education | Universities |
-| HERD Survey | National Science Foundation (NCSES) | Universities ranked by R&D |
-| 2020 U.S. Religion Census | ASARB, distributed by ARDA | Faith lenses |
-| PLACES county data | CDC | Wellbeing lens |
-| Disaster Declarations Summaries | FEMA (OpenFEMA) | Disasters lens |
-| Billion-Dollar Weather and Climate Disasters | NOAA NCEI | Billion-dollar disasters by state |
+## Lizenz und Namensnennung
 
-### Reading the map honestly
+Der Code steht unter der MIT-Lizenz (siehe [LICENSE](LICENSE), Copyright (c) 2026 Andrej Karpathy, unverändert aus
+dem Original). Die Lizenz gilt nur für den Code, nicht für die Daten. Für die Daten gelten die Bedingungen der
+Herausgeber in der Tabelle oben; Pflicht-Namensnennungen (ESA WorldCover, GeoNames, Marktstammdatenregister und
+Breitbandatlas nach Datenlizenz Deutschland – Namensnennung 2.0, Eurostat/GISCO mit © EuroGeographics, OPSD, VGR der
+Länder, Zensus 2022, Natural Earth, OurAirports, UN/LOCODE) stehen im Almanach bei jeder Quelle. Wer Daten
+weitergibt, behält diese Nennungen bei.
 
-The map is drawn to be fun, but the numbers are real, so it is worth knowing where the game metaphor stops:
-
-- **Yields are names given to real figures.** Gold is GDP. Food, Production, Science and Culture are job counts by
-  industry, counted where people live.
-- **Positions are schematic.** Each hex is about 1,600 km² and shows the place it covers. District plaques show
-  what a metro specialises in, not where in the metro those jobs are. Roads and rail are generalised line work.
-- **Missing data stays missing:** it is null, never 0. Where a publisher suppresses a figure, the map says so or
-  marks the estimate (≈).
-- **Selections are rules, not opinions.** Wonders, forts and trade routes are picked by rules that are published
-  inside the data files and shown in the app.
-- **Every lens states its caveat.** For example, the Religion Census counts congregations' adherents, not what
-  residents believe, and covers about half the population.
-
-### Credits and terms
-
-The code is MIT-licensed (see [LICENSE](LICENSE)). That licence covers the code only, not the data. Most of the
-data comes from U.S. federal agencies and is in the public domain. Natural Earth is public domain. The faith lenses
-are figures derived from the 2020 U.S. Religion Census (© 2022 ASARB). They are used under the ARDA usage terms,
-which ask for credit to the Association of Statisticians of American Religious Bodies and the Association of
-Religion Data Archives. Please keep that credit if you reuse them.
-
-The look is inspired by turn-based 4X strategy games, but every glyph, icon and texture here is original and drawn
-in code. This project is not affiliated with or endorsed by any game publisher.
-
-## Ideas
-
-- A county-level elections lens.
-- Alaska and Hawaii insets, so the whole country is on the map.
-- USDA crops as agricultural resources.
-- A county "Specialisation" lens from `districts.json`.
-- A time slider: yearly population (2020 onwards) is already in `cities.json`, and BEA has GDP history.
-
-Forks and experiments are welcome.
+Das Aussehen ist von rundenbasierten 4X-Strategiespielen inspiriert, jedes Zeichen, Symbol und jede Textur ist aber
+eigen und im Code gezeichnet. Das Projekt steht in keiner Verbindung zu einem Spielehersteller.

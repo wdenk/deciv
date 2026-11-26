@@ -1,8 +1,11 @@
-// Top-bar search over cities and states: prefix matches first, then word-prefix, then substring; ties by population.
+// Top-bar search over cities and Bundesländer: prefix matches first, then word-prefix, then substring; ties by population.
 import { esc, popShort } from "../format.js";
 import { icon } from "../ui/icon.js";
+import { t, term } from "../i18n.js";
 
-const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// ß → ss vor dem Entfernen der Diakritika: "Gießen" und "Giessen" sind derselbe Schlüssel, "Köln" und "Koln" auch.
+export const norm = (s) => String(s || "").toLowerCase().replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-z0-9]+/g, " ").trim();
 const MAX = 8;
 
 /**
@@ -12,21 +15,24 @@ export function initSearch(opts) {
   const input = document.getElementById("search-input");
   const box = document.getElementById("search-results");
   if (!input || !box) return { focus() {}, close() {}, get isOpen() { return false; } };
-  // The full placeholder only fits the wide search box; narrower ones say just "Search".
+  // Der volle Platzhalter passt nur in das breite Suchfeld; schmalere sagen nur "Suchen".
   const narrow = matchMedia("(max-width: 1120px)");
-  const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : "Search cities & states");
+  const setPlaceholder = () => (input.placeholder = t(narrow.matches ? "search.placeholder.short" : "search.placeholder"));
   setPlaceholder();
   narrow.addEventListener?.("change", setPlaceholder);
 
   const entries = [];
   for (const c of opts.cities || []) {
-    entries.push({ kind: "city", city: c, name: c.name, n: norm(c.name), full: norm(c.full), pop: c.population || 0,
-      sub: c.full || "", label: c.name });
+    // Auch über den größten Ort (place) und den Kreisnamen (county_name) finden: „Rheine“ führt zum Landkreis Steinfurt.
+    const alt = [c.place, c.county_name].filter(Boolean).map(norm);
+    const placeHint = c.place && c.place !== c.name ? ` · ${c.place}` : ""; // kurz: der Ergebnisplatz ist schmal
+    entries.push({ kind: "city", city: c, name: c.name, n: norm(c.name), alt, full: norm([c.full, c.place, c.county_name].filter(Boolean).join(" ")),
+      pop: c.population || 0, sub: (c.full || "") + placeHint, label: c.name });
   }
   (opts.states || []).forEach((s, index) => {
     if (!s) return;
     entries.push({ kind: "state", index, name: s.name, n: norm(s.name), full: norm(s.abbr), abbr: (s.abbr || "").toLowerCase(),
-      pop: s.population || 0, sub: "State", label: s.name });
+      pop: s.population || 0, sub: term("l1"), label: s.name });
   });
 
   let results = [];
@@ -36,6 +42,7 @@ export function initSearch(opts) {
     if (e.abbr && e.abbr === q) return 0;
     if (e.n.startsWith(q)) return e.n === q ? 0 : 1;
     if ((" " + e.n).includes(" " + q)) return 2;
+    if (e.alt?.some((x) => x.startsWith(q))) return 2;
     if ((" " + e.full).includes(" " + q)) return 3;
     if (e.n.includes(q)) return 4;
     if (e.full.includes(q)) return 5;
@@ -64,7 +71,7 @@ export function initSearch(opts) {
 
   function render() {
     if (!results.length) {
-      box.innerHTML = input.value.trim() ? `<div class="sr-empty">No city or state matches “${esc(input.value.trim())}”</div>` : "";
+      box.innerHTML = input.value.trim() ? `<div class="sr-empty">${esc(t("search.empty", { q: input.value.trim() }))}</div>` : "";
       box.hidden = !input.value.trim();
       input.setAttribute("aria-expanded", String(!box.hidden));
       input.removeAttribute("aria-activedescendant");

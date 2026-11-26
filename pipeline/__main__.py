@@ -9,8 +9,8 @@
   all                    fetch + process + build everything, then check
   list                   show sources and builders
   serve                  serve web/ on http://127.0.0.1:8765
-  package                build usaciv.zip: the site to upload, with the source code inside
-                         as usaciv-source.zip
+  package                build euciv.zip: the site to upload, with the source code inside
+                         as euciv-source.zip
 
 --offline: never touch the network. core.fetch.OFFLINE is set, so download() of a
 cached file is a no-op and of a missing one (or any url_exists()) raises OfflineError,
@@ -18,6 +18,8 @@ and sources skip their discovery requests ("is there a newer year?") and use the
 newest cached release instead. 'fetch' then only checks that every needed raw file
 is cached, listing the sources that are incomplete, so 'all --offline' fails
 before processing anything when a file is missing. (--force can't be combined.)
+
+--profile X (or EUCIV_PROFILE=X): the region profile, pipeline/core/profile.py (default: de).
 """
 
 from __future__ import annotations
@@ -31,11 +33,16 @@ import time
 from pathlib import Path
 from types import ModuleType
 
-from .build import BUILDERS
-from .core import fetch
-from .core.paths import INTERIM, WEB, WEB_DATA
-from .core.store import save_interim
-from .sources import BY_ID, SOURCES
+# --profile must reach EUCIV_PROFILE before the registries import: their discovery reads it once.
+from .core import profile as _profile
+
+_profile.select_from_argv(sys.argv)
+
+from .build import BUILDERS  # noqa: E402
+from .core import fetch  # noqa: E402
+from .core.paths import INTERIM, WEB, WEB_DATA  # noqa: E402
+from .core.store import save_interim  # noqa: E402
+from .sources import BY_ID, SOURCES  # noqa: E402
 
 
 def _pick(names, registry, kind):
@@ -119,15 +126,25 @@ def helper_files(module_file: Path, seen: set[Path] | None = None) -> set[Path]:
     return seen
 
 
+CORE_DIR = Path(__file__).parent / "core"
+
+
+def core_files() -> set[Path]:
+    """pipeline/core/*.py. Every builder depends on them (profile thresholds, projection, hex grid, NUTS tables), but they
+    are imported as `from ..core import x`, which the relative-import scan of helper_files does not follow."""
+    return set(CORE_DIR.glob("*.py"))
+
+
 def is_stale(mod: ModuleType) -> bool:
-    """True unless every PRODUCES output exists and is newer than all REQUIRES interims and the code."""
+    """True unless every PRODUCES output exists and is newer than all REQUIRES interims and the code
+    (the builder, its sibling helpers, and pipeline/core/*.py)."""
     outs = [output_path(p) for p in mod.PRODUCES]
     if not outs or not all(p.exists() for p in outs):
         return True
     inputs = [output_path(r) for r in getattr(mod, "REQUIRES", [])]
     if not all(p.exists() for p in inputs):
         return True  # let build() fail with its own clear message
-    inputs += helper_files(Path(mod.__file__))
+    inputs += helper_files(Path(mod.__file__)) | core_files()
     return max((p.stat().st_mtime for p in inputs), default=0) >= min(p.stat().st_mtime for p in outs)
 
 
@@ -174,6 +191,7 @@ def main(argv=None):
     p.add_argument("--deps", action="store_true", help="build: also run upstream builders of the named ones")
     p.add_argument("--offline", action="store_true", help="use cached downloads only; never touch the network")
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--profile", default="de", choices=sorted(_profile.PROFILES), help="Gebietsprofil (Standard: de)")
     a = p.parse_args(argv)
     fetch.OFFLINE = a.offline
     if a.command == "fetch":

@@ -1,7 +1,7 @@
 [project]
-name = "usaciv"
+name = "euciv"
 version = "0.1.0"
-description = "A Civilization-style visualizer of the real United States"
+description = "Deutschland als Strategiekarte aus echten Daten"
 requires-python = ">=3.11"
 dependencies = []  # standard library only, on purpose
 

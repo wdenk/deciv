@@ -8,7 +8,10 @@ from pathlib import Path
 
 from pipeline import check
 
-from test_check import dataset
+try:  # discover -s tests puts tests/ on sys.path; "python -m unittest tests.test_builder_checks" does not
+    from test_check import dataset
+except ImportError:
+    from tests.test_check import dataset
 
 
 def write(web, interim, tmp):
@@ -92,7 +95,8 @@ class CategoricalLensTest(unittest.TestCase):
                 "categories": [{"id": "a", "name": "A", "color": "#aa0000"}, {"id": "b", "name": "B", "color": "#00aa00"},
                                {"id": "c", "name": "C", "color": "#0000aa"}],
                 "note": "Counts congregations' adherents, not residents' beliefs.",
-                "higher_is": "neutral", "source": "acs_5yr", "description": "d", "values": [0, 1, None, 2, None, None]}
+                "higher_is": "neutral", "source": "nuts_stats", "description": "d", "resolution": "raster_1km",
+                "values": [0, 1, None, 2, None, None]}
 
     def run_lens(self, lens):
         web, interim = dataset()

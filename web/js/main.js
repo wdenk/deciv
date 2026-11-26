@@ -1,5 +1,5 @@
-import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, stateIndex } from "./world.js";
+import { Camera, cameraLimits } from "./camera.js";
+import { prepareWorld, applyLens, stateIndex, requireProfile, isDisabled, enabledData } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
@@ -19,6 +19,7 @@ import { resourceFilterSig, layerActive, layerError, Z as LAYER_Z } from "./rend
 import { installExtensions } from "./ext/index.js";
 import { initShare } from "./app/share.js";
 import { initHelp } from "./app/help.js";
+import { t, term, setTerms, applyDom } from "./i18n.js";
 
 const { drawStatic, drawOverlay, OCEAN_BG } = mapRender;
 
@@ -55,6 +56,12 @@ async function main() {
     loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
   ]);
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
+  // Alle gebietsabhängigen Werte kommen aus world.json.profile (Entwurf §6.1). Eine alte Datei ohne Profil bricht hier
+  // mit einer klaren Meldung ab; es gibt keine eingebauten Ersatzwerte.
+  const profile = requireProfile(world);
+  const limits = cameraLimits(profile, world.grid.radius);
+  setTerms(profile.terms);
+  applyDom(document);
   const w = prepareWorld(world, cities, { resources });
   const state = {
     cities, lens: null, band: null, hoverCell: -1, selectedCity: null, selectedState: null, showResources: !!w.resources,
@@ -77,7 +84,7 @@ async function main() {
 
   const canvas = document.getElementById("map");
   const ctx = canvas.getContext("2d");
-  const cam = new Camera(world.width, world.height);
+  const cam = new Camera(world.width, world.height, { maxScale: limits.maxScale });
   let dpr = 1;
   let hits = [];
   let queued = false;
@@ -290,7 +297,7 @@ async function main() {
   // --- view ----------------------------------------------------------------------------------------------------
   // Home view: the land's bounding box framed in the visible area (below the top bar, above the mobile dock), with
   // extra room left and right so the coastal city banners (~120 px, centred on the city) are not clipped.
-  const HOME_M = 190; // fallback frame if the world has no owned cells: world.json margin is 200 km
+  const HOME_M = world.margin; // fallback frame if the world has no owned cells: the land inside world.json's margin
   const HOME_PAD_X = 92;
   const HOME_PAD_Y = 26;
   const landBox = (() => {
@@ -309,7 +316,7 @@ async function main() {
   })();
   // Portrait phones: the whole country would be a thin strip between big bands of fog, so start closer in.
   const isPortraitPhone = () => cam.w <= 700 && cam.h > cam.w * 1.15;
-  const PORTRAIT_ZOOM = 1.3; // the country fills the width (Maine and Washington crop a little; banners stay on screen)
+  const PORTRAIT_ZOOM = limits.portraitZoom; // profile.web.portrait_zoom: the country fills the width, banners stay on screen
   // The scale that frames the whole land in the visible area (URL zoom levels are relative to it).
   const fitIn = (a, padFrac = 0.1) => {
     const padX = Math.min(HOME_PAD_X, (a.x1 - a.x0) * padFrac);
@@ -440,7 +447,7 @@ async function main() {
   }
 
   function focusCity(city) {
-    const s = Math.min(cam.maxScale, Math.max(cam.scale, 0.8));
+    const s = Math.min(cam.maxScale, Math.max(cam.scale, limits.focusCityMin)); // at least profile.web.focus_city_min_rpx
     flyToVisible(w.grid.cx(city.cell), w.grid.cy(city.cell), s);
   }
 
@@ -486,7 +493,7 @@ async function main() {
     const a = visibleArea(true);
     const pad = 36;
     const s = Math.min((a.x1 - a.x0 - 2 * pad) / (b.x1 - b.x0), (a.y1 - a.y0 - 2 * pad) / (b.y1 - b.y0));
-    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(2.2, Math.max(fitScale(), s * 0.85))); // a little context around it
+    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(limits.focusStateMax, Math.max(fitScale(), s * 0.85))); // a little context; at most profile.web.focus_state_max_rpx
   }
 
   // --- lens ------------------------------------------------------------------------------------------------------
@@ -530,12 +537,12 @@ async function main() {
     announceEl.textContent = "";
     setTimeout(() => (announceEl.textContent = text), 30);
   };
-  const stateName = (idx) => states?.[idx]?.name || w.raw.states[idx]?.name || "State";
+  const stateName = (idx) => states?.[idx]?.name || w.raw.states[idx]?.name || term("l1");
 
   function describeCanvas() {
-    const parts = ["Hex map of the contiguous United States", state.lens ? `coloured by the ${state.lens.name} lens` : "showing terrain"];
-    if (state.selectedCity) parts.push(`${state.selectedCity.name} selected`);
-    else if (state.selectedState != null) parts.push(`${stateName(state.selectedState)} selected`);
+    const parts = [t("map.aria"), state.lens ? t("map.aria.lens", { lens: state.lens.name }) : t("map.aria.terrain")];
+    if (state.selectedCity) parts.push(t("map.aria.selected", { name: state.selectedCity.name }));
+    else if (state.selectedState != null) parts.push(t("map.aria.selected", { name: stateName(state.selectedState) }));
     canvas.setAttribute("aria-label", parts.join(", "));
   }
 
@@ -553,7 +560,7 @@ async function main() {
     state.selectedState = null;
     app.panels.city(city, panelCtx());
     if (fly && city.cell != null) focusCity(city);
-    announce(`${city.name} selected. ${city.full || ""}`);
+    announce(`${t("announce.selected", { name: city.name })} ${city.full || ""}`.trim());
     afterSelect();
   }
 
@@ -563,7 +570,7 @@ async function main() {
     state.selectedState = idx;
     app.panels.state(idx, panelCtx());
     if (fly) focusState(idx);
-    announce(`${stateName(idx)} selected.`);
+    announce(t("announce.selected", { name: stateName(idx) }));
     afterSelect();
   }
 
@@ -572,7 +579,7 @@ async function main() {
     state.selectedCity = null;
     state.selectedState = null;
     app.panels.close();
-    if (had) announce("Selection closed.");
+    if (had) announce(t("announce.closed"));
     afterSelect();
   }
 
@@ -660,12 +667,12 @@ async function main() {
     if (b) b.innerHTML = html;
     return b;
   };
-  setBtn("btn-share", `${icon("share", "🔗", { size: 15 })}<span class="lbl">Share</span>`);
+  setBtn("btn-share", `${icon("share", "🔗", { size: 15 })}<span class="lbl">${t("topbar.share")}</span>`);
   setBtn("btn-help", icon("help", "?", { size: 15 }));
-  setBtn("btn-pedia", `${icon("pedia", "📖", { size: 16 })}<span class="lbl">Almanac</span>`);
+  setBtn("btn-pedia", `${icon("pedia", "📖", { size: 16 })}<span class="lbl">${t("topbar.pedia")}</span>`);
   const searchIc = document.querySelector(".search-ic");
   if (searchIc) searchIc.innerHTML = icon("search", "🔍", { size: 14 });
-  document.querySelector(".search-kbd")?.setAttribute("title", "Press / or Ctrl K to search");
+  document.querySelector(".search-kbd")?.setAttribute("title", t("search.kbd.title"));
 
   const search = initSearch({
     cities,
@@ -776,17 +783,17 @@ async function main() {
     renderMap: renderShareMap,
     lens: state.lens,
     formatValue: (lens, t) => formatLensValue(lens, lensValueAt(lens, t)),
-    selection: state.selectedCity ? { kind: "city", name: state.selectedCity.name }
+    selection: state.selectedCity ? { kind: "city", name: state.selectedCity.name, city: state.selectedCity }
       : state.selectedState != null ? { kind: "state", name: stateName(state.selectedState) } : null,
   });
-  const slug = (s) => String(s).toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const slug = (s) => String(s).toLowerCase().replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   const share = initShare({
     button: document.getElementById("btn-share"),
     getInfo: shareInfo,
     beforeCopy: () => url.flush(),
     fileName: () => {
       const sel = shareInfo().selection;
-      return `united-states-${state.lens?.id || "terrain"}${sel ? "-" + slug(sel.name) : ""}.png`;
+      return `deutschland-${state.lens?.id || "terrain"}${sel ? "-" + slug(sel.name) : ""}.png`;
     },
     onToast: toast,
   });
@@ -819,7 +826,7 @@ async function main() {
   const resBtn = document.getElementById("btn-res");
   if (resBtn) {
     resBtn.hidden = !w.resources;
-    resBtn.innerHTML = `${icon("resources", "⛏️", { size: 15 })}<span>Resources</span>`;
+    resBtn.innerHTML = `${icon("resources", "⛏️", { size: 15 })}<span>${t("lens.res")}</span>`;
     const sync = () => {
       resBtn.classList.toggle("active", state.showResources);
       resBtn.setAttribute("aria-pressed", String(state.showResources));
@@ -838,7 +845,7 @@ async function main() {
       const on = !document.body.classList.contains("minimap-on");
       document.body.classList.toggle("minimap-on", on);
       mmBtn.setAttribute("aria-pressed", String(on));
-      mmBtn.setAttribute("aria-label", on ? "Hide the minimap" : "Show the minimap");
+      mmBtn.setAttribute("aria-label", t(on ? "minimap.hide" : "minimap.show"));
       minimap.draw();
     };
   }
@@ -1139,7 +1146,8 @@ async function main() {
   function loadData(name) {
     if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
     if (!dataLoads.has(name)) {
-      dataLoads.set(name, loadJSON(name, true).then((d) => {
+      // A module the profile switched off has no data file: no request, the answer is null like for a missing file.
+      dataLoads.set(name, (isDisabled(w, name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
         app.data[name] = d ?? null;
         events.emit("data", { name, data: app.data[name] });
         return app.data[name];
@@ -1263,7 +1271,7 @@ async function main() {
   // Small optional map-layer files load once the first frame is on screen (extensions can await app.loadData).
   // (A timer backs up the frame callback, which never fires while the page is in a background tab.)
   let eagerKicked = false;
-  const kickEager = () => { if (!eagerKicked) { eagerKicked = true; EAGER_DATA.forEach((n) => loadData(n)); } };
+  const kickEager = () => { if (!eagerKicked) { eagerKicked = true; enabledData(w, EAGER_DATA).forEach((n) => loadData(n)); } };
   requestAnimationFrame(() => setTimeout(kickEager, 0));
   setTimeout(kickEager, 400);
   // Extensions load after the first frame is on its way; a missing extension folder is fine.
@@ -1275,5 +1283,5 @@ main().catch((err) => {
   const el = document.getElementById("loading");
   if (!el) return;
   el.classList.add("error");
-  el.textContent = `Could not load the map data (${err.message}). Run "uv run python -m pipeline all" and serve web/ over HTTP.`;
+  el.textContent = t("loading.error", { msg: err.message });
 });

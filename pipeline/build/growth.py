@@ -1,6 +1,7 @@
 """Population growth from the Census population estimates (PEP), one consistent series.
 
-Helper module (no build()): used by cities.py and states.py.
+Helper module (no build()): in the profile de (A1) nothing imports it (yields.py writes growth = null, the PEP
+source is switched off); it is kept, with tests/test_growth_helper.py, for later time series.
 
 growth = population(end) / population(BASELINE_YEAR) - 1, over growth_years = [BASELINE_YEAR, end],
 where `end` is the ACS year the panels show (nation.json "year"). Both numbers come from the same

@@ -8,6 +8,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from disabled import skip_if_disabled
+
+skip_if_disabled("wonders")
+
 from pipeline.build import wonders
 from pipeline.sources import nps
 

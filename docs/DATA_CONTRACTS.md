@@ -1,335 +1,684 @@
-# Data contracts (v2)
+# Data contracts (v3)
 
 The pipeline (Python) and the browser (web/js) agree on these files in `web/data/`. Change a contract here first, then on
-both sides. All coordinates are **map km**: Albers equal-area, origin top-left, y **down** (see `pipeline/core/geo.py`).
-Per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + col` (pointy-top, odd-r layout, see
-`pipeline/core/hexgrid.py` ⇄ `web/js/hex.js`). `null` always means "no data". Never write `0` as a stand-in for "unknown".
+both sides. v3 is the Germany map of A1 (profile `de`); v2 was the US map.
+
+* **Map km**: all coordinates are km in the plane of **EPSG:3035** (ETRS89 / LAEA Europe, `pipeline/core/geo.py`
+  `LAEA`, wrapped by `MapProjection`), shifted so the origin is top-left, y **down**:
+  `x = E/1000 - min_x + margin`, `y = max_y - N/1000 + margin` (world.json `projection`). Census-grid centres given in
+  EPSG:3035 metres map with `MapProjection.from_native(x_m / 1000, y_m / 1000)`.
+* **Grid**: per-cell arrays have length `grid.cols * grid.rows`, with index `row * cols + col` (pointy-top, odd-r layout,
+  see `pipeline/core/hexgrid.py` ⇄ `web/js/hex.js`). The hex radius comes from the profile (`de`: 8 km).
+* **Money is euros** (format and unit `eur`; values in EUR, not thousands or millions, unless a key says otherwise).
+* **Areas are NUTS 2024** (`pipeline/core/nuts.py`): `fips` = NUTS 1 code (`DE1`), `abbr` = ISO 3166-2 code without the
+  country part (`BW`), `geoid` = NUTS 3 code (`DE111`), `cbsa` and a city `id` = Eurostat metro code (`DE001MC`) or a
+  NUTS 3 code (county banner, `DE112`), `state` in sites = the abbr. The field names `fips`, `geoid` and `cbsa` stay from
+  v2 and are reinterpreted (Entwurf §6.3); renaming them is not part of A1.
+* **Profile**: the area, scale, thresholds and the list of switched-off modules come from `pipeline/core/profile.py`;
+  the part the browser needs is published as world.json `profile`. The browser reads profile values only there.
+* `null` always means "no data". Never write `0` as a stand-in for "unknown". All texts written to `web/data` are German.
+
+**Formerly provisional sections (Befund F12).** Package P2c wrote this document before the builders were ported and
+marked such sections *vorläufig bis Paket X*. All packages named there are merged; P10d removed the eleven markers and
+brought the sections it touched to the built files. P11 reconciles the remaining details with the built files.
 
 ## Pipeline conventions
 
+* **Profile and switch-off list.** The profile is chosen with the environment variable `EUCIV_PROFILE` or
+  `python -m pipeline … --profile de` (default `de`). Modules named in `profile.disabled` (`cityView`, `advisors`,
+  `citizens`, `districts`, `military`, `trade`, `disasters`, `wonders`) and sources named in `profile.disabled_sources`
+  (the 26 US sources: `acs`, `bea_gdp`, `bls_qcew`, `cbsa_delineation`, … `usrc_2020`) are skipped by discovery
+  **before they are imported**; their code, tests and contract sections stay (tests are skipped, not deleted). The web
+  reads `world.json.profile.disabled` for the same list. Area filter: a code belongs to the map when
+  `profile.get().in_area(code)` (`de`: prefix `DE`).
 * **Sources** (`pipeline/sources/*.py`) are discovered automatically: any `Source` subclass with `info = SourceInfo(...)`.
-  `process()` returns a dict. It may include `"vintage"` (str) and `"_files"` (list of raw-file paths relative to
-  `data/raw/<id>/` that this processing actually used; the Almanac cites only those).
+  `process()` returns a dict. It may include `"vintage"` (a German text) and `"_files"` (list of raw-file paths relative
+  to `data/raw/<id>/` that this processing actually used; the Almanac cites only those). Codes in interims are NUTS
+  2024; only regions with `in_area(code)` are kept unless the format says otherwise. 2021 codes are translated with
+  `nuts.to_2024` / `nuts.codes_to_2024`, for **identifiers only** (memberships, keys), never for values.
+* **Interim formats** of the new sources (`gisco_nuts`, `gisco_countries`, `natural_earth`, `etopo`, `worldcover`,
+  `nuts_stats`, `eurostat_metro`, `eurostat_lau`, `geonames`, `gisco_urau`, `zensus_grid`, the power-plant sources,
+  `breitband`, `vgrdl`, `ports_eu`, `airports_eu`) and of `_world` are specified in
+  `docs/superpowers/plans/2026-11-26-a1/00-uebersicht.md` §5.7–§5.8 and are not repeated here. The US interims (`acs_1yr`,
+  `acs_5yr`, …) are described in the v2 version of this file (git history); their sources are switched off. The BA
+  source `ba_beschaeftigte` (00-uebersicht §5.7 Nr. 17) does **not exist in A1**: the feasibility test M3 failed and
+  package P4f did not run. The power-plant interims are `mastr` and `opsd`; `wri_gppd` is not used.
+* **German numbers.** Texts with a decimal comma (`1.234,56`) are parsed with `pipeline.core.denum`
+  (`parse_de_number`, `parse_de_int`), never with `float()`. Secret or missing marks (`–`, `.`, `x`, `/`, `KLAMMERN`,
+  values in brackets) become `null`; an unknown format raises, so a format change is noticed.
 * **Builders** (`pipeline/build/*.py`) are discovered automatically: a module with `REQUIRES`, `PRODUCES` and `build()`.
   They run in dependency order. Interims made by builders start with `_`. Helpers without `build()` (e.g. `yields.py`) are fine.
-* The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection` kwargs), `owner`, `county`,
-  `county_samples` (7 county indices per US cell, `[]` for other cells; sample 0 = centre), `states` (fips list, same order as
-  world.json states), `counties` (geoid list), `water`, `cover`, `pct` (same as world.json). Builders that need to know whether a
-  cell is land must use `owner[cell] >= 0`.
+* The **`_world` interim** (made by `world`) holds: `grid`, `projection` (`MapProjection.to_dict()`), `owner`, `county`,
+  `county_samples` (7 county indices per land cell of the area, `[]` for other cells; sample 0 = centre), `states`
+  (NUTS 1 codes, sorted, same order as world.json states), `state_abbr` (ISO abbrs, parallel to `states`), `counties`
+  (NUTS 3 codes, sorted), `water`, `cover`, `pct` (same as world.json). Builders that need to know whether a cell is land
+  of the area must use `owner[cell] >= 0`.
 * Python is **standard library only**. Downloads go through `Source.download()` (or `Source.download_prefix()` for the
   leading block of a big sorted file), which cache them and record provenance in `data/raw/<id>/manifest.json`;
-  `Source.discard(rel_path)` forgets a cached file that turned out to be bad. All three wrap `core.fetch`.
+  `Source.discard(rel_path)` forgets a cached file that turned out to be bad. All three wrap `core.fetch`. No source
+  may need a login, an API key or a form.
 * Under `--offline` (`core.fetch.OFFLINE`, `Source.offline`) sources skip discovery requests and use the newest complete
   cached data; a download of a file that is not cached raises `OfflineError`.
+* **`pipeline check`** validates the files below (exit code 1 on any FAIL; WARN thresholds are constants at the top of
+  `pipeline/check.py`). v3 rules beyond the shapes described per file: every world.json `geoid` is in the `gisco_nuts`
+  interim and that interim is NUTS 2024 (FAIL; a missing interim is a NOTE); the density lens conserves the `nuts_stats`
+  population of the map's counties (a missing `nuts_stats` is a NOTE); exactly one city has `capital: true` and its `id`
+  is `profile.capital` (WARN otherwise); the share of
+  land cells with a null lens value WARNs above `LENS_NULL_WARN` (5 %) only for nulls that the lens's coverage threshold
+  does not explain (cells whose county is below `coverage.threshold`, i.e. in `coverage.counties_null`); explained nulls
+  above 5 % are a NOTE with the numbers (P10d; `de` vacancy: 10,1 %, all 218 cells in the 28 counties below the
+  threshold); string **values** of every loaded file are scanned for leftover US terms
+  (county, ACS, BEA, Interstate, CBSA, FIPS, Census, EIA, USACE, FAA, U.S., United States, lower 48; whole words, any
+  case) and each file with hits is a WARN "US-Restbegriffe in <file>". JSON keys are never scanned, nor values under
+  `key` and `columns` (field names such as `cbsa` in counties.json `columns` and `fields[].key`).
 * **Builder checks.** Any module in `pipeline/build/` may define `check(web_dir: Path) -> list[(level, message)]`, level one
   of `PASS`, `NOTE`, `WARN`, `FAIL`. `pipeline check` discovers and runs them after its own checks (section "builder
   checks", each line prefixed with the module name), so a new builder never edits `pipeline/check.py`. Rules: read only
   `web_dir` (tests point it at a tiny synthetic dataset); report a **missing output as a NOTE** (never WARN/FAIL: the unit
   tests run every discovered check against a dataset without your files); a check that raises is reported as a FAIL.
   Validate your file's shape against this document (keys, types, null rules, cell ranges against world.json) and add a
-  short data-quality summary (counts, coverage) as PASS/NOTE lines.
-* **ACS interims.** `acs_1yr` keeps every estimate line (`<TABLE>_<line>`, e.g. `C24010_007`) of its tables for the nation
-  (`geos["0100000US"]`), the states (`geos["0400000USss"]`) and every CBSA (`cbsa["<5-digit code>"]`): `b01003 c24030 b19025
-  b19013 b25064 b25077 b23025` plus, for citizens, `c24010` (occupation; male lines 002-037, female = male + 36), `b01001`
-  (age; male 003-025, female = male + 24), `b01002` (median age), `c08301` (commute), `c15003` (education 25+) and `b05002`
-  (place of birth). Sexes are **not** summed in the interim: builders add male + female lines. Census leaves some small
-  CBSAs out of a table entirely (C24010 has 520 of 536 CBSAs, C08301 525, B05002 535): the CBSA's record then simply lacks
-  those keys (treat as null). `acs_5yr` (`geos["0500000USsscc"]`, counties) adds `b21001` (veterans: `B21001_001` civilian
-  population 18+, `_002` veterans) and `b23025` (`B23025_001` population 16+, `_006` in the armed forces, by residence).
+  short data-quality summary (counts, coverage) as PASS/NOTE lines. Checks of switched-off modules are not run.
+  Builder-specific v3 checks live there: every county belongs to exactly one city and the city positions without a
+  place match (`cities`, P5b), the relief calibration points (`world`, P3d), the power-plant `vintage` (`resources`, P8b),
+  a NOTE per lens dropped because its source is missing (`lenses`, P6a).
+
+## Profile (`pipeline/core/profile.py`)
+
+The profile is the source of every area-dependent value; this table is its reference (00-uebersicht §5.1 is superseded
+where it differs, see the orchestrator's addendum there). Values of `de` as built in P10d; derived values in brackets.
+
+| Field | `de` | Meaning |
+|---|---|---|
+| `id`, `country`, `nuts_version` | `"de"`, `"DE"`, 2024 | profile id, NUTS country prefix (`in_area`), NUTS version |
+| `radius_km` | 8.0 | hex radius R (world.json `grid.radius`) |
+| `margin_factor` | 20.0 | map margin = factor · R (`margin_km` 160) |
+| `grid_anchor_km` | (3871.6162664362396, 3710.094456892732) | projection-plane point (km, y up) of an even-row hex centre; the hex grid snaps to it (P10d, see world.json) |
+| `projection`, `projection_epsg`, `projection_params` | `"laea"`, 3035, ETRS89-LAEA | the map plane (`MapProjection`) |
+| `bbox_lonlat` | (2.0, 45.0, 19.0, 57.0) | source window: every raster/vector source is cut to it |
+| `country_bbox_lonlat` | (5.866, 47.270, 15.042, 55.059) | outermost points of the country (Selfkant, Haldenwanger Eck, Neißeaue, List auf Sylt); with the margin they give the WorldCover fetch window (`sources/worldcover.window`); `None` = `bbox_lonlat` (P10d, was `COUNTRY_BBOX` in code) |
+| `gisco_scale` | `"03M"` | GISCO scale of the Land, county and foreign outlines (1:3 Mio.; P10c) |
+| `etopo_stride`, `coast_depth_m`, `relief`, `urban_min_pct`, `river_max_rank` | 1, −20.0, `Relief(...)`, 20, 10 | relief and water rules of world.json (calibrated by P3d) |
+| `capital` | `"DE001MC"` | city id of the national capital (`capital: true`) |
+| `state_capitals` | 16 × (NUTS 3, town) | the Landeshauptstädte, checked against eurostat_lau; cities.json `state_capital` (P10d) |
+| `plant_min_mw` | hydro 100, coal 500, gas 500, oil 500, pumped_storage 300 | single-plant thresholds (MW) |
+| `cluster_min_base_mw` | wind 800, solar 900, wind_offshore 1000, battery 400, geothermal 100, biomass 500 | bundle thresholds at R = 25 km (`cluster_min_mw` = base · (R/25)²: 82, 92, 102, 41, 10, 51) |
+| `cluster_state_min_mw` | wind 1000, solar 1000 | a Land with at least this much power with coordinates of the type should show a symbol of it (resources check WARN; P10d) |
+| `airport_classes` | L 10 Mio., M 2 Mio., S 200,000, N 1 | airport classes by passengers |
+| `county_banners`, `lenses` | true, 22 lens ids | city mode (metros + county banners), active lenses |
+| `disabled`, `disabled_sources` | 8 modules, 26 US sources | switched-off modules and sources |
+| `terms`, `art`, `web` | see world.json `profile` | the part the browser reads (`web_dict()`; `web.port_tiers_t` [30 Mio., 5 Mio.] t) |
+| `calibration_relief`, `calibration_urban`, `lowland_states` | 6 points, 5 cities, 6 Länder | check points of `world.check()` |
+
+Removed in P10d: `offshore_reach_km` and the property `offshore_rings` (unused since P8b).
 
 ## world.json
 
+Built by P3c, calibrated by P3d; grid position anchored by P10d.
+
 ```jsonc
 {
-  "version": 2,
-  "grid": {"radius": 25, "cols": 117, "rows": 90},
-  "width": 5002.0, "height": 3301.7, "margin": 200,
-  "owner":  [int],   // -1 water, -2 foreign land (Canada, Mexico, the Caribbean), >=0 index into states
+  "version": 3,
+  "grid": {"radius": 8, "cols": 71, "rows": 100},         // radius = profile radius_km; cols/rows from the area + margin
+  "width": 960.7, "height": 1186.0, "margin": 160,       // map km; margin = profile margin_km (20·R since P10c)
+  "projection": {"min_x": 4031.6, "max_y": 3550.1, "margin": 160, "kind": "laea", "epsg": 3035,
+                 "params": {"lat0": 52.0, "lon0": 10.0, "false_easting": 4321000.0, "false_northing": 3210000.0,
+                            "a": 6378137.0, "inv_f": 298.257222101}},   // = MapProjection.to_dict(); MapProjection(**p) restores it
+  "profile": {"id": "de", "radius": 8.0,
+              "disabled": ["cityView", "advisors", "citizens", "districts", "military", "trade", "disasters", "wonders"],
+              "terms": {"l1": "Bundesland", "l1s": "Bundesländer", "l3": "Kreis", "l3s": "Kreise", "metro": "Metropolregion",
+                        "metros": "Metropolregionen", "nation": "Deutschland", "code": "NUTS"},
+              "art": {"us_regions": false},
+              "web": {"max_rpx": 150, "portrait_zoom": 1.3, "focus_city_min_rpx": 20, "focus_state_max_rpx": 55,
+                      "port_tiers_t": [30000000, 5000000],
+                      "city": {"dot": [[9, null], [18, 200000], [26, 50000]], "tile_visible": [[6, 1000000], [9, 150000]],
+                               "class_min": {"town": 30000, "city": 400000, "metropolis": 1500000, "megalopolis": 5000000},
+                               "spill_min_pop": 1000000, "spill_div": 6, "landkreis_weight": 0.2},
+                      "banner": {"pop_floor": [[8, 240000], [14, 100000], [24, 45000]], "yields_rpx": 24, "compact_rpx": 8,
+                                 "budget": {"min": 6, "per_area": 0.38,
+                                            "plate_area": {"compact": 8500, "full": 12400}}}}},   // = Profile.web_dict(); see below
+  "owner":  [int],   // -1 water, -2 foreign land (neighbouring countries, gisco_countries), >=0 index into states
   "county": [int],   // index into counties, -1 if none
   "elev":   [int],   // metres. Land: mean of land samples only. Water: mean of the hex's ETOPO samples below sea
                      // level (its depth, <= 0); lakes: min(mean, 0); -4000 where ETOPO has no samples
   "elev_max": [int], // optional: metres, the highest land sample in the hex (0 for water); the art uses it for snow
-  "water":  [int],   // 0 land, 1 ocean, 2 coast (next to land or shallower than 200 m), 3 lake
-  "relief": [int],   // 0 flat, 1 hills, 2 mountains, 3 peaks (alpine). 0 for water. A hex whose lower 60% of land
-                     // samples is flat lowland (spread < 60 m, under 400 m) is eased one class (valley floors)
-  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, foreign land outside NLCD)
-  "pct": {           // share of the cell's land samples, 0..100 ints (US cells; 0 elsewhere)
+  "water":  [int],   // 0 land, 1 sea, 2 coast (next to land or shallower than profile coast_depth_m, de: -20 m), 3 lake
+  "relief": [int],   // 0 flat, 1 hills, 2 mountains, 3 peaks (alpine). 0 for water. Thresholds and the valley-floor
+                     // easing come from profile.relief (calibrated by P3d)
+  "cover":  [int],   // land-cover id (see tables.cover). 0 = unknown/none (water, cells without WorldCover samples)
+  "pct": {           // share of the cell's land samples, 0..100 ints (land cells of the area; 0 elsewhere)
     "forest": [int], "crop": [int], "pasture": [int], "grass": [int], "shrub": [int],
     "wetland": [int], "developed": [int]
   },
   "tables": {
-    "water":  [{"id": 0, "name": "Land"}, {"id": 1, "name": "Ocean", "color": "#1b4266", "rule": "..."}, ...],
-    "relief": [{"id": 0, "name": "Flat", "rule": "..."}, ...],
-    "cover":  [{"id": 1, "key": "forest_deciduous", "name": "Deciduous forest", "color": "#4f7a35", "nlcd": [41], "rule": "..."}, ...]
+    "water":  [{"id": 0, "name": "Land"}, {"id": 1, "name": "Meer", "color": "#1b4266", "rule": "..."}, ...],
+    "relief": [{"id": 0, "name": "Flach", "rule": "..."}, ...],
+    "cover":  [{"id": 3, "key": "forest_mixed", "name": "Wald", "color": "#4f7a35", "worldcover": [10], "rule": "..."}, ...]
   },
-  "states":   [{"fips": "01", "abbr": "AL", "name": "Alabama"}],
-  "counties": [{"geoid": "01001", "name": "Autauga County"}],
-  "rivers":   [{"name": "Mississippi", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; no lake centerlines
+  "states":   [{"fips": "DE1", "abbr": "BW", "name": "Baden-Württemberg"}],   // 16, NUTS order DE1 … DEG
+  "counties": [{"geoid": "DE111", "name": "Stuttgart, Stadtkreis"}],          // 400 NUTS 3 regions (2024), sorted
+  "rivers":   [{"name": "Rhein", "rank": 1, "pts": [x0, y0, x1, y1, ...]}]   // clipped to the map; no lake centerlines
 }
 ```
 
-Cover ids (fixed): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub (scrub & desert) ·
-5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice.
-Dominant cover per cell = the largest group among its land samples. A cell is **urban** if NLCD 22+23+24 (developed
-low/med/high) ≥ 30% of land samples. NLCD 21 (developed open space) counts toward grassland.
+(The numbers in `grid`, `width`, `height` and `projection` above only show the shape; they are those of the built
+`de` map: 71 × 100 = 7,100 hexes, 2,152 of them own land.)
+
+**Grid position (P10d).** The centre of hex (0, 0) is the map origin, in the projection plane at
+`(projection.min_x − margin, projection.max_y + margin)`. It lies on the lattice of the profile field `grid_anchor_km`
+(a point of the projection plane in km, y up, where an even-row hex centre sits) shifted by whole columns (√3·R) and
+double rows (3·R): `min_x`/`max_y` are the corner of the profile's Länder box moved outward until the origin is on that
+lattice, so the left and top margins are at least `margin` and less than one column or two rows more; right and bottom
+are `margin`. A different `margin_factor` therefore only adds or removes whole rows and columns; the hexes over the area
+keep their place, owner, county, cover and relief (measured for 16·R and 24·R against 20·R). The anchor of `de` is the
+origin the 160 km margin gave in P10c, so the map is unchanged. `grid_anchor_km` is not in world.json (the browser does
+not need it).
+
+**`profile.web.city` and `profile.web.banner`** (P10b; read by `web/js/render/art/city.js` and `render/banners.js`;
+`world.js requireProfile` checks every key and its type, a missing key stops the app). Zoom is `Rpx`, the hex radius in
+css px; a *step list* `[[Rpx, pop], ...]` has strictly rising `Rpx > 0`, and the first step whose `Rpx` is above the
+current zoom applies (past the last step: none). Populations compare with a city's **rank population** `rankPop` =
+`population`, times `landkreis_weight` for a county banner of a Landkreis (`county_kind` `"landkreis"`).
+
+| Key | Type, range | Meaning |
+|---|---|---|
+| `city.dot` | step list, pop > 0 or `null` | under `Rpx` a city whose rank population is under `pop` (`null`: every city) is a dot, not a tile; the first step's `Rpx` is also the national view (bigger dots) |
+| `city.tile_visible` | step list, pop > 0 | under `Rpx` a city whose rank population is under `pop` is not drawn |
+| `city.class_min` | object `town`, `city`, `metropolis`, `megalopolis`: number > 0 | smallest population of each tile class (below `town`: village); a Landkreis banner is always a village |
+| `city.spill_min_pop` | number > 0 | a city whose rank population reaches it spreads tiles into the urban hexes of its `footprint` |
+| `city.spill_div` | number > 0 | the k-th spill hex (from 0) is drawn as a town of `population / (spill_div · (k + 1))` |
+| `city.landkreis_weight` | number in (0, 1] | rank weight of a Landkreis banner (an area, not a town), so a kreisfreie Stadt ranks before the Landkreis around it |
+| `banner.pop_floor` | step list, pop > 0 | under `Rpx` only cities whose rank population reaches `pop` get a banner |
+| `banner.yields_rpx` | number > 0 | above it, banners carry the yield row |
+| `banner.compact_rpx` | number > 0 | under it, banners use the compact plate |
+| `banner.budget.min`, `banner.budget.per_area` | numbers > 0 | banners per view = `round(min + per_area · land / plate)`: `land` = css px² of the map's own land hexes (owner ≥ 0) with their centre on screen, `plate` = `budget.plate_area`. Cities are taken in rank order; one that fits at none of its six spots (above, below, slid left or right; one placed plate may move to another of its spots) is skipped; the choice ends at the budget |
+| `banner.budget.plate_area.compact`, `.full` | numbers > 0 | css px² of one compact or full plate with its share of room around it (`de`: 170×50 = 8,500 and 200×62 = 12,400; P10d moved them from `render/banners.js` into the profile) |
+
+**`profile.web.port_tiers_t`** (`[big, medium]`, t of annual handling, two numbers > 0, descending; checked by `world.js
+requireProfile` like the keys above, P10d): a port with `tons` from `big` up is drawn as a big port, from `medium` up as a
+medium one, else small. `de`: `[30000000, 5000000]`, measured in P10d: 3 big (Hamburg, Bremerhaven, Wilhelmshaven), 5
+medium, 24 small of the 32 mapped ports (`[50 Mio., 10 Mio.]` gave 1/3/28).
+
+Cover ids (fixed, unchanged from v2): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub ·
+5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice. Every entry with `id > 0` lists its
+source class codes in `worldcover` (v2: `nlcd`). ESA WorldCover 2021 classes map to cover ids as follows (Entwurf §6.7):
+
+| WorldCover | cover id |
+|---|---|
+| 10 tree cover | 3 `forest_mixed` (WorldCover does not split deciduous and evergreen: ids 1 and 2 stay unused) |
+| 20 shrubland | 4 `scrub` |
+| 30 grassland | 6 `pasture` (in Germany mostly managed grassland) |
+| 40 cropland | 7 `cropland` |
+| 50 built-up | 9 `urban`; also `pct.developed` |
+| 60 bare / sparse vegetation | 10 `barren` |
+| 70 snow and ice | 11 `ice` |
+| 80 permanent water | ignored (as NLCD 11 was) |
+| 90 herbaceous wetland, 95 mangroves | 8 `wetland` |
+| 100 moss and lichen | 5 `grassland` |
+
+Dominant cover per cell = the largest group among its land samples (sample spacing `profile.raster_step_km` = R/12). A
+cell is **urban** if WorldCover 50 is ≥ `profile.urban_min_pct` (`de`: 20) % of its land samples. The table above is the
+one in use (`worldcover` holds WorldCover codes); CORINE is not used.
 
 ## cities.json
 
-A list sorted by population, descending:
+A list sorted by population, descending. Two kinds of city (Entwurf §6.6), so that every county belongs to exactly one
+city:
+
+* **Metro regions** (Eurostat metropolitan regions, `eurostat_metro`): `id` = metro code (`DE001MC`, `DE032M`),
+  `metro: true`, `counties` = the member NUTS 3 regions, translated to 2024.
+* **County banners** for every county outside a metro region: `id` = its NUTS 3 code, `metro: false`,
+  `counties: [own code]`, `place` = its largest municipality (`eurostat_lau`, by population; the position),
+  `county_name`/`county_kind` = the county (see below), `name` and `full` by the naming rule below.
+
+**Names** (P5b, Korrekturrunde 1). `place` (every city) = display name of the largest municipality of the member
+counties (LAU name before the first comma, e.g. „Stuttgart, Landeshauptstadt“ → „Stuttgart“; a Sorbian second name
+after „/“ is dropped when GeoNames knows the place by the first part). `county_name` (county banners; `null` for
+metros) = the GISCO county name without „, Kreisfreie Stadt“, „, Stadtkreis“, „, Landkreis“, „ (DE)“; a kreisfreie
+Stadt with exactly one municipality takes that municipality's LAU name instead (the official spelling; GISCO writes
+„Weiden i. d. Opf“), with the same „/“ rule (`cities.county_display_name`, P10d; counties.json uses the same rule).
+**One spelling** (P10d): every `name`, `place`, `county_name` and `full` puts a space after each abbreviation point
+before a letter (`cities.spell`: „Weiden i.d.OPf.“ → „Weiden i. d. OPf.“, „Dillingen a.d. Donau“ → „Dillingen a. d.
+Donau“). `county_kind`
+(county banners; `null` for metros) = `"kreisfrei"` (GISCO suffix „Kreisfreie Stadt“/„Stadtkreis“; equals „one
+municipality“ in `eurostat_lau`) or `"landkreis"`. `name` (the banner text): metro = the Eurostat metro name; kreisfrei
+= `place`; landkreis = `county_name`, prefixed „Lkr. “ when another city already carries that name (e.g. „Lkr. Passau“
+next to „Passau“); names that already carry a genus („Rhein-Sieg-Kreis“, „Region Hannover“, „Landkreis Rostock“) stay
+as they are. A bracket suffix at the end of `name` („Oldenburg (Oldenburg)“, „Nienburg (Weser)“, „Kempten (Allgäu)“,
+„Lindau (Bodensee)“) is dropped when the stem (`cities.base_name`) stays unique among all cities, else it stays
+(„Frankfurt (Oder)“ next to „Frankfurt am Main“); `full` keeps it (P10d: 4 names shortened, 260 names unique). No two
+cities share a `name` (builder check FAIL). `full`: metro „<name> (Metropolregion)“, kreisfrei
+„Kreisfreie Stadt <county_name>“, landkreis „Landkreis <county_name>“ (or `county_name` alone when it carries a genus).
 
 ```jsonc
 {
-  "id": "35620",                  // 5-digit CBSA code
-  "name": "New York", "full": "New York-Newark-Jersey City, NY-NJ Metro Area",
-  "states": ["NY", "NJ"], "metro": true, "capital": false,   // capital: the national capital (Washington)
-  "x": 3912.1, "y": 1100.4,       // principal city's true position (map km)
+  "id": "DE001MC",                // metro code (^[A-Z]{2}\d{3}MC?$) or NUTS 3 code; nuts.CITY_ID_RE
+  "name": "Berlin", "full": "Berlin (Metropolregion)",   // banner DE228: "Lkr. Passau", "Landkreis Passau"
+  "place": "Berlin",              // largest municipality of the member counties (banner DE228: "Vilshofen an der Donau")
+  "county_name": null, "county_kind": null,   // county banners: "Passau", "landkreis" | "kreisfrei"
+  "states": ["BE", "BB"], "metro": true, "capital": true,   // capital: exactly one city, id = profile.capital (DE001MC)
+  "state_capital": true,          // bool (P10d): the city is named after a Landeshauptstadt of profile.state_capitals
+  "x": 4552.1, "y": 3270.4,       // position of the largest place of the member counties (map km)
+  "place_source": "geonames",     // "geonames" | "urau" | "kreismitte" (no place match: the county centre; counted as NOTE)
   "cell": 4567,                   // land cell (owner >= 0), unique per city where possible; banners anchor here
-  "population": 20112448, "employed": 9876543,
-  "yields": {"food": 15523, "production": 1059252, "gold": 2.1e12, "science": 1470849, "culture": 252479},  // any may be null
-  "jobs": {"agriculture": 123, "...": null},
-  "median_income": 98000, "median_rent": 1700, "home_value": 650000, "unemployment": 0.0578, "rent_burden": 0.227,
-  "gdp": 2.1e12, "gdp_year": 2024,                       // BEA, current dollars; null if unavailable
-  "gdp_by_industry": {"manufacturing": 1.2e11, "...": null},  // optional. BEA-withheld (D) county values are
-                       // recovered from parent/sibling lines, else the parent's remainder is split in national proportions
-  "gdp_undisclosed": null,          // optional: total minus the industries above when some stay null (usd), else null
-  "gdp_estimated": ["utilities"],   // optional: industries whose value includes an apportioned county figure, or null
-  "growth": 0.0174, "growth_years": [2021, 2025],         // population change, see below
-  "counties": ["34003", "36005", "..."],                  // member county GEOIDs (OMB delineation, list 1), sorted
-  "footprint": [3721, 3722, 3845, "..."],                 // US land cells of the metro, sorted (see below)
-  "pop_series": {"2020": 20081935, "2021": 19708911, "...": null, "2025": 20112448},  // PEP, or null
-  "ranks": {"population": 1, "gdp": 1, "gdp_per_capita": 12, "growth": 301,
-            "food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1},     // 1 = top; null if value null
-  "peers": ["31080", "16980", "..."]                      // ids of the 5 cities closest in population
+  "population": 3897145,          // nuts_stats, 1 January of nation.json year (sum of member counties)
+  "employed": 2100000,            // persons in employment at the place of work (Eurostat), employment_year
+  "employment_year": 2023,
+  "sv_employed": null,            // always null in A1 (see below); a later source can fill it
+  "sv_year": null,                // always null in A1
+  "sv_jobs": null,                // always null in A1; shape when filled: {"J", "M", "R": int|null}
+  "derived": ["industry_other"],  // jobs groups completed via an exact NACE identity ("abgeleitet" in the UI), or null
+  "yields": {"food": 15523, "production": 259252, "gold": 2.1e11, "science": null, "culture": null},  // science/culture:
+                                  // null for every city and county in A1; any other yield may be null too
+  "jobs": {"agriculture": 4000, "manufacturing": 110000, "industry_other": 30000, "construction": 90000,
+           "trade_transport_ict": 600000, "finance_business": 500000, "public_other": 760000},   // persons, int|null
+  "median_income": null, "median_rent": null, "home_value": null, "unemployment": null, "rent_burden": null,  // null in A1
+  "gdp": 2.1e11, "gdp_year": 2023,                       // EUR at market prices (Eurostat nama_10r_3gdp), or null
+  "gdp_by_industry": null, "gdp_undisclosed": null, "gdp_estimated": null,   // null in A1 (gross value added: A2)
+  "growth": null, "growth_years": null,                  // null in A1 (no population-estimate series yet)
+  "counties": ["DE300", "..."],                  // member NUTS 3 codes (2024), sorted
+  "footprint": [3721, 3722, 3845, "..."],                 // land cells of the city, sorted (see below)
+  "pop_series": null,                                     // null in A1
+  "ranks": {"population": 1, "gdp": 1, "gdp_per_capita": 12, "growth": null,
+            "food": 1, "production": 1, "gold": 1, "science": null, "culture": null},   // 1 = top; null if value null
+  "peers": ["DE038M", "..."]                    // ids of the 5 cities closest in population
 }
 ```
 
-* **`footprint`**: the hexes that make up the metro on the map (City view). A US land cell (`owner >= 0`) belongs to
-  a city when at least 4 of its 7 county samples (`_world.county_samples`) fall in the CBSA's member counties. The
-  city's own `cell` is always included, even when it fails that test (a small metro, or a banner cell nudged away), so
-  `footprint` is never empty. A cell is in at most one footprint by the majority rule, but a city's own `cell` may also
-  sit in a bigger neighbour's footprint.
-* **`counties`**: the CBSA's member counties from the OMB delineation (`cbsa_delineation`, list 1), the same list GDP is
-  summed over. Some may be outside the map's county list (none are, today).
-* **`pop_series`**: `{year (string): population}` for every year of the population-estimates vintage (2020 … latest,
-  `pep_population`), on today's metro borders. A year without an estimate is `null`; the whole field is `null` when the
-  CBSA is not in the estimates or its county list there differs from the delineation (the same guard as `growth`).
-  These are PEP numbers, so the latest year will not equal the ACS `population`.
-* **`ranks`**: rank among all cities in cities.json (metro and micro), 1 = highest, for `population`, `gdp`,
-  `gdp_per_capita` (`gdp / population`), `growth` (1 = fastest growing) and each yield key. `null` where the value is
-  null; non-null ranks are a permutation of 1..N, ties broken by population.
+(The figures above only show the shape.)
+
+* **`state_capital`** (bool, every city; P10d). The profile lists the 16 Landeshauptstädte as `state_capitals`
+  (NUTS 3 code of the county the town lies in, town name; one per Land). `cities.py` checks each against `eurostat_lau`
+  (exactly one municipality of that name in that county, else the build stops) and sets `state_capital` on the city
+  whose counties contain that county and whose `name` has the same stem: a metro region carries it when the town it is
+  named after is the capital. `de`: 15 cities (Potsdam lies in the metro region Berlin, which is named after Berlin).
+  The city panel and the hex tooltip add „Landeshauptstadt“ (`t("panel.stateCapital")`). The builder check fails on a
+  missing or non-boolean value and notes the cities.
+* **Economic fields**: a city is the exact sum of its member counties' `nuts_stats` records, like
+  `sum_counties` in v2; a city is null for a value as soon as one member county is null (no estimate). `jobs` is a
+  partition of NACE TOTAL with the seven keys `agriculture` A, `manufacturing` C, `industry_other` B-E − C,
+  `construction` F, `trade_transport_ict` G-J, `finance_business` K-N, `public_other` O-U (00-uebersicht §5.9). A
+  suppressed group is only completed through an exact identity with exactly one unknown term (e.g. B-E = TOTAL − A − F −
+  G-J − K-N − O-U) and is then listed in `derived`; otherwise it stays null. Eurostat counts at the place of work (ACS
+  counted residents); the texts say so, especially for kreisfreie Städte.
+* **`sv_employed`, `sv_year`, `sv_jobs`** (employees subject to social insurance at the place of work, the BA reference
+  year, BA employees by NACE section J, M, R): the keys are part of v3 on every level (cities, states, `nation.nation`;
+  00-uebersicht §5.10.2) but are **always `null` in A1**, because there is no BA source (M3 failed). A later source can
+  fill them without a contract change; until then nothing divides by them.
+* **`footprint`**: the hexes that make up the city on the map. A land cell (`owner >= 0`) belongs to a city when at least
+  4 of its 7 county samples (`_world.county_samples`) fall in the city's member counties. The city's own `cell` is always
+  included, so `footprint` is never empty. A cell is in at most one footprint by the majority rule, but a city's own
+  `cell` may also sit in a bigger neighbour's footprint.
+* **`ranks`**: rank among all cities in cities.json (metro regions and county banners), 1 = highest, for `population`,
+  `gdp`, `gdp_per_capita` (`gdp / population`), `growth` (null in A1) and each yield key. `null` where the value is null;
+  non-null ranks are a permutation of 1..N, ties broken by population.
 * **`peers`**: the 5 other cities whose population is closest to this one's, by ratio (|log(p / q)|), nearest first.
 
-**Growth** (cities, states and `nation.nation`): `growth = population(end) / population(2021) - 1`, a fraction
-(0.0174 = +1.74%), over `growth_years = [2021, end]`, where `end` equals nation.json `year` (the ACS year the panels
-show). Both populations come from one vintage of the Census population estimates (PEP, source `pep_population`), which
-estimates every year on the current (July 2023) metro delineations and with the same methods. So a city's growth is
-like for like: no county added or dropped between the two years (e.g. Chicago without Kenosha County in both years,
-Connecticut's planning regions back to 2020, renamed areas such as Kiryas Joel-Poughkeepsie-Newburgh), and no mix of
-estimate vintages. `population` itself stays the ACS 1-year total; the two are different estimates and will not
-divide exactly. The same `growth_years` is used in every file; it is null only when no estimates were fetched.
-`growth` is **null** (never a guess) when:
-
-* |growth| > 25% (a sanity cap; no area comes near it);
-* for cities: the CBSA is not in the PEP metro file, or its member counties there differ from the OMB delineation
-  the rest of the map uses (`cbsa_delineation`). See `pipeline/build/growth.py`.
-
-Currently every city, every state and the nation have a rate. `check` fails if a state or the nation has none while
-`growth_years` is set, if rows disagree on `growth_years`, or if it does not end at nation.json `year`.
+**Growth** (cities, states and `nation.nation`): `growth = population(end) / population(start) - 1`, a fraction, over
+`growth_years = [start, end]`, where `end` equals nation.json `year`; `|growth| > 25%` is nulled. In A1 there is no
+population series, so `growth` and `growth_years` are **null everywhere** (`yields.py` writes `null`; the helper
+`pipeline/build/growth.py` has no caller in the profile `de`, a later package can wire it in with `demo_r_pjanaggr3`).
+`check` still fails if rows disagree on `growth_years`, if it
+does not end at nation.json `year`, or if a state or the nation has no rate while `growth_years` is set.
 
 ## states.json
 
-A list in the same order as world.json `states`, each with the same economic fields as a city (`population`, `employed`,
-`yields`, `jobs`, medians, `unemployment`, `rent_burden`, `gdp`, …) plus `fips`, `abbr`, `name`,
-`growth`/`growth_years` (as above), `ranks: {yieldKey: 1..49}` (1 = largest), and `label: {x, y, angle, size}` (null
-for a state without hexes, i.e. DC). `label` is an optional suggested anchor for the big state name: `angle` in degrees
-clockwise, `size` a suggested font height in map km, clamped to 14..110 km. The 14 km minimum can exceed very small
-states (RI, DE), so the frontend should still clamp or hide those labels. The frontend may compute its own.
+A list of the 16 Länder in the same order as world.json `states` (NUTS order DE1 … DEG), each with the same economic
+fields as a city (`population`, `employed`, `employment_year`, `sv_employed`, `sv_year`, `sv_jobs`, `derived`, `yields`,
+`jobs`, the null medians, `gdp`, `gdp_year`, `growth`/`growth_years`, …) plus `fips` (NUTS 1), `abbr` (ISO), `name`,
+`ranks: {yieldKey: 1..16}` (1 = largest), and `label: {x, y, angle, size}` (null for a state without hexes). The economic
+values are the Eurostat NUTS 1 rows, not sums of cities (`sv_*` null as for cities; `science` and `culture` from
+Eurostat, see nation.json). `label` is an optional suggested anchor
+for the big state name: `angle` in degrees clockwise, `size` a suggested font height in map km, clamped to
+`profile.label_km` (0.56·R … 4.4·R = 4.48 … 35.2 km at R = 8). The minimum can exceed very small states (Bremen,
+Hamburg, Berlin), so the frontend should still clamp or hide those labels.
 
 Also, per state:
 
 ```jsonc
-"land": {"forest": 0.312, "crop": 0.204, "pasture": 0.051, "grass": 0.12, "shrub": 0.08, "wetland": 0.06,
-         "developed": 0.044},   // or null (no hexes, i.e. DC)
-"energy": {"unit": "MW", "total": 30530,
-           "by_type": {"nuclear": 3937, "hydro": 0, "coal_plant": 0, "gas_plant": 5100, "geothermal": 0,
-                       "pumped_storage": 0, "wind": 0, "solar": 7250, "battery": 4200},
-           "sites": {"nuclear": 1, "hydro": 0, "...": 0},
-           "note": "Only the mapped sites in resources.json ... not the state's total capacity."}
+"land": {"forest": 0.312, "crop": 0.304, "pasture": 0.151, "grass": 0.01, "shrub": 0.005, "wetland": 0.006,
+         "developed": 0.084},   // or null (no hexes with land-cover samples)
+"energy": {"unit": "MW", "total": 15307,
+           "by_type": {"hydro": 656, "coal_plant": 5488, "gas_plant": 991, "wind": 2308, "solar": 2692,
+                       "wind_offshore": 0, "...": 0},
+           "plants": {"hydro": 90, "coal_plant": 8, "wind": 494, "...": 0},   // Baden-Württemberg, built data
+           "note": "Leistung der Anlagen mit veröffentlichter Koordinate in diesem Land … nicht der Kraftwerksbestand …"}
 ```
 
 * **`land`**: land-cover shares as **0..1 fractions**: the mean of world.json `pct` over the state's cells
   (`owner == index`) that have land-cover samples (`cover > 0`). Keys are world.json `pct` keys. `null` for a state
-  without such cells (DC).
-* **`energy`**: MW summed from resources.json items whose `cell` is in the state, for every resource type with unit
-  `MW` (all such types appear; `0` means no mapped site, a real zero for the map, not for the state). **It only counts
-  the mapped sites above each type's threshold** (e.g. gas plants ≥ 1,500 MW, wind ≥ 500 MW per hex; see the types'
-  `description`), so it is **not** the state's total generating capacity; `note` says so in plain words for the UI.
-  Items count in their resources.json `state`; a site EIA files once per state (Hoover Dam, AZ + NV) is one item
-  and counts in the state of its larger part. `sites` = number of mapped sites per type.
-  `energy` is `null` if resources.json was not built.
+  without such cells.
+* **`energy`** (Korrekturrunde 1 of P10d, decision of the orchestrator): per resource type with unit `MW` (every type
+  of resources.json `types` appears) the power and number of the **plants with a published coordinate in this Land**,
+  taken from resources.json `types[].mapped.by_state[<fips>]`; `plants` = their number per type. It does **not** depend
+  on the symbol thresholds (before: only the symbols, so Bremen fell to 0 MW when the wind threshold rose). Still **not**
+  the Land's generating capacity: plants without a published coordinate are missing (MaStR from 1 MW per location),
+  coal, gas and oil are OPSD 2020, offshore wind belongs to no Land (`wind_offshore` is always 0 here); `note` says so for
+  the UI, whose panel is titled „Kraftwerke mit veröffentlichtem Standort“. `0` = no such plant. `energy` is `null` if
+  resources.json was not built. `resources.check()` fails when `energy` differs from `mapped.by_state` (Land and type,
+  whole MW, plant counts); `pipeline check` fails on MW without plants. Built data: Bremen 0 → 1.560 MW (P10c with the old
+  symbols: 130), Baden-Württemberg 8.200 → 15.307 MW.
 
 ## nation.json
 
+Yield definitions: P5a.
+
 ```jsonc
 {
-  "vintage": "ACS 2025 1-year", "year": 2025,
-  "gdp_vintage": "BEA CAGDP2, 2024",
-  "nation": { /* same economic shape as a city */ },
-  "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Food", "color": "#7fbf3f",
-              "unit": "workers|usd", "description": "..."}],
-  "industries": {"agriculture": "Agriculture, forestry, fishing & hunting"}
+  "vintage": "Eurostat, Bevölkerung 1.1.2025, Erwerbstätige 2023", "year": 2025,   // year = population year
+  "gdp_vintage": "Eurostat nama_10r_3gdp, 2023",
+  "nation": { /* same economic shape as a city: the NUTS 0 row DE; sv_* null */ },
+  "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Nahrung", "color": "#7fbf3f",
+              "unit": "workers|eur", "description": "...", "industries": ["agriculture"]}],
+  "industries": {"agriculture": "Land- und Forstwirtschaft, Fischerei", "...": "..."},   // the 7 jobs keys
+  "gdp_industries": {}                                                                    // empty in A1
 }
 ```
 
+Yields (Entwurf §6.5; a yield is a name for a real number, never an apportioned estimate):
+
+| key | definition | unit | source, year |
+|---|---|---|---|
+| `food` | persons in employment, NACE A | `workers` | `nuts_stats` (`nama_10r_3empers`), 2023 |
+| `production` | persons in employment, NACE B-E + F | `workers` | `nuts_stats`, 2023 |
+| `gold` | GDP at market prices, EUR (MIO_EUR × 10⁶) | `eur` | `nuts_stats` (`nama_10r_3gdp`), 2023 |
+| `science` | persons in employment, NACE J + M_N; **states and nation only**, null for cities and counties | `workers` | `nuts_stats` (NUTS 1/0 rows), 2023 |
+| `culture` | persons in employment, NACE R-U; **states and nation only**, null for cities and counties | `workers` | `nuts_stats` (NUTS 1/0 rows), 2023 |
+
+**A1 state:** Eurostat does not publish J, M_N and R-U for German NUTS 3 regions (only A, B-E, C, F, G-J, K-N, O-U),
+and there is no BA source in A1 (M3 failed, `ba_beschaeftigte` not built). So `science` and `culture` are **null for
+every city** (and every county), and states and the nation take J + M_N and R-U from their complete Eurostat NUTS 1/0
+rows. Their shares divide by `employed`, like the other worker yields; the descriptions say openly that the two yields
+are missing below Land level. `sv_employed`, `sv_year` and `sv_jobs` stay null (see cities.json). If a later source
+(e.g. BA employees J, M, R) fills them, science = J + M and culture = R on all levels, divided by `sv_employed`, and
+this table changes then.
+
 ## lenses.json
 
+Built by P6a (Eurostat, NUTS 2 and land lenses) and P6b (census grid, broadband and VGR lenses); the 22 lenses are real data.
 Produced by `pipeline/build/lenses.py`.
 
 ```jsonc
 {
-  "vintage": "ACS 2024 5-year",
-  "groups": [{"id": "people", "name": "People"}, {"id": "prosperity", "name": "Prosperity"}, {"id": "knowledge", "name": "Knowledge"},
-             {"id": "life", "name": "Daily life"}, {"id": "land", "name": "Land"}],
+  "vintage": "Eurostat 2025, Zensus 2022, WorldCover 2021",
+  "groups": [{"id": "people", "name": "Menschen"}, {"id": "prosperity", "name": "Wohlstand"}, {"id": "knowledge", "name": "Wissen"},
+             {"id": "life", "name": "Alltag"}, {"id": "land", "name": "Land"}],
   "lenses": [{
-    "id": "density", "group": "people", "name": "Population", "icon": "l-people", "emoji": "👥",
-    "unit": "people / km²", "format": "int|usd|pct|float|minutes|years",   // pct values are 0..1 fractions
-    "scale": "log|linear", "domain": [1, 2000],   // 2nd-98th percentile of the hex values, computed at build time "ramp": ["#..", "..."], "higher_is": "good|bad|neutral",
-    "source": "acs_5yr", "description": "...",
-    "values": [number|null],       // per cell; null on non-US cells
-    "note": "..."                  // optional: a short caveat the legend always shows (e.g. what a count does not measure)
-  }]
-}
+    "id": "density", "group": "people", "name": "Bevölkerungsdichte", "icon": "l-people", "emoji": "👥",
+    "unit": "Einw. / km²", "format": "int|eur|pct|float|minutes|years|category",   // pct values are 0..1 fractions
+    "scale": "log|linear", "domain": [1, 2000],   // 2nd-98th percentile of the hex values, computed at build time
+    "ramp": ["#..", "..."], "higher_is": "good|bad|neutral",
+    "source": "nuts_stats", "description": "...",
+    "resolution": "nuts3",          // required: "hex" | "raster_1km" | "nuts3" | "nuts2" (where the value really comes from)
+    "values": [number|null],        // per cell; null on cells outside the area
+    "year": 2025,                   // required, int | null (check FAIL when missing, P10d): reference year of the data (see
+                                    // below); the text prefix "Datenstand …" in description stays
+    "note": "...",                  // required for nuts2 and raster_1km (non-empty); optional otherwise: a short caveat;
+                                    // the legend always shows it
+    "coverage": {                   // only on raster_1km lenses (P6b), required there
+      "threshold": 0.5,             // counties below this coverage have no value (named constant kreiswerte.COVERAGE_MIN)
+      "median": 0.9861, "min": 0.7558, "max": 1.0,   // over the counties, fractions 0..1
+      "counties_with_value": 400, "counties_null": 0,
+      "by_county": {"DE111": 0.9993}   // NUTS-3 code → share of the county's inhabitants (from the raster itself) who live in
+    }                                  // cells with a value; also for counties below the threshold (their value is null)
+  }],
+  "raster_check": {"eurostat_year": 2025, "boundary_scale": "1:3 Mio.", "n": 400, "limit": 0.1, "over_limit": 0,
+                   "median": -0.00856, "p5": -0.039361, "p95": 0.017487, "min": -0.09062, "max": 0.056692,
+                   "outliers": [{"geoid": "DE272", "name": "Kaufbeuren, Kreisfreie Stadt", "raster": 42007, "eurostat": 46193,
+                                 "deviation": -0.09062}]},
+                   // optional, with raster lenses: raster population (Zensus 2022) ÷ county population (Eurostat) − 1; the
+                   // five largest deviations; boundary_scale = scale of the county outlines (gisco_nuts interim `scale`,
+                   // P10d). The note of every raster lens quotes scale and numbers: with over_limit 0 it states the count,
+                   // not a defect
+  "skipped": {"vacancy": "reason"}     // optional, only when a raster lens was not built because most counties are below the
+}                                      // threshold (MIN_COUNTIES_WITH_VALUE in lenses.py); lenses.check() reports a NOTE
 ```
 
-**Categorical lenses** (`"format": "category"`): each value is an integer index into `categories` (or null);
-`"categories": [{"id": "catholic", "name": "Catholic", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp` = the
-categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1]` (so the ramp stops land exactly on the
-colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check` enforces all
-of this.
+* **`year`** (every lens, int or null): the reference year of the data as a number. Eurostat lenses: the year of the
+  `nuts_stats` group (`years`); when a lens mixes two years (e.g. `tourism`: nights and population) the year of the main
+  statistic counts (first group of `YEAR_GROUPS` in `lenses.py`); `age`, `foreign`, `religion`, `homeownership`, `rent`,
+  `vacancy`: 2022 (census date 15.05.2022); `broadband`: year of the Breitbandatlas stand (06/2026 → 2026); `income`: year of
+  the VGR table; land lenses: 2021 (WorldCover). `null` is allowed where a source names no year.
+* **`coverage`** (raster lenses): the census grid hides cells for confidentiality (`KLAMMERN`, `–`), 70 % of the cells for
+  the foreigner share, 80 % for vacancy, 37 % for ownership, 5 % for rent, 40 % for religion (a cell with even one secret
+  category is dropped whole); these are mostly small cells. County values are therefore weighted means over the open cells
+  (population of the cell as the weight; rent: number of rented dwellings), and `coverage.by_county` says for each county
+  what share of its raster inhabitants live in cells with a value. Below `threshold` the county value is null. The
+  description names the median and range of the coverage; the note holds the caveat (secrecy, weights, cut-off, census date, accuracy of the county borders). Per county, `kreiswerte.extra_values()` also delivers `<lens>_coverage`, `raster_pop` and `raster_ratio` (= raster population ÷ `nuts_stats` population; the deviation is `raster_ratio − 1`) for the counties table of P6c.
 
-**County lenses from the Religion Census, CDC PLACES, FEMA and ACS veterans** (ids are a contract with the frontend, which may link to them):
+* **`resolution`**: `nuts3` = one value per county, spread to hexes with the population weights of the original
+  (`lenses.py` county spreading); `nuts2` = a value of the NUTS 2 region inherited by all its counties, with the note
+  „Wert der NUTS-2-Region (Regierungsbezirk bzw. Land), für alle ihre Kreise gleich“; `raster_1km` = the Zensus 2022
+  1 km grid aggregated to counties by centre-in-polygon in EPSG:3035 (means weighted, e.g. age by population, rent by
+  dwellings); its note says that secret cells (`KLAMMERN`, `–`) are missing; `hex` = computed per hex (land cover).
+* **Missing source**: when a lens's source interim is missing at build time, the lens and its counties.json column are
+  left out and `lenses.check()` reports a NOTE; nothing is estimated instead.
+* The lens ids are a contract with the frontend (URLs, icons); where the meaning stays, the v2 id stays (`density`,
+  `age`, `broadband`, `homeownership`, `income`, `poverty`, …). The active ids are `profile.lenses`.
 
-| id | group | format | values | note (legend caveat) |
-|---|---|---|---|---|
-| `faith` | `faith` (group "Faith") | `float`, unit `adherents per 100 residents`, domain clamped to `[0, 100]` | 2020 U.S. Religion Census adherents ÷ 2020 population × 100 (compute it; do not trust the RATE columns), per county spread to hexes like the other county lenses. Can exceed 100 (adherents are counted where the congregation is) | required: counts congregations' adherents where they worship, not residents' beliefs; about half of Americans are counted; some traditions (notably historically Black churches) are under-reported; 2020 data |
-| `faith_tradition` | `faith` | `category`: `evangelical`, `mainline`, `black_protestant`, `catholic`, `orthodox`, `lds`, `other` (Latter-day Saints split out of ARDA's "Other") | the county's largest tradition by adherents; null where no adherents were reported | same caveat |
-| `amenities` | `life` | `float`, unit `index`, `higher_is: good` | 100 − 10 × mean z-score of the CDC PLACES age-adjusted shares of frequent mental distress, depression, fair/poor health and no leisure-time activity (state the exact recipe in `description`); null where PLACES has no BRFSS core data (all of KY and PA in the 2025 release): never imputed | required: model-based estimates, not a happiness survey |
-| `disasters` | `hazards` (group "Hazards") | `int`, unit `declarations` | distinct FEMA major-disaster (DR) declarations naming the county since 2000 (Biological/COVID excluded; deduplicated by disaster number) | required: a declaration is an administrative act, not a measure of damage |
-| `veterans` | `people` | `pct` (0..1) | ACS 5-year `B21001_002 / B21001_001` (veterans among civilian adults 18+) | |
+The 22 lenses, in this order (00-uebersicht §5.11):
 
-Connecticut: the map's counties are the 2022 planning regions (`09110`…`09190`). Sources on the 8 legacy counties (USRC,
-FEMA) need an overlap crosswalk, or CT stays null and the lens `note`/`description` says so.
+| id | name | group | source (interim) | `resolution` | format | icon |
+|---|---|---|---|---|---|---|
+| `density` | Bevölkerungsdichte | people | `nuts_stats` | nuts3 | int | `l-people` |
+| `pop_change` | Bevölkerungsveränderung | people | `nuts_stats` | nuts3 | float (‰ per year) | `l-people` |
+| `age65` | Anteil ab 65 | people | `nuts_stats` | nuts3 | pct | `l-age` |
+| `age` | Durchschnittsalter | people | `zensus_grid` | raster_1km | years | `l-age` |
+| `foreign` | Ausländeranteil | people | `zensus_grid` | raster_1km | pct | `l-foreign-born` |
+| `religion` | Größte Konfession | people | `zensus_grid` | raster_1km | category | `l-faith-tradition` |
+| `gdp_per_capita` | BIP je Einwohner | prosperity | `nuts_stats` | nuts3 | eur | `l-income` |
+| `income` | Verfügbares Einkommen je Einwohner | prosperity | `vgrdl` | nuts3 | eur | `l-income` |
+| `unemployment` | Arbeitslosenquote | prosperity | `nuts_stats` | nuts2 | pct | `l-poverty` |
+| `poverty` | Armuts- oder Ausgrenzungsgefährdung | prosperity | `nuts_stats` | nuts2 | pct | `l-poverty` |
+| `tertiary` | Tertiärer Abschluss (25–64) | knowledge | `nuts_stats` | nuts2 | pct | `l-degrees` |
+| `rd` | F&E-Ausgaben (Anteil am BIP) | knowledge | `nuts_stats` | nuts2 | pct | `l-degrees` |
+| `broadband` | Gigabit-Versorgung der Haushalte | knowledge | `breitband` | nuts3 | pct | `l-broadband` |
+| `homeownership` | Eigentümerquote | life | `zensus_grid` | raster_1km | pct | `l-homeownership` |
+| `rent` | Nettokaltmiete je m² | life | `zensus_grid` | raster_1km | float (€/m²) | `l-home` |
+| `vacancy` | Leerstandsquote | life | `zensus_grid` | raster_1km | pct | `l-home` |
+| `tourism` | Übernachtungen je Einwohner | life | `nuts_stats` | nuts3 | float | `l-amenities` |
+| `life_expectancy` | Lebenserwartung bei Geburt | life | `nuts_stats` | nuts2 | years | `l-uninsured` |
+| `forest` | Wald | land | `worldcover` (`pct.forest`) | hex | pct | `l-forest` |
+| `cropland` | Acker | land | `worldcover` (`pct.crop`) | hex | pct | `l-farmland` |
+| `grassland` | Grünland | land | `worldcover` (`pct.pasture`) | hex | pct | `l-farmland` |
+| `developed` | Bebauung | land | `worldcover` (`pct.developed`) | hex | pct | `l-developed` |
 
-**As built** (`pipeline/build/lenses.py` `community_lenses`, appended after the land lenses so the
-existing lenses keep their array positions; every county value is spread to hexes with the same population weights as
-the other county lenses, and the county formulas are shared with counties.json):
+Land lenses and county columns (Befund F11): the lens ids are `forest`, `cropland`, `grassland`, `developed`, but the
+counties.json land columns keep the v2 names `forest`, `crop`, `pasture`, `developed` (the world.json `pct` keys). In
+`pipeline/build/lenses.py` `LENS_DEFS` the field `key` (the county record key) is therefore `crop` for `cropland` and
+`pasture` for `grassland`; for every other lens `key` equals the id.
 
-* `faith` (source `usrc_2020`): county `adherents / POP2020 × 100` (1 decimal); hex = population-weighted mean;
-  `domain` fixed `[0, 100]` (no percentile note); counties can exceed 100 (max ≈ 450). **CT is null** (USRC's 8 old
-  counties are not apportioned: no town-level adherent counts exist), as are the two counties with a blank total.
-* `faith_tradition` (`usrc_2020`): categories in this order `evangelical, mainline, black_protestant, catholic, orthodox,
-  lds, other` (each `{id, name, color, description}`; `other` = ARDA "Other" minus Latter-day Saints). Hex value = the
-  tradition with the most adherents after summing each county's adherents × the share of the county in the hex; null
-  where none were reported. Icon `l-faith-tradition`, name "Largest tradition".
-* `amenities` (`cdc_places`), **named "Wellbeing"** (the id stays `amenities` for URLs and icons; the description says
-  it stands in for the strategy-game Amenities): `100 − 10 × mean(z)` over `mhlth, depression, ghlth, lpa` (`_adjprev`), z against the
-  unweighted mean ± SD of all mapped counties that have all four (the values are printed in `description`); unit
-  `index (100 = average county)`, 1 decimal. Null for KY, PA (and Loving County, TX). PLACES already uses CT planning
-  regions.
-* `disasters` (`fema_declarations`): hex = population-weighted mean of the county counts **rounded to a whole number**
-  (`format: int`); no nulls (0 = no declaration, a real zero). CT regions count a disaster declared for any old county
-  they overlap (Census town crosswalk `ct_cou_to_cousub_crosswalk.xlsx`).
-* `veterans` (`acs_5yr`): pct, 4 decimals; no `note`.
-* Icons (fall back to the emoji until `web/js/icons.js` has them): `l-faith` 🕍, `l-faith-tradition` ⛪, `l-amenities` 🎭,
-  `l-disasters` 🌪️, `l-veterans` 🎖️. Groups `faith` and `hazards` sit between `life` and `land`.
-* `lenses.py` defines `check(web_dir)` (presence, required notes, faith domain, a short coverage summary).
+**Categorical lenses** (`"format": "category"`, here `religion`): each value is an integer index into `categories` (or
+null); `"categories": [{"id": "catholic", "name": "römisch-katholisch", "color": "#…", "description"?: "…"}]` (≥ 2), `ramp`
+= the categories' colours in the same order, `"scale": "linear"`, `"domain": [0, n - 1]` (so the ramp stops land exactly
+on the colours). The legend shows swatches (click one to show only it) and tooltips show the category name. `check`
+enforces all of this. The `religion` categories follow the census grid theme: `catholic` (römisch-katholisch), `protestant` (evangelisch),
+`other` (sonstige/keine); the category names are lower case.
 
 ## resources.json
 
+In A1 only power plants (mines, coal production and shale plays are gone).
+
+The plants come from **two sources with different data stands**:
+
+| source | categories | data stand |
+|---|---|---|
+| `mastr` (Marktstammdatenregister, current) | wind onshore and offshore, solar, hydro, biomass, battery storage, pumped storage | the export date ("Stand JJJJ-MM-TT") |
+| `opsd` (Open Power System Data, `conventional_power_plants_DE`) | coal, gas, oil only (MaStR has no coordinates for large conventional plants) | 2020-10-01 |
+
+`wri_gppd` is not used. There is **no nuclear type** (no unit in operation; this deviates from the nine fixed types of
+00-uebersicht §5.10.8, which listed `nuclear`).
+
 ```jsonc
 {
-  "types": [{"id": "nuclear", "name": "Nuclear plant", "category": "energy|mineral|agri",
-             "emoji": "☢️", "icon": "r-nuclear", "color": "#e8d44d",
-             "unit": "MW", "description": "...", "source": "eia_860m"}],
-  "items": [{"type": "nuclear", "name": "Palo Verde", "x": 1234.5, "y": 2345.6, "cell": 4321,
-             "value": 3937, "detail": "3 units, Arizona Public Service"}]
+  "vintage": "MaStR, Stand 2026-10-31; OPSD 2020-10-01 (Kohle, Gas, Öl)",   // names every data stand
+  "coverage_note": "Je Typ drei Stufen ... Nur shown steht auf der Karte; keine dieser Summen ist ein Gesamtbestand ...",
+  "types": [{"id": "gas_plant", "name": "Gaskraftwerk", "category": "energy",
+             "emoji": "🔥", "icon": "r-gas-plant", "color": "#e8d44d",
+             "unit": "MW", "description": "Kraftwerke ab 500 MW … Stand 2020, seither stillgelegte Blöcke können noch erscheinen",
+             "source": "opsd",                       // the source of this category
+             "vintage": "OPSD 2020-10-01",            // the data stand of this category (addition to 00 §5.10.8)
+             "in_operation": {"mw": 36741.4, "units": 69695, "source": "mastr", "vintage": "MaStR, Stand 2026-10-31", "label": "..."},
+             "mapped": {"mw": 23347.3, "plants": 215, "source": "opsd", "vintage": "OPSD, Stand 2020-10-01", "label": "...",
+                        "by_state": {"DE1": {"plants": 16, "mw": 990.8}, "...": {}},   // NUTS 1 → plants with coordinate
+                        "no_state": null},                   // {"plants", "mw"}: offshore and outside every Land, or null
+             "shown": {"sites": 13, "mw": 12231, "label": "..."}}],
+  "items": [{"type": "gas_plant", "name": "…", "x": 1234.5, "y": 2345.6, "cell": 4321,
+             "value": 1200, "detail": "2 Blöcke, … GmbH",
+             "source": "opsd"}]                        // the source of this plant (addition to 00 §5.10.8)
 }
 ```
 
-Each item also has `"state": "AZ"` (the state the source files the site under, e.g. EIA's plant state; for oil/gas
-play hexes, or when that state is not on the map, the state owning its `cell`; a border site such as Vogtle, GA, can sit
-in a hex another state owns) and `"cbsa": "38060"` (the id of the
-cities.json city whose member counties contain the county at the cell's centre, `world.county[cell]`, or `null`).
-
-Items are the meaningful sites only (thresholds are documented in each type's `description`). The frontend draws at most
-one icon per cell at low zoom (the highest-ranked type wins) and may show more when zoomed in.
+* **Provenance (addition to 00 §5.10.8):** every type has `source` (sources.json id, as in v2) and `vintage` (the data
+  stand of that source, German text); every item has `source` (the source it was taken from). The top-level `vintage`
+  names all data stands. **Caveat:** conventional blocks (coal, gas, oil) are as of 2020-10-01, so blocks closed since
+  then can still appear and newer ones are missing; the descriptions of these types and the top-level `vintage` say so.
+* **Coverage, three stages per type (P8b).** Every type carries three separately named sums, and the top level carries
+  `coverage_note`. None of them is a national stock of Germany; only `shown` is on the map:
+  * `in_operation` = `{"mw", "units", "source", "vintage", "label"}` (or `null`): all units in operation, federal total,
+    from MaStR (`stats.in_operation`), also for coal, gas and oil (their **current** value, to be read next to the 2020
+    data of the map). Wind is split at the source: `wind` (onshore) takes `stats.in_operation.wind_onshore`,
+    `wind_offshore` takes `stats.in_operation.wind_offshore` (the interim keeps `wind` as their sum), so the
+    `in_operation.mw` over all types of one source never counts a unit twice.
+  * `mapped` = `{"mw", "plants", "source", "vintage", "label"}` (or `null`): the plants with coordinates that the map is
+    built from (MaStR: from 1 MW per location; OPSD: the conventional plants), summed over the source plants whether or
+    not they become a symbol. For coal it comes from OPSD 2020 and can exceed `in_operation` (MaStR today); for the
+    MaStR types `mapped` <= `in_operation`. `by_state` (NUTS 1 code → `{"plants", "mw"}`, MW rounded to 0.1) splits it by
+    Land: the Land whose GISCO outline contains the plant's coordinate, outside every outline the Land of its land cell
+    (1 ring, as for the symbols); offshore parks and plants without either go to `no_state` (`null` when there are none),
+    never to a Land. Invariant (test and check): Σ `by_state` + `no_state` = `mapped` (plants exactly, MW within rounding).
+    states.json `energy` is built from it.
+  * `shown` = `{"sites", "mw", "label"}`: the symbols actually on the map (sites above the type's threshold); `mw` equals
+    `summary.national[type].value`. Invariant: `shown.mw` <= `mapped.mw`; the rest of `mapped` lies below the threshold.
+  The type `description` names the in-operation, mapped and shown power and says that the remainder is below the threshold.
+* **Offshore wind is its own type `wind_offshore`** ("Windkraft auf See", own normalisation, own sums; `wind` is onshore
+  only). A park stands on **its own water hex**: for this type (and only this type) `cell` is a water cell
+  (`world.owner[cell] == -1`), `x`/`y` are the true position (moved to the cell centre if it lies outside the cell), and
+  `state` and `cbsa` are `null` (so the per-state sums of states.json do not count offshore power). Parks outside a water
+  cell of the map are not moved to land; the builder counts and reports them. All other types stand on land cells
+  (`owner >= 0`). `check()` verifies exactly that.
+* `detail` of a bundled site names up to five of its largest plants with MW ("3 Anlagen: Neurath 1.799 MW, BoA 2 1.060 MW,
+  ...") and the number of the rest; the `name` of a bundle is its largest plant, followed by "u. a." when it holds others.
+  `operator` is not a field; the operator is only in `detail`, and only where known (never for MaStR plants).
+* `types` lists every power-plant category of the mix, also with 0 sites: `hydro`, `pumped_storage`, `wind`, `solar`,
+  `battery`, `geothermal`, `biomass` and `wind_offshore` from `mastr`; `coal_plant`, `gas_plant` and `oil_plant` from
+  `opsd`. The thresholds are in each type's `description`: single plants from `profile.plant_min_mw` (hydro 100, coal
+  500, gas 500, oil 500, pumped storage 300 MW), wind (also at sea), solar, battery, geothermal and biomass bundled per
+  hex from `profile.cluster_min_mw` (= `cluster_min_base_mw` × (R / 25)²; `de` base wind 800, solar 900, wind_offshore
+  1000, battery 400, geothermal 100, biomass 500 → 82, 92, 102, 41, 10, 51 MW at R = 8). Offshore wind has its own key
+  `wind_offshore` (since P10d, Korrekturrunde 1). The wind and solar values were chosen from the per-Land table of P10d
+  (bases 500/750/1000 and the choice): the highest threshold at which every Land with at least
+  `profile.cluster_state_min_mw` (1,000 MW) with coordinates of the type still shows a symbol (smallest largest bundle:
+  wind Baden-Württemberg 86 MW, solar Thüringen 94 MW), rounded down; 257 wind and 73 solar symbols, 42 % of
+  Schleswig-Holstein's land hexes carry a symbol. `resources.check()` WARNs when such a Land has no symbol of the type.
+  Oil and biomass have their own keys (P10d). `in_operation` and `mapped` do not depend on the thresholds. A profile
+  without a key stops the build with its name. Icons: `icon` = `r-<id>` for every type (`r-wind_offshore`, `r-biomass` since P10d).
+* Each item also has `"state": "TH"` (the abbr of the Land that owns the item's `cell`, i.e. its hex; `null` for
+  offshore parks) and `"cbsa": "DE032M"` (the id of the cities.json city whose member counties contain the county at the
+  cell's centre, `world.county[cell]`, or `null`). `state` is the owner of the cell; the item's position is not tested
+  against the state polygon. A bundled symbol therefore carries the Land of its hex and, at a Land border, may bundle
+  plants whose own coordinates lie in the neighbouring Land. The per-Land sums (`mapped.by_state`, states.json `energy`)
+  do not come from `item.state` but from each plant's own coordinate in the GISCO outline (`plant_states`).
+  Offshore parks (`wind_offshore`) stay on their water cell with `state` and `cbsa` `null` (see above; the profile field
+  `offshore_rings` was removed in P10d); every other type has a land cell and `x`/`y` stay the true position.
+* Items are the meaningful sites only. The frontend draws at most one icon per cell at low zoom (the highest-ranked
+  type wins) and may show more when zoomed in.
 
 ```jsonc
 "summary": {
-  "note": "Totals of the mapped sites only (each type's threshold applies) ...",
-  "national": {"nuclear": {"count": 54, "value": 96952, "unit": "MW"}, "oil": {"count": 120, "value": null, "unit": "km² play area"}},
-  "states":   {"AZ": {"nuclear": {"count": 1, "value": 3937, "unit": "MW"}, "...": {}}}   // only types present
+  "note": "Summen der kartierten Standorte (je Typ gilt seine Schwelle) …",
+  "national": {"gas_plant": {"count": 12, "value": 9500, "unit": "MW"}, "battery": {"count": 0, "value": 0, "unit": "MW"}},
+  "states":   {"TH": {"gas_plant": {"count": 1, "value": 1200, "unit": "MW"}, "...": {}}}   // only types present
 }
 ```
 
 `summary.national` has every type in `types`; `summary.states` has, per state abbr with at least one item, the types
-present there. `value` is the sum of the items' `value` (nulls skipped), or `null` for a type whose values are not
-additive: oil and gas items each carry their whole play's area, so summing them is meaningless.
+present there. `value` is the sum of the items' `value` (nulls skipped). (`null` values for non-additive types, the
+v2 oil and gas play areas, do not occur in A1.)
 
 ## counties.json
 
-One row per county on the map (the lower 48 + DC, world.json `counties` order), **column-oriented**:
+One row per county on the map (the 400 NUTS 3 regions of 2024, world.json `counties` order), **column-oriented**:
 
 ```jsonc
 {
-  "vintage": "ACS 2024 5-year",
-  "fields": [{"key": "population", "label": "Population", "format": "int", "unit": "people", "higher_is": "neutral",
-              "source": "acs_5yr", "description": "..."}],    // one entry per column, in column order
-  "columns": ["geoid", "name", "state", "population", "land_km2", "density", "income", "home_value", "poverty",
-              "median_age", "foreign_born", "bachelors", "broadband", "commute", "homeownership", "uninsured",
+  "vintage": "Eurostat 2025, Zensus 2022, …",
+  "fields": [{"key": "population", "label": "Einwohner", "format": "int", "unit": "Einw.", "higher_is": "neutral",
+              "source": "nuts_stats", "description": "...", "resolution": "nuts3", "year": 2025},
+             {"key": "unemployment", "label": "Arbeitslosenquote", "format": "pct", "unit": null, "higher_is": "bad",
+              "source": "nuts_stats", "description": "...", "resolution": "nuts2", "year": 2025,
+              "note": "Wert der NUTS-2-Region (Regierungsbezirk bzw. Land), für alle ihre Kreise gleich"}],
+                                                                 // one entry per column, in column order
+  "columns": ["geoid", "name", "state", "population", "land_km2", "density",
+              "pop_change", "age65", "age", "foreign", "religion", "gdp_per_capita", "income", "unemployment", "poverty",
+              "tertiary", "rd", "broadband", "homeownership", "rent", "vacancy", "tourism", "life_expectancy",
               "forest", "crop", "pasture", "developed", "cbsa", "cell"],
-  "rows": [["01001", "Autauga County", "AL", 59285, 1539.6, 38.5, 69841, 197900, 0.11, 39.1, ...,  "33860"]]
+  "rows": [["DEG01", "Erfurt", "TH", …, "DE032M", 4321]],   // Erfurt belongs to metro DE032M
+  "quality": {"DEG01": {"raster_ratio": 0.9796, "own_hex": true,
+                        "coverage": {"age": 1.0, "foreign": 0.998, "religion": 0.9996, "homeownership": 0.9874, "rent": 0.9998, "vacancy": 0.96}}}
 }
 ```
 
 `rows[i][j]` is column `columns[j]` of county i; `fields` describes each column (`fields[j].key == columns[j]`).
-`format` is one of the lens formats plus `text` (geoid, name, state, cbsa) and `km2`; as in lenses, `pct` values are
-**0..1 fractions**. County metrics are computed exactly as the matching lenses (lens id `age` → `median_age`, `home` →
-`home_value`). `density` = ACS population ÷ Gazetteer land area (people / km²). Land shares (`forest`, `crop`,
-`pasture`, `developed`, same groupings as world.json `pct`) are the mean of the hex shares over the county's sample
-points (`_world.county_samples`: a hex counts once per sample of the county in it), `null` for small counties that no
-sample hits. `cbsa` is the cities.json id of the metro/micro area the county belongs to (OMB delineation), or `null`
-(not in a CBSA, or in one too small for ACS 1-year data and so not in cities.json). `cell` (format `int`) is a
-representative US land cell: the one nearest the county's Gazetteer centre point, in its own state where possible, so a
-county smaller than a hex can still be ringed and framed. `null` always means no data.
 
-**Faith, wellbeing, disaster and veteran columns** (`pipeline/build/counties.py` `community_fields`; `fields` describe
-each, same null rules), after `cell`, in this order: `faith` (float, adherents per 100 residents, 1 decimal; null for CT), `faith_tradition` (text: a `faith_tradition`
-category id), `amenities` (float index, 1 decimal), `mhlth` (pct, PLACES age-adjusted frequent mental distress),
-`loneliness` (pct, PLACES; null in about 845 counties of states PLACES 2025 left out), `disasters` (int, DR declarations
-since 2000-01-01, 0 = none), `veterans` (int, `B21001_002`), `veterans_pct` (pct of civilians 18+), `armed_forces` (int,
-ACS `B23025_006`), `armed_forces_pct` (pct of population 16+). A column whose source interim is missing is all null.
-Categorical county columns are `text` (the category id), not `category`.
+* **Columns**: `geoid, name, state, population, land_km2, density`, then the county lenses of the lens table without
+  `density` and without the land lenses, in table order, then the land shares `forest, crop, pasture, developed`, then
+  `cbsa, cell`. A column whose source is missing is left out together with its lens (NOTE in the check).
+* **`name`** follows the rule of the county banners (`cities.county_display_name`, P10d): „Passau, Landkreis“ → „Passau“,
+  „Friesland (DE)“ → „Friesland“, „Stuttgart, Stadtkreis“ → „Stuttgart“; genus names stay („Landkreis Rostock“); a
+  kreisfreie Stadt with one municipality is named as in `eurostat_lau` („Weiden i. d. OPf.“), spelled with `cities.spell`.
+  Unlike the banner `name`, a bracket suffix stays („Nienburg (Weser)“). When a Landkreis and a
+  kreisfreie Stadt end up with the same name, the Landkreis gets the prefix „Lkr. “ („Lkr. Passau“), so names are unique.
+  `state` is the ISO 3166-2 abbreviation („BW“).
+* **`year`** on every field except the text columns (int or null): the reference year of the data (from the lens with the
+  same key; `population`, `land_km2`, `density`: the population year of `nuts_stats`; land shares: 2021).
+* **`quality`** (object, key = NUTS 3 code, every county exactly once; addressed by code so that the row order does not
+  matter): `raster_ratio` (census raster population ÷ `nuts_stats` population, 4 decimals, null without data; the deviation
+  is `raster_ratio − 1`, > ±10 % marks a county with rough border assignment), `own_hex` (bool: the county owns at least
+  one hex on the map; false for the 38 counties of `de` that show only through their `cell`), `coverage` ({raster lens id: share of
+  the county's inhabitants living in cells with a value, 0..1 or null}, equal to `lenses.json` `coverage.by_county`).
+  `quality` is required (P10d: a missing `quality` is a FAIL, was a NOTE). `counties.check()` fails on a missing or extra
+  code, a `raster_ratio` outside 0.25..4, a `coverage` outside 0..1 or different from lenses.json, and a non-boolean
+  `own_hex`; it notes the counties with their own hex whose `cell` lies in a neighbouring county (the hex at the county
+  centre belongs mostly to a neighbour, e.g. a Landkreis around a kreisfreie Stadt; 13 in `de`).
+* **`resolution`** on every field: as in lenses.json for value columns (`note` required for `nuts2` and `raster_1km`);
+  `null` for the text and index columns `geoid`, `name`, `state`, `cbsa`, `cell`.
+* `format` is one of the lens formats plus `text` and `km2`; as in lenses, `pct` values are **0..1 fractions** and money
+  is `eur`; `density` is `int`. Categorical county columns are `text`: `religion` holds the category **id** (`"catholic"`), not the lens
+  index; `counties.py` converts with `LENS_DEFS[...]["categories"][i]["id"]` (Befund F24).
+* County metrics are computed exactly as the matching lenses. `population` = `nuts_stats` population (1 January of
+  nation.json `year`), `land_km2` = `nuts_stats` `area_km2`, `density` = population ÷ `land_km2` (people / km²). Land
+  shares (`forest`, `crop`, `pasture`, `developed`, world.json `pct` groupings) are the mean of the hex shares over the
+  county's sample points (`_world.county_samples`), `null` for small counties that no sample hits; their labels are
+  German (Wald (Baumbedeckung), Acker, Grünland, Bebauung) and their source is WorldCover (Befund F11).
+* `cbsa` is the cities.json id of the city the county belongs to (its metro region, or its own county banner): every
+  county belongs to exactly one city, so `cbsa` is never null in A1. `cell` (format `int`) is a representative land cell:
+  the one nearest the county's `gisco_nuts` centre point, in its own Land where possible, so a county smaller than a hex
+  can still be ringed and framed. `null` always means no data.
 
 ## Optional map-layer files
 
 Every file below is **optional**: the app and `check` work without it, and each owning builder validates its own file with
-a `check(web_dir)` (see Pipeline conventions). Shared rules:
+a `check(web_dir)` (see Pipeline conventions). In profile `de` only `infrastructure.json` is built; the other sections
+belong to switched-off modules and keep their v2 text (US sources, dollars, FIPS codes) until a later section ports them.
+Shared rules:
 
-* Top level always has `"version": 1`, `"vintage"` (a human string, or `{part: string}`), and `"sources": [source ids]`
+* Top level always has `"version": 1`, `"vintage"` (a German text, or `{part: text}`), and `"sources": [source ids]`
   (sources.json ids, so the Almanac can cite them).
-* `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is a US land cell (`owner >= 0`)
-  unless stated. `x`, `y` = map km. `county` = 5-digit GEOID from world.json `counties` (or null), `cbsa` = a cities.json
-  `id` (or null), `state` = postal abbr.
-* Money is **US dollars** (not thousands or millions) unless the key says otherwise (`_musd`); shares are 0..1 fractions;
-  `null` = unknown, never `0`. A value that is a **lower bound** (suppressed parts left out) says so (`lower_bound: true`
-  or a `suppressed` count).
+* `cell` = a world.json cell index (pointy-top odd-r, `row * cols + col`); a site's `cell` is a land cell of the area
+  (`owner >= 0`) unless stated. `x`, `y` = map km. `county` = NUTS 3 code from world.json `counties` (or null), `cbsa` = a
+  cities.json `id` (or null), `state` = ISO abbr.
+* Money is **euros** unless the key says otherwise; shares are 0..1 fractions; `null` = unknown, never `0`. A value
+  that is a **lower bound** (suppressed parts left out) says so (`lower_bound: true` or a `suppressed` count).
 * Rules that pick things (districts, wonders, routes) are published inside the file as text (`rule` / `rules`) so the UI
   and the Almanac can quote them.
-* **Loading** (browser): `infrastructure`, `military`, `wonders`, `trade` load eagerly right after the first frame (keep
-  each **under ~300 kB**); `citizens`, `districts`, `disasters` load on demand with `app.loadData(name)`.
+* **Loading** (browser): `infrastructure` loads eagerly right after the first frame (keep it **under ~300 kB**). Files of
+  modules in `world.json.profile.disabled` are not requested; in v2 `military`, `wonders`,
+  `trade` loaded eagerly and `citizens`, `districts`, `disasters` on demand with `app.loadData(name)`.
 
 ### citizens.json (lazy)
+
+**in Profil `de` abgeschaltet (A1).** The module is in `profile.disabled` and is not built; the text below is the
+v2 contract, unchanged, and applies again when a later section ports it.
 
 Per metro, the citizen mix for the City View's person icons, from ACS 1-year (`acs_1yr`), built by
 `pipeline/build/citizens.py`. Figures are computed in the pipeline with **largest-remainder rounding** (each row's
@@ -383,6 +732,9 @@ other_state 004, native_abroad 002 − 003 − 004, foreign_born 013. All five s
 total line on the national row. Labels are plain words (original names; no game's unit names).
 
 ### districts.json (lazy)
+
+**in Profil `de` abgeschaltet (A1).** The module is in `profile.disabled` and is not built; the text below is the
+v2 contract, unchanged, and applies again when a later section ports it.
 
 Real industry specialisation from BLS QCEW annual averages (`bls_qcew`, ~40 industry slices), as strategy-game
 districts, built by `pipeline/build/districts.py`. 2025 QCEW publishes metros as totals only, so **metro values are
@@ -468,48 +820,65 @@ Districts (fixed ids, in this order; NAICS 2022):
 
 ### infrastructure.json (eager)
 
-Tile improvements: roads and rail rasterised onto hex links (no polylines), plus ports and airports as sites. Built by
-`pipeline/build/infrastructure.py` from `natural_earth_roads` (NE 1:10m roads + railroads, pinned v5.1.2), `usace_ports`
-and `faa_airports` (both in `pipeline/sources/transport_hubs.py`). About 200 kB.
+Tile improvements: roads and rail rasterised onto hex links (no polylines), plus sea ports and airports as sites. Built by
+`pipeline/build/infrastructure.py` from `natural_earth_roads` (NE 1:10m roads + railroads, pinned v5.1.2), `ports_eu`
+(Eurostat maritime freight, coordinates from UN/LOCODE or Natural Earth) and `airports_eu` (Eurostat passengers and
+freight, coordinates from OurAirports by ICAO code).
 
 ```jsonc
 {
   "version": 1,
-  "vintage": {"roads": "Natural Earth v5.1.2 (1:10m)", "rail": "…", "ports": "USACE principal ports, CY2023 tonnage",
-              "airports": "FAA CY2025 enplanements, CY2025 all-cargo"},
-  "sources": ["natural_earth_roads", "usace_ports", "faa_airports"],
-  "rules": {"roads": "…", "rail": "…", "ports": "…", "airports": "…"},   // selection rules, quotable in the UI
-  "road_classes": [{"id": "interstate", "name": "Interstate"}, {"id": "major", "name": "Major highway"}],
-  "rail_tiers": [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"}],
-  "hubs": {"L": "Large hub", "M": "Medium hub", "S": "Small hub", "N": "Nonhub primary"},
-  "roads": [[3721, 3722, 0, "I-95"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
+  "vintage": {"roads": "Natural Earth v5.1.2 (1:10m)", "rail": "…", "ports": "Eurostat mar_go_aa, 2024",
+              "airports": "Eurostat avia_paoa / avia_gooa, 2024"},
+  "sources": ["natural_earth_roads", "ports_eu", "airports_eu"],
+  "rules": {"roads": "…", "rail": "…", "ports": "…", "airports": "…"},   // selection rules in German, quotable in the UI
+  "road_classes": [{"id": "autobahn", "name": "Autobahn"}, {"id": "major", "name": "Fernstraße"}],
+  "rail_tiers": [{"id": "main", "name": "Hauptstrecke"}, {"id": "secondary", "name": "Nebenstrecke"}],
+  "hubs": {"L": "…", "M": "…", "S": "…", "N": "…"},   // airport classes by passengers, profile.airport_classes
+  "roads": [[3721, 3722, 0, "A 7"]],   // [cell a, cell b, class index, route name or null]; a < b, neighbours, unique pair
   "rail": [[3721, 3845, 0]],            // [a, b, tier index]; a < b, neighbours, unique pair
-  "ports": [{"id": "2031", "name": "Houston Port Authority", "type": "coastal|great_lakes|inland", "rank": 1,
-             "tons": 309531236, "domestic": …, "foreign": …, "imports": …, "exports": …, "year": 2023,   // short tons
-             "x": …, "y": …, "cell": 9123, "county": "48201", "cbsa": "26420", "state": "TX"}],     // sorted by rank
-  "airports": [{"id": "ATL", "name": "Hartsfield/Jackson Atlanta International", "city": "Atlanta", "hub": "L|M|S|N|null",
-                "enplanements": 51459786, "enplanements_prev": 52511402, "cargo_lbs": 2864017498 | null, "year": 2025,
-                "x": …, "y": …, "cell": …, "county": …, "cbsa": …, "state": "GA"}]   // sorted by enplanements, desc
+  "ports": [{"id": "DEHAM", "name": "Hamburg", "type": "see", "rank": 1,
+             "tons": 1.0e8, "inward": 6.0e7, "outward": 4.0e7, "year": 2024,     // metric tonnes; inward/outward may be null
+             "x": …, "y": …, "cell": 9123, "county": "DE600", "cbsa": "…", "state": "HH"}],   // sorted by rank (tons, desc)
+  "ports_unmapped": [{"id": "DELBC", "name": "Lübeck", "tons": 1.58e7, "rank": 5,
+                      "reason": "no_coordinate|no_land_cell"}],   // sea ports of the table not on the map, by rank
+  "airports": [{"id": "EDDF", "iata": "FRA", "name": "Flughafen Frankfurt Main", "city": "Frankfurt am Main", "hub": "L|M|S|N",
+                "passengers": 6.0e7, "passengers_prev": 5.9e7, "cargo_t": 2.0e6, "year": 2024,   // each may be null
+                "x": …, "y": …, "cell": …, "county": …, "cbsa": …, "state": "HE"}]   // sorted by passengers, desc
 }
 ```
 
-* **Links** join **neighbouring** cells, at least one end on US land (`owner >= 0`) and neither end foreign land
-  (`owner == -2`). Each line is sampled every 4 km, gaps are filled by a hex line walk, and a cell the line only clips
-  at a corner is dropped (so a road along a row boundary does not zigzag). A pair appears once, with its best class
-  (an Interstate link is never also a major link). Rail samples inside Canada or Mexico are dropped.
-* **Road classes**: 0 = every NE road with `level == "Interstate"`; 1 = other roads at NE scale rank ≤ 6 plus
-  expressways typed "Major Highway"/"Beltway". Route names: `I-95`, `US 101`, or the NE name for state roads; where
-  several routes share a link the lowest number wins. **Rail tiers**: 0 = NE scale rank ≤ 5, 1 = 6–7.
-  Natural Earth road and rail work is map art, not statistics (older alignment, about half the real rail network).
-* **Ports**: USACE principal ports in the lower 48 (port-area centroid; long river ports are approximate). **Airports**:
-  every primary airport (`hub` L/M/S/N) plus every airport in FAA's all-cargo table (`hub` null if not primary),
-  placed by FAA id with the NASR airport master. `enplanements` null when the airport is only in the cargo table;
-  `cargo_lbs` (all-cargo landed weight) null when it is not in the cargo table (not zero cargo).
-* A site's `cell` is the US land cell at its point, else the nearest within 2 hexes; `x`/`y` stay the true position (a
-  port's may be on water). `county`/`cbsa` come from that cell's centre county (OMB delineation, cities.json ids only).
-  Tons and pounds are as published (short tons, landed lbs).
+(The figures above only show the shape.)
+
+* **Links** join **neighbouring** cells, at least one end on land of the area (`owner >= 0`) and neither end foreign land
+  (`owner == -2`). Each line is sampled at a step proportional to the hex radius, gaps are filled by a hex line walk, and
+  a cell the line only clips at a corner is dropped. A pair appears once, with its best class (an Autobahn link is never
+  also a major link). Rail samples outside the area are dropped. **Water ends** (P10d, `rules.roads` and `rules.rail`): a
+  link into a water cell stays only when the line crosses that cell between two land cells (bridge, causeway, shore road
+  across a bay or lake hex); a line that ends in a water cell (ferry pier, harbour, an island without a land hex) loses
+  that link. `de`: 4 road and 3 rail links dropped (Fehmarn, Sassnitz, Rostock harbour, Norddeich); 2 road and 4 rail
+  crossings stay (Bodensee shore, Weser near Bremerhaven). The check counts links with a water end (NOTE) and names any
+  dead end. A sample abroad splits the line there; P10d measured the case of a single such sample between two German
+  samples: one occurrence (A 3 at Emmerich), both neighbours in the same hex, so no link is lost and the rule stays.
+* **Road classes**: 0 `autobahn`, 1 `major` (Bundesstraßen and other major roads). The rule over the Natural Earth
+  attributes is fixed by P7 after inspecting the German features and published in `rules.roads`; route names are
+  `A 7`, `B 1` (not `I-95`). Natural Earth road and rail work is map art, not statistics.
+* **Ports**: only **sea ports** from `mar_go_aa` (`type: "see"`); inland ports such as Duisburg are not in that table
+  and are missing in A1 (the rule says so). Tonnes are metric (Eurostat THS_T × 1000). `rank` counts over **all** sea
+  ports of the table (52 in `de`), so the mapped `ports` have gaps in `rank` where a port is in `ports_unmapped`: a port
+  without a coordinate (`reason: "no_coordinate"`, e.g. Lübeck, Brunsbüttel) or without a land cell within 2 hexes
+  (`"no_land_cell"`). `de`: 32 mapped, 20 unmapped; the check lists the unmapped ones with their tonnes (NOTE).
+* **Airports**: Eurostat airports with passengers (`avia_paoa`) and freight (`avia_gooa`); `id` = ICAO code, `iata` may
+  be null. `name` is the source name made German with the prefix „Flughafen“ („Frankfurt Main Airport“ → „Flughafen
+  Frankfurt Main“); `city` is the town, English exonyms replaced („Cologne“ → „Köln“). `hub` from `profile.airport_classes` by passengers per year: `L` ≥ 10 million, `M` ≥ 2 million, `S` ≥ 200,000,
+  `N` ≥ 1. `passengers` null when only freight is published; `cargo_t` null when no freight is published (not zero).
+* A site's `cell` is the land cell at its point, else the nearest within 2 hexes; `x`/`y` stay the true position (a
+  port's may be on water). `county`/`cbsa` come from that cell's centre county (cities.json ids only).
 
 ### trade.json (eager)
+
+**in Profil `de` abgeschaltet (A1).** The module is in `profile.disabled` and is not built; the text below is the
+v2 contract, unchanged, and applies again when a later section ports it.
 
 Freight "trade routes" between FAF5 zones (`faf5`), domestic flows only (`trade_type` 1), newest FAF year. Built by
 `pipeline/build/trade.py` (after infrastructure, whose road links the drawn paths follow). About 70 kB.
@@ -551,6 +920,9 @@ Freight "trade routes" between FAF5 zones (`faf5`), domestic flows only (`trade_
   FAF publishes them; say so in the UI. Pipeline-dominated routes (crude, gas) are real and should get their own style.
 
 ### military.json (eager)
+
+**in Profil `de` abgeschaltet (A1).** The module is in `profile.disabled` and is not built; the text below is the
+v2 contract, unchanged, and applies again when a later section ports it.
 
 Built by `pipeline/build/military.py` from `mirta` (`sources/mirta.py`), `dmdc_personnel` (`sources/dmdc.py`),
 `oldcc_spending` (`sources/oldcc.py`) and `acs_5yr`. About 280 kB (mostly installations).
@@ -631,6 +1003,9 @@ Built by `pipeline/build/military.py` from `mirta` (`sources/mirta.py`), `dmdc_p
 
 ### wonders.json (eager)
 
+**in Profil `de` abgeschaltet (A1).** The module is in `profile.disabled` and is not built; the text below is the
+v2 contract, unchanged, and applies again when a later section ports it.
+
 Built by `pipeline/build/wonders.py` from `nps_boundaries` (`sources/nps.py`), `nps_visits`, `ipeds`, `herd`
 (`sources/nsf_herd.py`) and `nhl_landmarks` (`sources/nrhp_nhl.py`). About 20 kB, 52 wonders.
 
@@ -680,6 +1055,9 @@ Built by `pipeline/build/wonders.py` from `nps_boundaries` (`sources/nps.py`), `
 
 ### disasters.json (lazy)
 
+**in Profil `de` abgeschaltet (A1).** The module is in `profile.disabled` and is not built; the text below is the
+v2 contract, unchanged, and applies again when a later section ports it.
+
 Built by `pipeline/build/disasters.py` from the sources `fema_declarations` (`pipeline/sources/openfema.py`) and
 `noaa_billions` (`pipeline/sources/noaa_billion.py`). About 160 kB.
 
@@ -721,14 +1099,22 @@ the counties.json column and this file, so the three always agree.
 
 ## sources.json
 
-A list of `{id, title, publisher, homepage, license, description, used_for, vintage, files: [{file, url, retrieved, sha256, bytes}]}`.
+A list of `{id, title, publisher, homepage, license, description, used_for, vintage, files: [{file, url, retrieved, sha256, bytes}]}`,
+one entry per **active** source (sources in `profile.disabled_sources` are not listed); texts in German.
 `files` lists only files the latest `process()` used (`_files`), or every manifest entry if the source didn't say. A file
 saved by `download_prefix()` has a `partial` note in the manifest, and its `sha256`/`bytes` describe the saved part.
 
 ## Browser module boundaries (web/js)
 
-* `world.js`: `prepareWorld(world, cities, extras) → w` with `w.grid`, `w.raw`, `w.stateColor[]`, `w.cityByCell: Map<cell, city>`;
+* `world.js`: `prepareWorld(world, cities, extras) → w` with `w.grid`, `w.raw`, `w.stateColor[]`, `w.cityByCell: Map<cell, city>`,
+  and `w.profile = world.profile ?? null`: every web module reads profile values (disabled
+  modules, terms, camera and banner thresholds) only there. The one second list in the JS is `DEFAULT_TERMS` in `i18n.js`
+  (the eight area terms, the fallback until `setTerms(world.profile.terms)` runs, and for keys a profile leaves out);
   `applyLens(w, lens, band = null)` sets `w.colors`/`w.rgb`; exports `WATER = -1`, `FOREIGN = -2`.
+* `i18n.js` (text layer): `t(key, vars)`, `setTerms(world.profile.terms)` once after loading, `term(key)` for the area
+  terms (`l1`, `l1s`, `l3`, `l3s`, `metro`, `metros`, `nation`, `code`), German number formats `nf`, `nfCompact`, `nfEur`,
+  `fix(v, d)`. Dictionaries `i18n/de.js` (core) and `i18n/de_ui.js` (panels); a key lives in
+  one of them only. `format.js` keeps its export names (`money` and `yieldValue({unit: "eur"})` print euros).
 * `camera.js`: `Camera` with `fit()`, `toScreen()`, `toWorld()`, `zoomAt()`, `panBy()`, `centerOn()`, `flyTo(x, y, scale, ms)`,
   `step(dt) → bool stillMoving`, `view()`.
 * `render/*`: map drawing and banners. `main.js` owns input, state and wiring. `ui/*` owns DOM panels.
@@ -743,15 +1129,17 @@ saved by `download_prefix()` has a `partial` note in the manifest, and its `sha2
 ## Browser extension API (window.__app; main.js "extension API", app/api.js)
 
 Extensions live in `web/js/ext/<name>/index.js` and export `install(app)`; `ext/index.js` loads `cityView`, `advisors` and
-`layers` (roads, rail, forts, ports, airports, wonders and trade routes). The API:
+`layers` (roads, rail, forts, ports, airports, wonders and trade routes), except those in `world.json.profile.disabled`:
+in profile `de` only `layers` with roads, rail, ports and airports. The API:
 
 **Data.**
 * `app.data.<name>`: the core files (`world`, `cities`, `states`, `nation`, `lenses`, `resources`, `sources`) are loaded
   before anything runs. Optional files: `undefined` until loaded, `null` when missing (404) or invalid.
 * `app.loadData(name) → Promise<data | null>`: loads `data/<name>.json` once (cached promise; later calls return the same
-  promise) and sets `app.data[name]`. Emits `"data"` `{name, data}` when it arrives. `infrastructure`, `military`,
-  `wonders`, `trade` are requested automatically right after the first frame; `citizens`, `districts`, `disasters` (and
-  `counties`) only when something calls `loadData`. `app.loadCounties()` = `app.loadData("counties")`.
+  promise) and sets `app.data[name]`. Emits `"data"` `{name, data}` when it arrives. `infrastructure` is requested
+  automatically right after the first frame (in v2 also `military`, `wonders`, `trade`); `counties` (and in v2
+  `citizens`, `districts`, `disasters`) only when something calls `loadData`. Files of modules in
+  `profile.disabled` are not requested. `app.loadCounties()` = `app.loadData("counties")`.
 
 **Static map layers** (art that belongs in the cached map, drawn once per cache render):
 
@@ -803,9 +1191,10 @@ added after load are set from it, and ids whose extension has not loaded yet sta
 `[{id, label, on}]`. `app.ui.setMapToggle(id, on) → bool` switches one from code exactly as the menu would (redraw,
 hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle has that id (yet).
 
-**URL.** Core keys: `lens`, `city` (CBSA id), `state`, `at`, plus extension keys (`advisor`, `layers`, ...).
-* `#state=` accepts a FIPS code (`48`, `6`), a postal code (`TX`, `tx`) or a state name; a link keeps the form it
-  was opened with.
+**URL.** Core keys: `lens`, `city` (a cities.json id: metro code `DE001MC` or NUTS 3 code), `state`, `at`, plus
+extension keys (`layers`, ...; `advisor` belongs to a switched-off extension).
+* `#state=` accepts the NUTS 1 code (`DE2`, `de2`), the ISO abbr (`BY`, `by`) or the state name (`Bayern`); a link keeps
+  the form it was opened with.
 * `at=x,y,z`: `x`, `y` = the map-km point at the centre of the screen (rounded), and `z` = **log2(camera scale ÷
   home-fit scale)**, the zoom relative to the "whole country fits" view: `0` = home framing, `1` = twice as close,
   negative = zoomed out past it. It is relative so a link frames the same area on any screen size; it is *not* the
@@ -825,10 +1214,12 @@ hash), e.g. an advisor's "show roads, rail and forts" button; false if no toggle
   `{kind: "fort"|"range"|"port"|"airport"|"wonder"|"route", data}` (route items: `data.route` with `a`/`b`); the
   advisors rely on that shape for map-to-dashboard links, so keep it.
 
-**Who reads which fields.** The advisors read every counties.json column after `cell`, military.json `states`, districts.json
-`cities` and `counties`, and citizens.json `cities`; the City View reads citizens.json, districts.json, military.json
-`cities`, trade.json zones and infrastructure.json `cbsa`. Update `web/js/ext/advisors` and `web/js/ext/cityView`
-when renaming a field in those files.
+**Who reads which fields.** (Both readers are switched off in profile `de`.) The advisors read every counties.json column
+after `cell`, military.json `states`, districts.json `cities` and `counties`, and citizens.json `cities`; the City View
+reads citizens.json, districts.json, military.json `cities`, trade.json zones and infrastructure.json `cbsa`. Update
+`web/js/ext/advisors` and `web/js/ext/cityView` when renaming a field in those files.
 
-**Lenses.** Legend ticks print numbers only (plus short units: %, $, min, /km²); a longer `unit` is printed once under
-the ticks, so keep `unit` a plain phrase ("adherents per 100 residents"), not part of the number. `lens.note` is shown in the legend; `format: "category"` lenses get a swatch legend (see lenses.json).
+**Lenses.** Legend ticks print numbers only (plus short units: %, €, min, /km²), in German number format; a longer
+`unit` is printed once under the ticks, so keep `unit` a plain phrase ("Übernachtungen je Einwohner"), not part of the
+number. The legend always shows `lens.note` and also the lens `resolution`;
+`format: "category"` lenses get a swatch legend (see lenses.json).

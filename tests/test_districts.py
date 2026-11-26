@@ -5,6 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from disabled import skip_if_disabled
+
+skip_if_disabled("districts")
+
 from pipeline.build import districts as D
 
 OWNS = [1, 2, 3, 5]

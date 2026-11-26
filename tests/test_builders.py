@@ -55,7 +55,13 @@ class PlanningTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
-        for p in (mock.patch.object(cli, "INTERIM", root / "interim"), mock.patch.object(cli, "WEB_DATA", root / "web")):
+        core = root / "core"
+        core.mkdir()
+        (core / "profile.py").write_text("X = 1\n")
+        (core / "geo.py").write_text("Y = 1\n")
+        self.core = core
+        for p in (mock.patch.object(cli, "INTERIM", root / "interim"), mock.patch.object(cli, "WEB_DATA", root / "web"),
+                  mock.patch.object(cli, "CORE_DIR", core)):
             p.start()
             self.addCleanup(p.stop)
         self.addCleanup(self.tmp.cleanup)
@@ -115,7 +121,7 @@ class PlanningTest(unittest.TestCase):
         self.assertEqual(cli.helper_files(self.code / "b.py"), {self.code / "b.py"})
 
     def test_staleness(self):
-        for f in self.code.iterdir():
+        for f in [*self.code.iterdir(), *self.core.iterdir()]:
             os.utime(f, (time.time() - 200, time.time() - 200))
         self.assertEqual(self._build(), ["a", "b", "c", "cat"])
         self.assertEqual(self._build(), ["cat"], "up to date; RUN_LAST always runs")
@@ -129,6 +135,29 @@ class PlanningTest(unittest.TestCase):
 
         cli.output_path("c.json").unlink()  # missing output
         self.assertEqual(self._build(["c"]), ["c"])
+
+    def test_core_change_makes_every_builder_stale(self):
+        """Schlussreview I6: the builders read thresholds from core/profile.py (and geometry from core/geo.py), which
+        their relative-import scan does not see. A newer core/*.py must make a builder stale; an older one must not."""
+        for f in [*self.code.iterdir(), *self.core.iterdir()]:
+            os.utime(f, (time.time() - 200, time.time() - 200))
+        self.assertEqual(self._build(), ["a", "b", "c", "cat"])
+        self.assertEqual(self._build(), ["cat"], "nothing changed: up to date")
+        for name in ("profile.py", "geo.py"):
+            p = self.core / name
+            os.utime(p, (time.time() + 100, time.time() + 100))
+            self.assertEqual(self._build(), ["a", "b", "c", "cat"], f"{name} newer than the outputs")
+            os.utime(p, (time.time() - 300, time.time() - 300))
+            self.assertEqual(self._build(force=True), ["a", "b", "c", "cat"])  # rebuild with fresh outputs
+            self.assertEqual(self._build(), ["cat"], f"{name} older again: up to date")
+
+    def test_core_files_lists_the_core_modules(self):
+        self.assertEqual(cli.core_files(), {self.core / "profile.py", self.core / "geo.py"})
+
+    def test_real_core_dir_is_the_packages_core(self):
+        with mock.patch.object(cli, "CORE_DIR", Path(cli.__file__).parent / "core"):
+            names = {p.name for p in cli.core_files()}
+        self.assertTrue({"profile.py", "geo.py", "hexgrid.py", "nuts.py"} <= names, names)
 
     def test_missing_input_is_stale(self):
         cli.output_path("src1").unlink()
