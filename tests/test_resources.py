@@ -41,14 +41,14 @@ def plant(id, col, row, fuels, source="mastr", name=None, operator=None, offshor
 def run(plants, water=(), prof=None):
     prof = prof or profile.get()
     place = resources.Placer(world(water))
-    return resources.power_plants(place, plants, resources.thresholds(prof), prof.offshore_rings)
+    return resources.power_plants(place, plants, resources.thresholds(prof))
 
 
 class TypesTest(unittest.TestCase):
     def test_types_ids_and_internal_fields(self):
         self.assertEqual([t["id"] for t in resources.TYPES],
                          ["hydro", "coal_plant", "gas_plant", "oil_plant", "pumped_storage", "geothermal", "wind",
-                          "solar", "battery", "biomass"])
+                          "wind_offshore", "solar", "battery", "biomass"])
         self.assertNotIn("nuclear", resources.BY_ID)  # keine Kernkraft: 0 Einheiten in Betrieb
 
     def test_thresholds_from_profile(self):
@@ -109,12 +109,12 @@ class NamesTest(unittest.TestCase):
         self.assertEqual(resources.group_name([m("Alta Wind V", 300), m("Alta Wind X", 200), m("Anderer Park", 50)]),
                          "Alta Wind")
         self.assertEqual(resources.group_name([m("Kraftwerk Mitte", 498), m("Kraftwerk Süd", 410)]),
-                         "Kraftwerk Mitte (+1)")
+                         "Kraftwerk Mitte u. a.")
 
     def test_group_name_adds_the_operator_to_an_all_purpose_name(self):
         lead = ({"name": "Süd", "operator": "SWM Services GmbH"}, {"mw": 128}, 0, 0)
         self.assertEqual(resources.group_name([lead, ({"name": "Anderes Werk", "operator": None}, {"mw": 98}, 0, 0)]),
-                         "Süd, SWM Services (+1)")
+                         "Süd, SWM Services u. a.")
         self.assertEqual(resources.group_name([({"name": "Süd", "operator": None}, {"mw": 1}, 0, 0)]), "Süd")
 
     def test_german_number_output(self):
@@ -202,24 +202,52 @@ class PowerPlantsTest(unittest.TestCase):
         self.assertNotIn("None", wind["detail"])
         self.assertEqual({i["source"] for i in items}, {"opsd", "mastr"})
 
-    def test_offshore_lands_on_the_nearest_coast_cell(self):
+    def test_offshore_park_stands_on_its_own_water_cell_as_its_own_type(self):
         water = [(c, r) for c in range(10) for r in range(0, 4)]  # Nordsee oben
-        offshore = plant("O", 4, 1, {"wind": 400}, offshore=True)  # 3 Reihen vor dem Land
-        items, dropped = run([offshore], water=water)
-        self.assertEqual(len(items), 1)
+        items, dropped = run([plant("O", 4, 1, {"wind": 400}, offshore=True), plant("L", 4, 6, {"wind": 80})], water=water)
+        sea = next(i for i in items if i["type"] == "wind_offshore")
+        self.assertEqual((sea["cell"], sea["value"]), (GRID.index(4, 1), 400))  # nicht an Land verschoben
+        self.assertEqual(world(water)["owner"][sea["cell"]], -1)
+        self.assertIn("auf See", sea["detail"])
+        self.assertEqual([i["type"] for i in items if i["type"] != "wind_offshore"], ["wind"])  # Land bleibt "wind"
         self.assertEqual(dropped["offshore"], 0)
-        self.assertEqual(world(water)["owner"][items[0]["cell"]], 0)  # eine Landzelle
-        self.assertIn("auf See", items[0]["detail"])
 
-    def test_offshore_beyond_reach_is_dropped_and_counted(self):
-        water = [(c, r) for c in range(10) for r in range(0, 9)]
-        far = plant("O", 4, 0, {"wind": 400}, offshore=True)
-        prof = dataclasses.replace(profile.get(), offshore_reach_km=20.0)  # 2 Ringe
-        items, dropped = run([far], water=water, prof=prof)
-        self.assertEqual(items, [])
-        self.assertEqual(dropped["offshore"], 1)
-        items, dropped = run([far], water=water)  # 10 Ringe reichen
-        self.assertEqual((len(items), dropped["offshore"]), (1, 0))
+    def test_offshore_park_not_on_a_water_cell_is_dropped_and_counted(self):
+        water = [(c, r) for c in range(10) for r in range(0, 4)]
+        items, dropped = run([plant("A", 4, 6, {"wind": 400}, offshore=True)], water=water)  # Zelle ist Land
+        self.assertEqual((items, dropped["offshore"]), ([], 1))
+        outside = dict(plant("B", 4, 1, {"wind": 400}, offshore=True), lon=-20.0, lat=40.0)  # außerhalb des Gitters
+        items, dropped = run([outside], water=water)
+        self.assertEqual((items, dropped["offshore"]), ([], 1))
+
+    def test_offshore_plant_shows_only_its_wind_not_other_fuels(self):
+        water = [(c, r) for c in range(10) for r in range(0, 4)]
+        items, _ = run([plant("O", 4, 1, {"wind": 400, "battery": 100}, offshore=True)], water=water)
+        self.assertEqual([i["type"] for i in items], ["wind_offshore"])
+
+    def test_locate_gives_offshore_neither_state_nor_city(self):
+        water = [(c, r) for c in range(10) for r in range(0, 4)]
+        items, _ = run([plant("O", 4, 1, {"wind": 400}, offshore=True)], water=water)
+        resources.locate(items, world(water), [{"id": "DE001MC", "counties": ["DE111"]}])
+        w = world(water)
+        w["county"][items[0]["cell"]] = -1
+        resources.locate(items, w, [{"id": "DE001MC", "counties": ["DE111"]}])
+        self.assertEqual((items[0]["state"], items[0]["cbsa"]), (None, None))
+
+    def test_detail_names_the_largest_plants_of_a_bundle(self):
+        plants = [plant(f"P{i}", 4, 4, {"wind": 10 + i}, name=f"Windpark Nord {i}") for i in range(8)]
+        items, _ = run(plants)
+        (it,) = items
+        self.assertEqual(it["name"], "Nord 7 u. a.")  # größte Anlage; "Nord" allein ist als Projektname zu allgemein
+        self.assertIn("8 Anlagen: Nord 7 17 MW, Nord 6 16 MW, Nord 5 15 MW, Nord 4 14 MW, Nord 3 13 MW und 3 weitere (33 MW)",
+                      it["detail"])
+
+    def test_detail_merges_the_machines_of_one_plant(self):
+        items, _ = run([plant("A", 4, 4, {"pumped_storage": 227.5}, name="KW Wehr MS B9"),
+                        plant("B", 4, 4, {"pumped_storage": 227.5}, name="KW Wehr MS B10"),
+                        plant("C", 4, 4, {"pumped_storage": 100}, name="Anderes Werk")])
+        self.assertTrue(items[0]["detail"].startswith("3 Anlagen: KW Wehr 455 MW, Anderes Werk 100 MW"))
+        self.assertEqual(items[0]["name"], "KW Wehr u. a.")
 
     def test_plant_on_land_in_the_sea_cell_with_no_land_in_ring_one_is_dropped(self):
         water = [(c, r) for c in range(10) for r in range(0, 9)]
@@ -227,11 +255,11 @@ class PowerPlantsTest(unittest.TestCase):
         self.assertEqual((items, dropped["land"]), ([], 1))
 
     def test_settle_puts_points_off_their_cell_on_its_centre(self):
-        water = [(c, r) for c in range(10) for r in range(0, 4)]
-        items, _ = run([plant("O", 4, 1, {"wind": 400}, offshore=True)], water=water)
-        moved = resources._settle(items, GRID)
-        self.assertEqual(moved, 1)
-        self.assertEqual(GRID.cell_at(items[0]["x"], items[0]["y"]), items[0]["cell"])
+        cx, cy = GRID.center(4, 4)
+        items = [{"cell": GRID.index(4, 4), "x": cx + 0.04, "y": cy}, {"cell": GRID.index(4, 4), "x": cx + 50, "y": cy}]
+        self.assertEqual(resources._settle(items, GRID), 1)
+        self.assertEqual((items[0]["x"], items[1]["x"]), (round(cx + 0.04, 1), round(cx, 1)))
+        self.assertEqual(GRID.cell_at(items[1]["x"], items[1]["y"]), GRID.index(4, 4))
 
 
 class LocateSummaryTest(unittest.TestCase):
@@ -260,9 +288,16 @@ class LocateSummaryTest(unittest.TestCase):
 
 
 class TypeDocsTest(unittest.TestCase):
+    WATER = [(c, r) for c in range(10) for r in range(0, 2)]
+
     def setUp(self):
         self.plants, _ = resources.load_plants(SOURCES)
-        self.types = {t["id"]: t for t in resources.build_types(profile.get(), resources.thresholds(), SOURCES, self.plants)}
+        self.plants += [plant("OW", 4, 0, {"wind": 300}, offshore=True),  # Park auf See, Wasserhex
+                        plant("W2", 6, 6, {"wind": 30})]  # unter der Bündelschwelle (51 MW)
+        self.items, _ = run(self.plants, water=self.WATER)
+        resources.locate(self.items, world(self.WATER), [{"id": "DE001MC", "counties": ["DE111"]}])
+        self.types = {t["id"]: t for t in resources.build_types(profile.get(), resources.thresholds(), SOURCES,
+                                                                self.plants, self.items)}
 
     def test_all_types_with_source_and_vintage_even_without_sites(self):
         self.assertEqual(list(self.types), [t["id"] for t in resources.TYPES])
@@ -270,23 +305,53 @@ class TypeDocsTest(unittest.TestCase):
             self.assertIn(t["source"], ("mastr", "opsd"))
             self.assertRegex(t["vintage"], r"Stand \d{4}-\d{2}-\d{2}")
             self.assertNotIn("fuel", t)
+            self.assertNotIn("offshore", t)
         self.assertEqual(self.types["wind"]["vintage"], "MaStR, Stand 2026-11-26")
         self.assertEqual(self.types["coal_plant"]["vintage"], "OPSD, Stand 2020-10-01")
 
-    def test_coverage_names_mapped_and_in_operation_separately(self):
-        wind = self.types["wind"]
-        self.assertEqual(wind["in_operation"], {"mw": 1000.0, "units": 100, "source": "mastr", "vintage": "MaStR, Stand 2026-11-26"})
-        self.assertEqual(wind["mapped"]["mw"], 990.5)
-        self.assertEqual(wind["mapped"]["plants"], 40)
-        self.assertIsNone(self.types["solar"]["mapped"])  # in den Test-Statistiken nicht geführt
+    def test_three_stages_are_separate_and_named(self):
+        wind, sea = self.types["wind"], self.types["wind_offshore"]
+        self.assertEqual((wind["in_operation"]["mw"], wind["in_operation"]["units"]), (1000.0, 100))
+        self.assertEqual((wind["mapped"]["mw"], wind["mapped"]["plants"]), (90.0, 2))  # W1 60 + W2 30 (ohne See)
+        self.assertEqual((wind["shown"]["mw"], wind["shown"]["sites"]), (60, 1))  # W2 liegt unter der Schwelle
+        self.assertEqual((sea["mapped"]["mw"], sea["mapped"]["plants"]), (300.0, 1))
+        self.assertEqual((sea["shown"]["mw"], sea["shown"]["sites"]), (300, 1))
+        self.assertIn("Wind an Land und auf See zusammen", wind["in_operation"]["scope"])
+        self.assertEqual(sea["in_operation"]["mw"], 1000.0)  # das MaStR trennt die Bundessumme nicht
+        for stage in (wind["in_operation"], wind["mapped"], wind["shown"]):
+            self.assertTrue(stage["label"])
+        self.assertIsNone(self.types["hydro"]["mapped"])
         self.assertIsNone(self.types["hydro"]["in_operation"])
-        self.assertIn("990 MW von 1.000 MW", wind["description"])
+        self.assertEqual(self.types["hydro"]["shown"]["sites"], 0)
+
+    def test_shown_never_exceeds_mapped_and_mapped_never_the_federal_total(self):
+        for t in self.types.values():
+            if t["mapped"]:
+                self.assertLessEqual(t["shown"]["mw"], t["mapped"]["mw"], t["id"])
+            if t["mapped"] and t["in_operation"] and t["mapped"]["source"] == t["in_operation"]["source"]:
+                self.assertLessEqual(t["mapped"]["mw"], t["in_operation"]["mw"], t["id"])
+        # OPSD (2020) und MaStR (heute) sind verschiedene Stände: bei Kohle darf `mapped` über `in_operation` liegen
+        self.assertNotEqual(self.types["coal_plant"]["mapped"]["source"], self.types["coal_plant"]["in_operation"]["source"])
+
+    def test_shown_equals_the_national_summary(self):
+        summary = resources.summarize(self.items, list(self.types.values()))["national"]
+        for tid, t in self.types.items():
+            self.assertEqual((t["shown"]["sites"], t["shown"]["mw"]), (summary[tid]["count"], summary[tid]["value"]), tid)
+
+    def test_description_names_the_shown_power_and_says_the_rest_is_below_the_threshold(self):
+        d = self.types["wind"]["description"]
+        self.assertIn("Bundesweit sind 1.000 MW (Wind an Land und auf See zusammen) in Betrieb", d)
+        self.assertIn("davon haben 90 MW eine veröffentlichte Koordinate", d)
+        self.assertIn("Als Symbol gezeigt werden 60 MW in 1 Standort", d)
+        self.assertIn("liegt unter der Schwelle von 51 MW", d)
+        self.assertIn("Wasserhex", self.types["wind_offshore"]["description"])
+        self.assertIn("Als Symbol gezeigt wird nichts", self.types["solar"]["description"])
 
     def test_conventional_types_carry_the_2020_caveat_and_todays_federal_value(self):
         coal = self.types["coal_plant"]
         self.assertEqual(coal["in_operation"]["mw"], 2900.0)  # Stein + Braun laut MaStR
         self.assertEqual(coal["mapped"]["mw"], 800.0)
-        self.assertIn("Stand 2020-10-01", coal["description"])
+        self.assertIn("In den Quelldaten (OPSD, Stand 2020-10-01): 800 MW", coal["description"])
         self.assertIn("2.900 MW Kohle in Betrieb", coal["description"])
         self.assertIn("Steinkohle 1.500", coal["description"])
         self.assertIn("seither stillgelegt", coal["description"])
@@ -298,7 +363,6 @@ class TypeDocsTest(unittest.TestCase):
     def test_descriptions_state_thresholds_and_never_call_the_mapped_sum_the_stock(self):
         self.assertIn("ab 500 MW", self.types["coal_plant"]["description"])
         self.assertIn("mindestens 51 MW", self.types["wind"]["description"])
-        self.assertIn("10 Hexfelder", self.types["wind"]["description"])
         for t in self.types.values():
             self.assertNotIn("Gesamtbestand", t["description"])
             self.assertNotRegex(t["description"], r"\b(?:the|plant|and)\b")  # keine englischen Reste
@@ -320,7 +384,7 @@ class BuildTest(unittest.TestCase):
                     mock.patch("builtins.print"):
                 resources.build()
         doc = wrote["resources.json"]
-        self.assertEqual(len(doc["types"]), 10)
+        self.assertEqual(len(doc["types"]), 11)
         self.assertIn("MaStR, Stand 2026-11-26", doc["vintage"])
         self.assertIn("OPSD, Stand 2020-10-01", doc["vintage"])
         self.assertEqual(sorted(i["type"] for i in doc["items"]), ["coal_plant", "wind"])
@@ -331,18 +395,26 @@ class BuildTest(unittest.TestCase):
 
 
 class CheckTest(unittest.TestCase):
-    def check(self, doc):
+    def check(self, doc, owner=None):
         with tempfile.TemporaryDirectory() as tmp:
             if doc is not None:
                 (Path(tmp) / "resources.json").write_text(json.dumps(doc))
+            if owner is not None:
+                (Path(tmp) / "world.json").write_text(json.dumps({"owner": owner}))
             return resources.check(Path(tmp))
 
-    def doc(self, vintage="MaStR, Stand 2026-11-26; OPSD, Stand 2020-10-01 (Kohle, Gas, Öl)", **types):
+    def doc(self, vintage="MaStR, Stand 2026-11-26; OPSD, Stand 2020-10-01 (Kohle, Gas, Öl)"):
+        v = "MaStR, Stand 2026-11-26"
         return {"vintage": vintage,
-                "types": [{"id": "wind", "source": "mastr", "vintage": "MaStR, Stand 2026-11-26",
-                           "in_operation": {"mw": 1000}, "mapped": {"mw": 900}},
-                          {"id": "biomass", "source": "mastr", "vintage": "MaStR, Stand 2026-11-26"}],
-                "items": [{"type": "wind", "source": "mastr", "name": "A"}]}
+                "types": [{"id": "wind", "source": "mastr", "vintage": v, "in_operation": {"mw": 1000, "source": "mastr"},
+                           "mapped": {"mw": 900, "source": "mastr"}, "shown": {"mw": 600, "sites": 3}},
+                          {"id": "wind_offshore", "source": "mastr", "vintage": v},
+                          {"id": "biomass", "source": "mastr", "vintage": v}],
+                "items": [{"type": "wind", "source": "mastr", "name": "A", "cell": 1, "state": "NI", "cbsa": "DE001MC"},
+                          {"type": "wind_offshore", "source": "mastr", "name": "S", "cell": 0, "state": None, "cbsa": None}]}
+
+    def fails(self, rows):
+        return [r[1] for r in rows if r[0] == "FAIL"]
 
     def test_missing_file_is_a_note(self):
         self.assertEqual(self.check(None), [("NOTE", "resources.json fehlt")])
@@ -350,40 +422,65 @@ class CheckTest(unittest.TestCase):
     def test_vintage_with_a_date_passes(self):
         rows = self.check(self.doc())
         self.assertIn(("PASS", "Datenstand im vintage: MaStR, Stand 2026-11-26; OPSD, Stand 2020-10-01 (Kohle, Gas, Öl)"), rows)
-        self.assertFalse([r for r in rows if r[0] == "FAIL"])
+        self.assertEqual(self.fails(rows), [])
 
     def test_vintage_without_a_date_or_stand_fails(self):
-        self.assertEqual([r[0] for r in self.check(self.doc(vintage="aktuell")) if r[0] == "FAIL"], ["FAIL"])
-        self.assertEqual([r[0] for r in self.check(self.doc(vintage=5)) if r[0] == "FAIL"], ["FAIL"])
-        self.assertFalse([r for r in self.check(self.doc(vintage="Stand 2026")) if r[0] == "FAIL"])
+        self.assertEqual(len(self.fails(self.check(self.doc(vintage="aktuell")))), 1)
+        self.assertEqual(len(self.fails(self.check(self.doc(vintage=5)))), 1)
+        self.assertEqual(self.fails(self.check(self.doc(vintage="Stand 2026"))), [])
 
-    def test_file_without_vintage_key_is_only_a_note(self):
-        """Fassungen anderer Herkunft (etwa die Prüffixtur von pipeline.check) haben kein vintage: kein FAIL."""
+    def test_file_without_vintage_key_fails(self):
         d = self.doc()
         del d["vintage"]
-        rows = self.check(d)
-        self.assertIn(("NOTE", "resources.json hat kein vintage"), rows)
-        self.assertFalse([r for r in rows if r[0] in ("FAIL", "WARN")])
+        self.assertTrue(any("vintage" in m for m in self.fails(self.check(d))))
 
-    def test_type_without_sites_is_a_note_and_coverage_is_reported(self):
+    def test_type_without_sites_is_a_note_and_the_three_stages_are_reported(self):
         rows = self.check(self.doc())
         self.assertIn(("NOTE", "biomass: 0 Standorte"), rows)
-        self.assertTrue(any(r[0] == "NOTE" and "wind: kartiert 900 von 1.000 MW" in r[1] for r in rows))
+        self.assertTrue(any(r[0] == "NOTE" and "wind: in Betrieb 1.000 MW, mit Koordinate 900 MW, als Symbol gezeigt "
+                            "600 MW (3 Standorte); der Rest liegt unter der Bündelschwelle" in r[1] for r in rows))
+        self.assertFalse(any("85 %" in r[1] or "%" in r[1] for r in rows))
 
-    def test_item_without_source_is_not_judged(self):
+    def test_shown_above_mapped_or_mapped_above_the_same_sources_total_fails(self):
         d = self.doc()
-        del d["items"][0]["source"]
-        self.assertFalse([r for r in self.check(d) if r[0] == "FAIL"])
-
-    def test_item_with_the_wrong_source_fails(self):
+        d["types"][0]["shown"] = {"mw": 950, "sites": 3}
+        self.assertTrue(any("gezeigt" in m for m in self.fails(self.check(d))))
         d = self.doc()
-        d["items"][0]["source"] = "opsd"
-        self.assertTrue(any(r[0] == "FAIL" and "source" in r[1] for r in self.check(d)))
+        d["types"][0]["mapped"]["mw"] = 1200
+        self.assertTrue(any("mit Koordinate" in m for m in self.fails(self.check(d))))
+        d["types"][0]["mapped"]["source"] = "opsd"  # anderer Datenstand (Kohle: OPSD 2020 gegen MaStR heute): erlaubt
+        self.assertFalse(any("mit Koordinate" in m for m in self.fails(self.check(d))))
 
-    def test_type_with_an_undated_vintage_fails(self):
+    def test_type_without_source_or_vintage_fails(self):
+        d = self.doc()
+        del d["types"][2]["source"]
+        self.assertTrue(any("biomass" in m for m in self.fails(self.check(d))))
         d = self.doc()
         d["types"][0]["vintage"] = "aktuell"
-        self.assertTrue(any(r[0] == "FAIL" and "wind" in r[1] for r in self.check(d)))
+        self.assertTrue(any("wind" in m for m in self.fails(self.check(d))))
+
+    def test_item_without_source_or_with_the_wrong_one_fails(self):
+        d = self.doc()
+        del d["items"][0]["source"]
+        self.assertTrue(any("source" in m for m in self.fails(self.check(d))))
+        d = self.doc()
+        d["items"][0]["source"] = "opsd"
+        self.assertTrue(any("source" in m for m in self.fails(self.check(d))))
+
+    def test_offshore_on_water_and_all_others_on_land(self):
+        rows = self.check(self.doc(), owner=[-1, 0])
+        self.assertIn(("PASS", "Offshore-Symbole auf Wasser, alle anderen auf Land"), rows)
+        self.assertEqual(self.fails(rows), [])
+
+    def test_offshore_on_land_or_other_type_on_water_fails(self):
+        self.assertTrue(any("Offshore" in m for m in self.fails(self.check(self.doc(), owner=[0, 0]))))
+        self.assertTrue(any("wind auf Zelle 1" in m for m in self.fails(self.check(self.doc(), owner=[-1, -1]))))
+        d = self.doc()
+        d["items"][1]["state"] = "NI"  # Offshore hat kein Land
+        self.assertTrue(any("Offshore" in m for m in self.fails(self.check(d, owner=[-1, 0]))))
+
+    def test_missing_world_is_a_note(self):
+        self.assertIn(("NOTE", "world.json fehlt, Lage der Symbole (Wasser/Land) nicht geprüft"), self.check(self.doc()))
 
 
 if __name__ == "__main__":

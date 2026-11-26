@@ -44,12 +44,12 @@ SOURCES = ("mastr", "opsd")
 SOURCE_NAME = {"mastr": "MaStR", "opsd": "OPSD"}
 
 
-def _t(id, name, emoji, color, source, fuel, mode, key, icon=None):
+def _t(id, name, emoji, color, source, fuel, mode, key, icon=None, offshore=False):
     """Typ-Definition. `fuel` ist der Brennstoff in der Quelle, `mode` "site" (Einzelstandort mit `plant_min_mw`)
-    oder "cluster" (Ballung je Hexfeld mit `cluster_min_mw`), `key` der Schlüssel im Profil. Diese drei Felder
-    sind intern und stehen nicht in resources.json."""
+    oder "cluster" (Ballung je Hexfeld mit `cluster_min_mw`), `key` der Schlüssel im Profil, `offshore` ein Typ, der
+    auf seinem Wasser-Hexfeld steht. Diese Felder sind intern und stehen nicht in resources.json."""
     return {"id": id, "name": name, "category": "energy", "emoji": emoji, "icon": icon or f"r-{id}", "color": color,
-            "unit": "MW", "source": source, "fuel": fuel, "mode": mode, "key": key}
+            "unit": "MW", "source": source, "fuel": fuel, "mode": mode, "key": key, "offshore": offshore}
 
 
 TYPES = [
@@ -60,14 +60,28 @@ TYPES = [
     _t("pumped_storage", "Pumpspeicherkraftwerk", "🔄", "#2f7fb8", "mastr", "pumped_storage", "site", "pumped_storage"),
     _t("geothermal", "Geothermie", "♨️", "#d9534f", "mastr", "geothermal", "cluster", "geothermal"),
     _t("wind", "Windkraft", "🌬️", "#9fd8cb", "mastr", "wind", "cluster", "wind"),
+    _t("wind_offshore", "Windkraft auf See", "🌊", "#4f9fd0", "mastr", "wind", "cluster", "wind", icon="r-wind",
+       offshore=True),
     _t("solar", "Solarenergie", "☀️", "#ffc93c", "mastr", "solar", "cluster", "solar"),
     _t("battery", "Batteriespeicher", "🔋", "#7bc96f", "mastr", "battery", "cluster", "battery"),
     _t("biomass", "Biomasse", "🌱", "#8bb35a", "mastr", "bio", "cluster", "biomass"),
 ]
 RANK = {t["id"]: i for i, t in enumerate(TYPES)}
 BY_ID = {t["id"]: t for t in TYPES}
-INTERNAL = ("fuel", "mode", "key")
-FUEL_TYPE = {(t["source"], t["fuel"]): t["id"] for t in TYPES}  # (Quelle, Brennstoff) → Typ
+INTERNAL = ("fuel", "mode", "key", "offshore")
+# (Quelle, Brennstoff) → Typ; Anlagen mit dem Kennzeichen `offshore` gehen statt in "wind" nach "wind_offshore".
+FUEL_TYPE = {(t["source"], t["fuel"]): t["id"] for t in TYPES if not t["offshore"]}
+OFFSHORE_IDS = {t["id"] for t in TYPES if t["offshore"]}
+OFFSHORE_TYPE = {(t["source"], t["fuel"]): t["id"] for t in TYPES if t["offshore"]}
+
+
+def type_of(p: dict, fuel: str) -> str | None:
+    """Typ-Id des Brennstoffs `fuel` der Anlage `p` oder None, wenn die Karte ihn nicht zeigt (auch nicht in dieser
+    Quelle: MaStR liefert keine Kohle, OPSD keinen Wind). Eine Anlage auf See zeigt nur ihren Wind."""
+    key = (p["source"], fuel)
+    if p.get("offshore"):
+        return OFFSHORE_TYPE.get(key)
+    return FUEL_TYPE.get(key)
 
 # Das Profil kennt keine Schwelle für Öl und Biomasse (`plant_min_mw`/`cluster_min_base_mw` sind in A1 fest und
 # gehören P2a): Öl nimmt die Schwelle von Gas, Biomasse die von Wind. Ein Profil mit eigenem Schlüssel gewinnt.
@@ -165,15 +179,19 @@ def _cluster_name(group: list[tuple[str, float]]) -> str | None:
 
 
 def group_name(members: list[tuple]) -> str:
-    """Name eines Standorts aus (Anlage, Brennstoffdaten, x, y)-Tupeln, größte Anlage zuerst. Ein Name, der nur aus
-    einem Allerweltswort besteht ('Süd', 'GuD'), bekommt den Betreiber dazu, soweit bekannt (OPSD)."""
-    names = [(_tidy(p["name"]), f["mw"]) for p, f, _, _ in members]
-    lead = names[0][0]
-    if lead.lower() in GENERIC and members[0][0].get("operator"):
-        lead = f"{lead}, {_tidy(members[0][0]['operator'])}"
-    if len({n for n, _ in names}) == 1:
+    """Name eines Standorts aus (Anlage, Brennstoffdaten, x, y)-Tupeln: der Name der größten Anlage (gleichnamige
+    Maschinen zusammengezählt), bei mehreren verschiedenen Namen mit gemeinsamem Projektnamen dieser, sonst
+    'Name u. a.'. Ein Name, der nur aus einem Allerweltswort besteht ('Süd', 'GuD'), bekommt den Betreiber dazu,
+    soweit bekannt (OPSD)."""
+    named = _members_by_name(members)
+    lead = named[0][0]
+    if lead.lower() in GENERIC:
+        op = next((p["operator"] for p, _, _, _ in members if p.get("operator") and _tidy(p["name"]) == lead), None)
+        if op:
+            lead = f"{lead}, {_tidy(op)}"
+    if len(named) == 1:
         return lead
-    return _cluster_name(names) or f"{lead} (+{len(members) - 1})"
+    return _cluster_name(named) or f"{lead} u. a."
 
 
 # ------------------------------------------------------------------ Platzierung
@@ -211,6 +229,11 @@ class Placer:
             frontier = ring
         return -1
 
+    def water_cell(self, x, y) -> int:
+        """Die Wasserzelle (owner == -1) bei x/y; -1, wenn x/y außerhalb des Gitters oder nicht auf Wasser liegt."""
+        cell = self.grid.cell_at(x, y)
+        return cell if cell >= 0 and self.owner[cell] == -1 else -1
+
     def __call__(self, lon, lat, rings: int = 1):
         x, y = self.proj(lon, lat)
         return x, y, self.land_cell(x, y, rings)
@@ -245,8 +268,9 @@ def load_plants(sources: dict[str, dict] | None = None) -> tuple[list[dict], str
     plants = []
     for name in SOURCES:
         for p in sources[name]["plants"]:
-            if any((name, fuel) in FUEL_TYPE for fuel in p["fuels"]):
-                plants.append({**p, "source": name})
+            p = {**p, "source": name}
+            if any(type_of(p, fuel) for fuel in p["fuels"]):
+                plants.append(p)
     vintage = (f"{stand_label('mastr', sources)}; OPSD, Stand {sources['opsd']['stand']} "
                "(Kohle, Gas, Öl; seither stillgelegte Blöcke können noch erscheinen, neuere fehlen)")
     return plants, vintage
@@ -264,14 +288,29 @@ def thresholds(prof=None) -> dict[str, int]:
 
 # ------------------------------------------------------------------ Standorte
 
+LIST_MAX = 5  # so viele Anlagen eines gebündelten Standorts nennt das detail beim Namen
+
+
+def _members_by_name(members: list[tuple]) -> list[tuple[str, float]]:
+    """(Anzeigename, MW) der Anlagen eines Standorts, gleiche Namen (Maschinen eines Kraftwerks) zusammengefasst,
+    größte zuerst."""
+    by_name: dict[str, float] = defaultdict(float)
+    for p, f, _, _ in members:
+        by_name[_tidy(p["name"])] += f["mw"]
+    return sorted(by_name.items(), key=lambda kv: (-kv[1], kv[0]))
+
 
 def _detail(tid: str, members: list[tuple]) -> str:
     fuel = BY_ID[tid]["fuel"]
     source = BY_ID[tid]["source"]
     plants = [m[0] for m in members]
     parts = []
-    if len(plants) > 1:
-        parts.append(f"{len(plants)} Anlagen")
+    named = _members_by_name(members)
+    if len(named) > 1:
+        top = ", ".join(f"{n} {_de(mw)} MW" for n, mw in named[:LIST_MAX])
+        rest = named[LIST_MAX:]
+        more = f" und {len(rest)} weitere ({_de(sum(mw for _, mw in rest))} MW)" if rest else ""
+        parts.append(f"{_n(len(plants), 'Anlage', 'Anlagen')}: {top}{more}")
     units = sum(m[1].get("units") or 0 for m in members)
     if units:
         parts.append(_n(units, "Block", "Blöcke") if source == "opsd" else _n(units, "Einheit", "Einheiten"))
@@ -280,7 +319,7 @@ def _detail(tid: str, members: list[tuple]) -> str:
     operators = list(dict.fromkeys(p["operator"] for p in plants if p.get("operator")))
     if operators:
         parts.append(", ".join(operators[:2]) + (f" und {len(operators) - 2} weitere" if len(operators) > 2 else ""))
-    text = ", ".join(parts)
+    text = "; ".join(parts) if len(named) > 1 else ", ".join(parts)
     if BY_ID[tid]["mode"] == "site":  # die anderen Brennstoffe derselben Anlagen
         others = defaultdict(float)
         for p in plants:
@@ -290,22 +329,27 @@ def _detail(tid: str, members: list[tuple]) -> str:
         also = [f"{FUEL_DE.get(k, k)} {_de(v)} MW" for k, v in sorted(others.items(), key=lambda kv: -kv[1]) if v >= 1]
         if also:
             text += f"; auch {', '.join(also)}"
-    if any(p.get("offshore") for p in plants):
-        text += "; auf See, auf dem nächsten Küstenhex gezeigt"
+    if BY_ID[tid]["offshore"]:
+        text += "; auf See (Wasserhex)" if text else "auf See (Wasserhex)"
     return text
 
 
-def power_plants(place: Placer, plants: list[dict], limits: dict[str, int], offshore_rings: int) -> tuple[list[dict], Counter]:
+def power_plants(place: Placer, plants: list[dict], limits: dict[str, int]) -> tuple[list[dict], Counter]:
     """Die Standorte (unsortiert, ohne state/cbsa) und eine Zählung der verworfenen Anlagen
-    (`offshore`, `land`: kein deutsches Landfeld in Reichweite)."""
+    (`offshore`: Park nicht auf einer Wasserzelle der Karte, `land`: kein deutsches Landfeld bei der Anlage).
+    Ein Park auf See steht auf seiner Wasserzelle (nie an Land verschoben); alle anderen Typen auf Land."""
     groups = defaultdict(list)  # (Typ, Zelle) → [(Anlage, Brennstoffdaten, x, y)]
     dropped = Counter()
     for p in plants:
-        mappable = [(FUEL_TYPE[(p["source"], k)], f) for k, f in p["fuels"].items() if (p["source"], k) in FUEL_TYPE]
+        mappable = [(tid, f) for k, f in p["fuels"].items() if (tid := type_of(p, k))]
         if not mappable:
             continue
         offshore = bool(p.get("offshore"))
-        x, y, cell = place(p["lon"], p["lat"], rings=offshore_rings if offshore else 1)
+        if offshore:
+            x, y = place.proj(p["lon"], p["lat"])
+            cell = place.water_cell(x, y)
+        else:
+            x, y, cell = place(p["lon"], p["lat"], rings=1)
         if cell < 0:
             dropped["offshore" if offshore else "land"] += 1
             continue
@@ -393,6 +437,14 @@ def summarize(items: list[dict], types: list[dict]) -> dict:
 
 # ------------------------------------------------------------------ Typen mit Beschreibung und Abdeckung
 
+# Drei Stufen je Typ, immer getrennt benannt (shown ≤ mapped ≤ in_operation, außer bei OPSD-Typen, deren `mapped` von 2020 ist):
+STAGE_LABEL = {
+    "in_operation": "in Betrieb, bundesweit (alle Einheiten laut MaStR, auch ohne Koordinate und unter 1 MW)",
+    "mapped": "mit Koordinate in den Quelldaten der Karte (MaStR: ab 1 MW je Lokation; OPSD: Kraftwerke mit Block-Koordinate)",
+    "shown": "als Symbol auf der Karte gezeigt (Standorte über der Schwelle des Typs)",
+}
+WIND_SCOPE = "Wind an Land und auf See zusammen (das MaStR trennt die Bundessumme nicht)"
+
 
 def _stat(stats: dict, *path):
     for k in path:
@@ -400,29 +452,53 @@ def _stat(stats: dict, *path):
     return stats
 
 
-def coverage(t: dict, sources: dict[str, dict], plants: list[dict]) -> tuple[dict | None, dict | None]:
-    """(in_operation, mapped) eines Typs. `in_operation`: Bundessumme aller Einheiten in Betrieb laut MaStR (auch ohne
-    Koordinate, auch Kleinanlagen), `mapped`: Leistung der Anlagen, die die Quelle des Typs für die Karte liefert."""
+def mapped_totals(plants: list[dict]) -> dict[str, dict]:
+    """{Typ: {mw, plants}} über die Quellanlagen mit Koordinate (jede Anlage zählt mit der Leistung jedes ihrer
+    Brennstoffe, wie bei der Bündelung), unabhängig davon, ob ein Symbol daraus wird."""
+    out: dict[str, dict] = {}
+    for p in plants:
+        for fuel, f in p["fuels"].items():
+            if tid := type_of(p, fuel):
+                row = out.setdefault(tid, {"mw": 0.0, "plants": 0})
+                row["mw"] += f["mw"]
+                row["plants"] += 1
+    return out
+
+
+def shown_totals(items: list[dict]) -> dict[str, dict]:
+    """{Typ: {sites, mw}} der Symbole; mw ist die Summe der Symbolwerte (= summary.national)."""
+    out: dict[str, dict] = {}
+    for it in items:
+        row = out.setdefault(it["type"], {"sites": 0, "mw": 0})
+        row["sites"] += 1
+        row["mw"] += it["value"] or 0
+    return out
+
+
+def coverage(t: dict, sources: dict[str, dict], plants: list[dict], items: list[dict]) -> tuple[dict | None, dict | None, dict]:
+    """(in_operation, mapped, shown) eines Typs. `in_operation`: Bundessumme aller Einheiten in Betrieb laut MaStR (auch
+    ohne Koordinate und Kleinanlagen; bei Wind an Land und auf See zusammen), `mapped`: Leistung der Quellanlagen mit
+    Koordinate, `shown`: Leistung und Zahl der Symbole auf der Karte."""
     mastr_stats = sources["mastr"].get("stats") or {}
     cats = IN_OPERATION_CATS.get(t["fuel"], (t["fuel"],)) if t["source"] == "opsd" else (t["fuel"],)
     rows = [_stat(mastr_stats, "in_operation", c) for c in cats]
     in_op = None
     if all(rows):
         in_op = {"mw": round(sum(r["mw"] for r in rows), 1), "units": sum(r["units"] for r in rows),
-                 "source": "mastr", "vintage": stand_label("mastr", sources)}
-    if t["source"] == "mastr":
-        row = _stat(mastr_stats, "mapped", t["fuel"])
-        mapped = row and {"mw": round(row["mw"], 1), "plants": row["plants"]}
-    else:
-        mine = [p for p in plants if p["source"] == "opsd" and t["fuel"] in p["fuels"]]
-        mapped = {"mw": round(sum(p["fuels"][t["fuel"]]["mw"] for p in mine), 1), "plants": len(mine)} if mine else None
-    if mapped:
-        mapped |= {"source": t["source"], "vintage": stand_label(t["source"], sources)}
-    return in_op, mapped or None
+                 "source": "mastr", "vintage": stand_label("mastr", sources), "label": STAGE_LABEL["in_operation"]}
+        if t["fuel"] == "wind":
+            in_op["scope"] = WIND_SCOPE
+    mine = mapped_totals(plants).get(t["id"])
+    mapped = mine and {"mw": round(mine["mw"], 1), "plants": mine["plants"], "source": t["source"],
+                       "vintage": stand_label(t["source"], sources), "label": STAGE_LABEL["mapped"]}
+    row = shown_totals(items).get(t["id"], {"sites": 0, "mw": 0})
+    shown = {"sites": row["sites"], "mw": row["mw"], "label": STAGE_LABEL["shown"]}
+    return in_op, mapped or None, shown
 
 
-def describe(t: dict, limit: int, prof, in_op: dict | None, mapped: dict | None, sources: dict[str, dict]) -> str:
-    """Typbeschreibung (Deutsch): Schwelle, Datenstand, Abdeckung, Vorbehalte."""
+def describe(t: dict, limit: int, prof, in_op: dict | None, mapped: dict | None, shown: dict,
+             sources: dict[str, dict]) -> str:
+    """Typbeschreibung (Deutsch): Schwelle, Datenstand, die drei Stufen der Abdeckung, Vorbehalte."""
     tid, stand = t["id"], stand_label(t["source"], sources)
     radius = f"{prof.radius_km:g}"
     if t["mode"] == "site":
@@ -438,23 +514,32 @@ def describe(t: dict, limit: int, prof, in_op: dict | None, mapped: dict | None,
         "oil_plant": "Ölkraftwerke",
         "pumped_storage": "Pumpspeicherkraftwerke (Speicher aus zwei Becken)",
         "geothermal": "Geothermie",
-        "wind": "Windkraft an Land und auf See",
+        "wind": "Windkraft an Land",
+        "wind_offshore": "Windparks auf See",
         "solar": "Photovoltaik (Freiflächen und große Dachanlagen)",
         "battery": "Batteriespeicher",
         "biomass": "Biomasse und Biogas",
     }[tid]
     text = f"{what}. {rule} Quelle: {stand}."
-    if tid == "wind":
-        text += (f" Windparks auf See liegen bis zu {prof.offshore_reach_km:g} km vor der Küste und werden dem nächsten "
-                 f"Küstenhex zugeordnet (bis zu {prof.offshore_rings} Hexfelder weit).")
+    if t["offshore"]:
+        text += " Ein Park steht auf seinem Wasserhex, nicht an Land."
+    shown_txt = (f"Als Symbol gezeigt werden {_de(shown['mw'])} MW in {_n(shown['sites'], 'Standort', 'Standorten')}"
+                 if shown["sites"] else "Als Symbol gezeigt wird nichts")
+    under = f"der Rest der kartierten Anlagen liegt unter der Schwelle von {limit} MW je Hexfeld."
     if t["source"] == "mastr":
-        text += (" Datenbasis sind Anlagen mit veröffentlichter Koordinate ab 1 MW je Lokation"
-                 + (f": {_de(mapped['mw'])} MW von {_de(in_op['mw'])} MW der Einheiten in Betrieb im Bundesgebiet; "
-                    "der Rest, vor allem Kleinanlagen ohne Koordinate, fehlt auf der Karte." if mapped and in_op
-                    else "; Kleinanlagen ohne Koordinate fehlen auf der Karte."))
+        scope = " (Wind an Land und auf See zusammen)" if t["fuel"] == "wind" else ""
+        if in_op and mapped:
+            text += (f" Bundesweit sind {_de(in_op['mw'])} MW{scope} in Betrieb; davon haben {_de(mapped['mw'])} MW eine "
+                     f"veröffentlichte Koordinate (ab 1 MW je Lokation). {shown_txt}, {under}")
+        elif mapped:
+            text += (f" {_de(mapped['mw'])} MW haben eine veröffentlichte Koordinate (ab 1 MW je Lokation). "
+                     f"{shown_txt}, {under}")
+        else:
+            text += f" {shown_txt}."
+        text += " Kleinanlagen ohne Koordinate fehlen auf der Karte."
     else:
         if mapped:
-            text += f" Kartiert: {_de(mapped['mw'])} MW (OPSD, Stand {sources['opsd']['stand']})."
+            text += f" In den Quelldaten (OPSD, Stand {sources['opsd']['stand']}): {_de(mapped['mw'])} MW. {shown_txt}, {under}"
         if in_op and tid == "coal_plant":
             parts = {c: _stat(sources["mastr"].get("stats"), "in_operation", c) for c in IN_OPERATION_CATS["coal"]}
             text += (f" Laut MaStR sind heute {_de(in_op['mw'])} MW Kohle in Betrieb (Steinkohle "
@@ -466,26 +551,27 @@ def describe(t: dict, limit: int, prof, in_op: dict | None, mapped: dict | None,
     return text
 
 
-def build_types(prof, limits: dict[str, int], sources: dict[str, dict], plants: list[dict]) -> list[dict]:
-    """Die Typen für resources.json: immer alle, auch mit 0 Standorten; je Typ `source`, `vintage`, `description`,
-    `in_operation` (Bundessumme in Betrieb, wo das MaStR sie führt) und `mapped` (Leistung der Quelldaten der Karte)."""
+def build_types(prof, limits: dict[str, int], sources: dict[str, dict], plants: list[dict], items: list[dict]) -> list[dict]:
+    """Die Typen für resources.json: immer alle, auch mit 0 Standorten; je Typ `source`, `vintage`, `description` und
+    die drei Stufen `in_operation`, `mapped`, `shown` (siehe coverage)."""
     out = []
     for t in TYPES:
-        in_op, mapped = coverage(t, sources, plants)
+        in_op, mapped, shown = coverage(t, sources, plants, items)
         doc = {k: v for k, v in t.items() if k not in INTERNAL}
-        doc["description"] = describe(t, limits[t["id"]], prof, in_op, mapped, sources)
+        doc["description"] = describe(t, limits[t["id"]], prof, in_op, mapped, shown, sources)
         doc["vintage"] = stand_label(t["source"], sources)
         doc["in_operation"] = in_op
         doc["mapped"] = mapped
+        doc["shown"] = shown
         out.append(doc)
     return out
 
 
-COVERAGE_NOTE = ("Die Karte zeigt nur Anlagen mit veröffentlichter Koordinate ab 1 MW je Lokation (MaStR) und die "
-                 "Kraftwerke aus OPSD; die Summen der Symbole (summary) und die kartierte Leistung (mapped) sind nicht "
-                 "der installierte Bestand Deutschlands. Die Bundessumme aller Einheiten in Betrieb steht je Typ unter "
-                 "in_operation. Kohle, Gas und Öl sind Stand 2020: seither stillgelegte Blöcke erscheinen noch, "
-                 "neuere fehlen.")
+COVERAGE_NOTE = ("Je Typ drei Stufen, immer getrennt: in_operation (alle Einheiten in Betrieb, bundesweit, laut MaStR), "
+                 "mapped (Anlagen mit veröffentlichter Koordinate ab 1 MW je Lokation, bei Kohle, Gas und Öl die OPSD-Kraftwerke) "
+                 "und shown (als Symbol gezeigt: Standorte über der Schwelle des Typs). Nur shown steht auf der Karte; keine "
+                 "dieser Summen ist ein Gesamtbestand Deutschlands. Kohle, Gas und Öl sind Stand 2020: seither "
+                 "stillgelegte Blöcke erscheinen noch, neuere fehlen.")
 
 
 def build() -> None:
@@ -495,21 +581,21 @@ def build() -> None:
     plants, vintage = load_plants(sources)
     place = Placer(world)
     limits = thresholds(prof)
-    items, dropped = power_plants(place, plants, limits, prof.offshore_rings)
+    items, dropped = power_plants(place, plants, limits)
     items.sort(key=lambda it: (RANK[it["type"]], -(it["value"] or 0), it["name"], it["cell"]))
     moved = _settle(items, place.grid)
 
     cities = json.loads((WEB_DATA / "cities.json").read_text())
     locate(items, world, cities)
-    types = build_types(prof, limits, sources, plants)
+    types = build_types(prof, limits, sources, plants, items)
     write_web("resources.json", {"vintage": vintage, "coverage_note": COVERAGE_NOTE, "types": types, "items": items,
                                  "summary": summarize(items, types)})
     counts = Counter(it["type"] for it in items)
     print("    " + ", ".join(f"{t['id']} {counts[t['id']]}" for t in TYPES))
-    print(f"    {len(items)} Standorte aus {len(plants)} Anlagen; {moved} saßen nicht auf ihrem Landhex und wurden "
+    print(f"    {len(items)} Standorte aus {len(plants)} Anlagen; {moved} saßen nicht auf ihrem Hex und wurden "
           "auf dessen Mitte gesetzt")
-    print(f"    verworfen (kein deutsches Landfeld in Reichweite): {dropped['offshore']} Offshore-Anlagen "
-          f"(Reichweite {prof.offshore_rings} Hexfelder), {dropped['land']} Anlagen an Land")
+    print(f"    verworfen: {dropped['offshore']} Offshore-Anlagen (nicht auf einer Wasserzelle der Karte), "
+          f"{dropped['land']} Anlagen an Land (kein deutsches Landfeld bei der Anlage)")
 
 
 # ------------------------------------------------------------------ Prüfung (pipeline check, Teil 3)
@@ -518,16 +604,16 @@ _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def check(web_dir: Path) -> list[tuple[str, str]]:
-    """Datenstand im vintage (Entwurf §6.14), Quelle und Datenstand je Typ, Typen ohne Standort, Abdeckung."""
-    path = Path(web_dir) / "resources.json"
+    """Datenstand im vintage (Entwurf §6.14), Quelle und Datenstand je Typ, Stufen der Abdeckung, Lage der Symbole
+    (Offshore auf Wasser, alle anderen Typen auf Land), Typen ohne Standort."""
+    web_dir = Path(web_dir)
+    path = web_dir / "resources.json"
     if not path.exists():
         return [("NOTE", "resources.json fehlt")]
     doc = json.loads(path.read_text())
     out: list[tuple[str, str]] = []
     vintage = doc.get("vintage")
-    if vintage is None:  # Datei ohne vintage: nicht von diesem Builder (z. B. alte Fassung), nur anmerken
-        out.append(("NOTE", "resources.json hat kein vintage"))
-    elif not isinstance(vintage, str) or not (_DATE.search(vintage) or "Stand" in vintage):
+    if not isinstance(vintage, str) or not (_DATE.search(vintage) or "Stand" in vintage):
         out.append(("FAIL", f"resources.json: vintage muss den Datenstand nennen (Datum oder „Stand“), ist {vintage!r}"))
     else:
         out.append(("PASS", f"Datenstand im vintage: {vintage}"))
@@ -535,16 +621,47 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     items = [it for it in doc.get("items") or [] if isinstance(it, dict)]
     count = Counter(it.get("type") for it in items)
     for t in types:
-        if "vintage" in t and (not isinstance(t["vintage"], str) or not _DATE.search(t["vintage"])):
-            out.append(("FAIL", f"resources.json Typ {t.get('id')}: vintage muss ein Datum nennen, ist {t['vintage']!r}"))
-        if count[t.get("id")] == 0:
-            out.append(("NOTE", f"{t.get('id')}: 0 Standorte"))
-        cov, op = t.get("mapped"), t.get("in_operation")
-        if cov and op and op.get("mw"):
-            out.append(("NOTE", f"{t.get('id')}: kartiert {_de(cov['mw'])} von {_de(op['mw'])} MW in Betrieb "
-                                f"({cov['mw'] / op['mw']:.0%}); {count[t.get('id')]} Standorte"))
+        tid = t.get("id")
+        if not t.get("source") or not isinstance(t.get("vintage"), str) or not _DATE.search(t["vintage"]):
+            out.append(("FAIL", f"resources.json Typ {tid}: source und vintage (mit Datum) fehlen"))
+        if count[tid] == 0:
+            out.append(("NOTE", f"{tid}: 0 Standorte"))
+        in_op, mapped, shown = t.get("in_operation"), t.get("mapped"), t.get("shown")
+        if mapped and shown and shown["mw"] > mapped["mw"] + 0.5 * max(1, shown.get("sites", 0)):
+            out.append(("FAIL", f"{tid}: gezeigt {_de(shown['mw'])} MW > mit Koordinate {_de(mapped['mw'])} MW"))
+        if mapped and in_op and mapped.get("source") == in_op.get("source") and mapped["mw"] > in_op["mw"] + 0.1:
+            out.append(("FAIL", f"{tid}: mit Koordinate {_de(mapped['mw'])} MW > in Betrieb {_de(in_op['mw'])} MW"))
+        if in_op and mapped and shown:
+            scope = " (Wind an Land und auf See zusammen)" if "scope" in in_op else ""
+            out.append(("NOTE", f"{tid}: in Betrieb {_de(in_op['mw'])} MW{scope}, mit Koordinate {_de(mapped['mw'])} MW, "
+                                f"als Symbol gezeigt {_de(shown['mw'])} MW ({shown['sites']} Standorte); der Rest liegt "
+                                "unter der Bündelschwelle"))
     source_of = {t.get("id"): t.get("source") for t in types}
-    bad = [str(it.get("name")) for it in items if it.get("source") is not None and it["source"] != source_of.get(it.get("type"))]
+    bad = [str(it.get("name")) for it in items if it.get("source") != source_of.get(it.get("type"))]
     if bad:
-        out.append(("FAIL", f"{len(bad)} Einträge mit anderer source als ihr Typ: {', '.join(bad[:5])}"))
+        out.append(("FAIL", f"{len(bad)} Einträge mit anderer oder fehlender source als ihr Typ: {', '.join(bad[:5])}"))
+    out += _check_cells(web_dir, items)
     return out
+
+
+def _check_cells(web_dir: Path, items: list[dict]) -> list[tuple[str, str]]:
+    """Offshore-Typen stehen auf Wasserzellen (owner -1, state und cbsa null), alle anderen auf Landzellen (owner ≥ 0)."""
+    wpath = web_dir / "world.json"
+    if not wpath.exists():
+        return [("NOTE", "world.json fehlt, Lage der Symbole (Wasser/Land) nicht geprüft")]
+    owner = json.loads(wpath.read_text()).get("owner")
+    if not isinstance(owner, list):
+        return [("NOTE", "world.json ohne owner, Lage der Symbole nicht geprüft")]
+    bad = []
+    for it in items:
+        c = it.get("cell")
+        if not isinstance(c, int) or not 0 <= c < len(owner):
+            continue  # die allgemeine Prüfung von pipeline.check meldet das
+        if it.get("type") in OFFSHORE_IDS:
+            if owner[c] != -1 or it.get("state") is not None or it.get("cbsa") is not None:
+                bad.append(f"{it.get('name')} (Offshore auf Zelle {c} mit owner {owner[c]})")
+        elif owner[c] < 0:
+            bad.append(f"{it.get('name')} ({it.get('type')} auf Zelle {c} mit owner {owner[c]})")
+    if bad:
+        return [("FAIL", f"{len(bad)} Symbole auf der falschen Zellart: {'; '.join(bad[:5])}")]
+    return [("PASS", "Offshore-Symbole auf Wasser, alle anderen auf Land")]
