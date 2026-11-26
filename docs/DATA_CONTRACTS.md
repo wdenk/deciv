@@ -410,11 +410,15 @@ The plants come from **two sources with different data stands**:
 ```jsonc
 {
   "vintage": "MaStR, Stand 2026-10-31; OPSD 2020-10-01 (Kohle, Gas, Öl)",   // names every data stand
+  "coverage_note": "Je Typ drei Stufen ... Nur shown steht auf der Karte; keine dieser Summen ist ein Gesamtbestand ...",
   "types": [{"id": "gas_plant", "name": "Gaskraftwerk", "category": "energy",
              "emoji": "🔥", "icon": "r-gas-plant", "color": "#e8d44d",
              "unit": "MW", "description": "Kraftwerke ab 500 MW … Stand 2020, seither stillgelegte Blöcke können noch erscheinen",
              "source": "opsd",                       // the source of this category
-             "vintage": "OPSD 2020-10-01"}],          // the data stand of this category (addition to 00 §5.10.8)
+             "vintage": "OPSD 2020-10-01",            // the data stand of this category (addition to 00 §5.10.8)
+             "in_operation": {"mw": 36741.4, "units": 69695, "source": "mastr", "vintage": "MaStR, Stand 2026-10-31", "label": "..."},
+             "mapped": {"mw": 23347.3, "plants": 215, "source": "opsd", "vintage": "OPSD, Stand 2020-10-01", "label": "..."},
+             "shown": {"sites": 13, "mw": 12231, "label": "..."}}],
   "items": [{"type": "gas_plant", "name": "…", "x": 1234.5, "y": 2345.6, "cell": 4321,
              "value": 1200, "detail": "2 Blöcke, … GmbH",
              "source": "opsd"}]                        // the source of this plant (addition to 00 §5.10.8)
@@ -425,6 +429,29 @@ The plants come from **two sources with different data stands**:
   stand of that source, German text); every item has `source` (the source it was taken from). The top-level `vintage`
   names all data stands. **Caveat:** conventional blocks (coal, gas, oil) are as of 2020-10-01, so blocks closed since
   then can still appear and newer ones are missing; the descriptions of these types and the top-level `vintage` say so.
+* **Coverage, three stages per type (P8b).** Every type carries three separately named sums, and the top level carries
+  `coverage_note`. None of them is a national stock of Germany; only `shown` is on the map:
+  * `in_operation` = `{"mw", "units", "source", "vintage", "label"}` (or `null`): all units in operation, federal total,
+    from MaStR (`stats.in_operation`), also for coal, gas and oil (their **current** value, to be read next to the 2020
+    data of the map). Wind is split at the source: `wind` (onshore) takes `stats.in_operation.wind_onshore`,
+    `wind_offshore` takes `stats.in_operation.wind_offshore` (the interim keeps `wind` as their sum), so the
+    `in_operation.mw` over all types of one source never counts a unit twice.
+  * `mapped` = `{"mw", "plants", "source", "vintage", "label"}` (or `null`): the plants with coordinates that the map is
+    built from (MaStR: from 1 MW per location; OPSD: the conventional plants), summed over the source plants whether or
+    not they become a symbol. For coal it comes from OPSD 2020 and can exceed `in_operation` (MaStR today); for the
+    MaStR types `mapped` <= `in_operation`.
+  * `shown` = `{"sites", "mw", "label"}`: the symbols actually on the map (sites above the type's threshold); `mw` equals
+    `summary.national[type].value`. Invariant: `shown.mw` <= `mapped.mw`; the rest of `mapped` lies below the threshold.
+  The type `description` names the in-operation, mapped and shown power and says that the remainder is below the threshold.
+* **Offshore wind is its own type `wind_offshore`** ("Windkraft auf See", own normalisation, own sums; `wind` is onshore
+  only). A park stands on **its own water hex**: for this type (and only this type) `cell` is a water cell
+  (`world.owner[cell] == -1`), `x`/`y` are the true position (moved to the cell centre if it lies outside the cell), and
+  `state` and `cbsa` are `null` (so the per-state sums of states.json do not count offshore power). Parks outside a water
+  cell of the map are not moved to land; the builder counts and reports them. All other types stand on land cells
+  (`owner >= 0`). `check()` verifies exactly that.
+* `detail` of a bundled site names up to five of its largest plants with MW ("3 Anlagen: Neurath 1.799 MW, BoA 2 1.060 MW,
+  ...") and the number of the rest; the `name` of a bundle is its largest plant, followed by "u. a." when it holds others.
+  `operator` is not a field; the operator is only in `detail`, and only where known (never for MaStR plants).
 * `types` lists every power-plant category of the mix, also with 0 sites: `hydro`, `pumped_storage`, `wind`, `solar`,
   `battery` and biomass from `mastr`; `coal_plant`, `gas_plant` and oil from `opsd` (the v2 ids stay where they exist; the
   ids for biomass and oil, and whether `geothermal` stays, are fixed by P8b). The thresholds are in each type's
@@ -433,8 +460,9 @@ The plants come from **two sources with different data stands**:
   R = 8).
 * Each item also has `"state": "TH"` (the abbr of the Land the site lies in, else the Land owning its `cell`) and
   `"cbsa": "DE032M"` (the id of the cities.json city whose member counties contain the county at the cell's centre,
-  `world.county[cell]`, or `null`). Offshore sites are assigned to the nearest land cell within `profile.offshore_rings`
-  (from `offshore_reach_km`, start 130 km); `cell` is always a land cell of the area, `x`/`y` stay the true position.
+  `world.county[cell]`, or `null`). `state` is the owner of the cell (a site is not tested against the state polygon).
+  Offshore parks (`wind_offshore`) stay on their water cell with `state` and `cbsa` `null` (see above; `profile.offshore_rings`
+  is no longer used by this builder); every other type has a land cell and `x`/`y` stay the true position.
 * Items are the meaningful sites only. The frontend draws at most one icon per cell at low zoom (the highest-ranked
   type wins) and may show more when zoomed in.
 

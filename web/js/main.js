@@ -1,5 +1,5 @@
-import { Camera } from "./camera.js";
-import { prepareWorld, applyLens, stateIndex } from "./world.js";
+import { Camera, cameraLimits } from "./camera.js";
+import { prepareWorld, applyLens, stateIndex, requireProfile, isDisabled, enabledData } from "./world.js";
 import * as mapRender from "./render/map.js";
 import { drawBanners } from "./render/banners.js";
 import { renderTopbar } from "./ui/topbar.js";
@@ -56,7 +56,11 @@ async function main() {
     loadJSON("lenses", true), loadJSON("sources", true), loadJSON("resources", true), loadJSON("states", true),
   ]);
   const lensFile = lenses && Array.isArray(lenses.lenses) ? lenses : { vintage: "", groups: [], lenses: [] };
-  setTerms(world.profile?.terms); // fehlt das Profil (alte Daten), gelten die Standardbegriffe
+  // Alle gebietsabhängigen Werte kommen aus world.json.profile (Entwurf §6.1). Eine alte Datei ohne Profil bricht hier
+  // mit einer klaren Meldung ab; es gibt keine eingebauten Ersatzwerte.
+  const profile = requireProfile(world);
+  const limits = cameraLimits(profile, world.grid.radius);
+  setTerms(profile.terms);
   applyDom(document);
   const w = prepareWorld(world, cities, { resources });
   const state = {
@@ -80,7 +84,7 @@ async function main() {
 
   const canvas = document.getElementById("map");
   const ctx = canvas.getContext("2d");
-  const cam = new Camera(world.width, world.height);
+  const cam = new Camera(world.width, world.height, { maxScale: limits.maxScale });
   let dpr = 1;
   let hits = [];
   let queued = false;
@@ -293,7 +297,7 @@ async function main() {
   // --- view ----------------------------------------------------------------------------------------------------
   // Home view: the land's bounding box framed in the visible area (below the top bar, above the mobile dock), with
   // extra room left and right so the coastal city banners (~120 px, centred on the city) are not clipped.
-  const HOME_M = 190; // fallback frame if the world has no owned cells: world.json margin is 200 km
+  const HOME_M = world.margin; // fallback frame if the world has no owned cells: the land inside world.json's margin
   const HOME_PAD_X = 92;
   const HOME_PAD_Y = 26;
   const landBox = (() => {
@@ -312,7 +316,7 @@ async function main() {
   })();
   // Portrait phones: the whole country would be a thin strip between big bands of fog, so start closer in.
   const isPortraitPhone = () => cam.w <= 700 && cam.h > cam.w * 1.15;
-  const PORTRAIT_ZOOM = 1.3; // the country fills the width (Maine and Washington crop a little; banners stay on screen)
+  const PORTRAIT_ZOOM = limits.portraitZoom; // profile.web.portrait_zoom: the country fills the width, banners stay on screen
   // The scale that frames the whole land in the visible area (URL zoom levels are relative to it).
   const fitIn = (a, padFrac = 0.1) => {
     const padX = Math.min(HOME_PAD_X, (a.x1 - a.x0) * padFrac);
@@ -443,7 +447,7 @@ async function main() {
   }
 
   function focusCity(city) {
-    const s = Math.min(cam.maxScale, Math.max(cam.scale, 0.8));
+    const s = Math.min(cam.maxScale, Math.max(cam.scale, limits.focusCityMin)); // at least profile.web.focus_city_min_rpx
     flyToVisible(w.grid.cx(city.cell), w.grid.cy(city.cell), s);
   }
 
@@ -489,7 +493,7 @@ async function main() {
     const a = visibleArea(true);
     const pad = 36;
     const s = Math.min((a.x1 - a.x0 - 2 * pad) / (b.x1 - b.x0), (a.y1 - a.y0 - 2 * pad) / (b.y1 - b.y0));
-    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(2.2, Math.max(fitScale(), s * 0.85))); // a little context around it
+    flyToVisible((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, Math.min(limits.focusStateMax, Math.max(fitScale(), s * 0.85))); // a little context; at most profile.web.focus_state_max_rpx
   }
 
   // --- lens ------------------------------------------------------------------------------------------------------
@@ -1142,7 +1146,8 @@ async function main() {
   function loadData(name) {
     if (!DATA_NAME.test(String(name))) return Promise.reject(new Error(`loadData: bad name "${name}"`));
     if (!dataLoads.has(name)) {
-      dataLoads.set(name, loadJSON(name, true).then((d) => {
+      // A module the profile switched off has no data file: no request, the answer is null like for a missing file.
+      dataLoads.set(name, (isDisabled(w, name) ? Promise.resolve(null) : loadJSON(name, true)).then((d) => {
         app.data[name] = d ?? null;
         events.emit("data", { name, data: app.data[name] });
         return app.data[name];
@@ -1266,7 +1271,7 @@ async function main() {
   // Small optional map-layer files load once the first frame is on screen (extensions can await app.loadData).
   // (A timer backs up the frame callback, which never fires while the page is in a background tab.)
   let eagerKicked = false;
-  const kickEager = () => { if (!eagerKicked) { eagerKicked = true; EAGER_DATA.forEach((n) => loadData(n)); } };
+  const kickEager = () => { if (!eagerKicked) { eagerKicked = true; enabledData(w, EAGER_DATA).forEach((n) => loadData(n)); } };
   requestAnimationFrame(() => setTimeout(kickEager, 0));
   setTimeout(kickEager, 400);
   // Extensions load after the first frame is on its way; a missing extension folder is fine.
