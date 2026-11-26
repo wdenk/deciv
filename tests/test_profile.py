@@ -195,5 +195,35 @@ class ArgvTest(unittest.TestCase):
             self.assertNotIn(profile.ENV, os.environ)
 
 
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class CliProfileTest(unittest.TestCase):
+    def _run(self, *args, env_profile=None):
+        env = {k: v for k, v in os.environ.items() if k != profile.ENV}
+        if env_profile is not None:
+            env[profile.ENV] = env_profile
+        return subprocess.run([sys.executable, "-m", "pipeline", *args], cwd=ROOT, env=env,
+                              capture_output=True, text=True)
+
+    def test_unknown_profile_fails(self):
+        r = self._run("list", "--profile", "xx")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("unbekanntes Profil", r.stderr)
+
+    def test_known_profile_runs(self):
+        r = self._run("list", "--profile", "de")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        r = self._run("list", "--profile=de")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_option_applies_before_registry_import(self):
+        """EUCIV_PROFILE wird beim Import von pipeline.build/pipeline.sources einmalig gelesen:
+        --profile muss die Variable vorher setzen, sonst scheitert der Import am Wert aus der Umgebung."""
+        self.assertNotEqual(self._run("list", env_profile="xx").returncode, 0)
+        r = self._run("list", "--profile", "de", env_profile="xx")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
