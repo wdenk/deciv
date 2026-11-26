@@ -1,78 +1,78 @@
 <!doctype html>
-<html lang="en">
+<html lang="de">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>euciv — Deutschland als Strategiekarte</title>
-  <meta name="description" content="The real United States drawn like a 4X strategy map: hex terrain, cities with yields, lenses and resources, all from public data.">
+  <meta name="description" content="Deutschland, gezeichnet wie eine 4X-Strategiekarte: Hex-Gelände, Städte mit Erträgen, Linsen und Ressourcen, alles aus öffentlichen Daten.">
   <meta name="theme-color" content="#131e2a">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='31' fill='%23120d06'/%3E%3Ccircle cx='32' cy='32' r='29' fill='%23c9a45c'/%3E%3Ccircle cx='32' cy='32' r='24' fill='%232a4d8f'/%3E%3Cpath fill='%23f8f0d8' d='M32 14l4.9 11.3 12.2 1.1-9.3 8.1 2.8 12-10.6-6.4-10.6 6.4 2.8-12-9.3-8.1 12.2-1.1z'/%3E%3C/svg%3E">
-  <!-- Social cards. Crawlers need absolute URLs: if you host your own copy, change https://example.invalid/euciv/ to its address
-       (og:url, og:image, twitter:image, canonical). og-image.png is a 1200x630 render of the home view. -->
+  <!-- Social Cards: Crawler brauchen absolute URLs. Wer eine eigene Kopie hostet, ändert https://example.invalid/euciv/ auf deren Adresse
+       (og:url, og:image, twitter:image, canonical). og-image.png ist ein 1200x630-Rendering der Startansicht. -->
   <link rel="canonical" href="https://example.invalid/euciv/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="euciv">
-  <meta property="og:title" content="The United States as a strategy-game map">
-  <meta property="og:description" content="The real U.S. economy drawn like a 4X strategy map: hex terrain, cities with yields, lenses and resources, all from public data (Census ACS, BEA, NOAA, USGS, EIA).">
+  <meta property="og:title" content="Deutschland als Strategiekarte">
+  <meta property="og:description" content="Die deutsche Wirtschaft, gezeichnet wie eine 4X-Strategiekarte: Hex-Gelände, Städte mit Erträgen, Linsen und Ressourcen, alles aus öffentlichen Daten (Eurostat, GISCO, Destatis, BNetzA).">
   <meta property="og:url" content="https://example.invalid/euciv/">
   <meta property="og:image" content="https://example.invalid/euciv/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Hex map of the contiguous United States with city banners, in the style of a strategy game">
+  <meta property="og:image:alt" content="Hexkarte Deutschlands mit Stadtbannern im Stil eines Strategiespiels">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="The United States as a strategy-game map">
-  <meta name="twitter:description" content="The real U.S. economy drawn like a 4X strategy map, from public data.">
+  <meta name="twitter:title" content="Deutschland als Strategiekarte">
+  <meta name="twitter:description" content="Die deutsche Wirtschaft, gezeichnet wie eine 4X-Strategiekarte, aus öffentlichen Daten.">
   <meta name="twitter:image" content="https://example.invalid/euciv/og-image.png">
-  <meta name="twitter:image:alt" content="Hex map of the contiguous United States with city banners, in the style of a strategy game">
+  <meta name="twitter:image:alt" content="Hexkarte Deutschlands mit Stadtbannern im Stil eines Strategiespiels">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header id="topbar">
-    <div class="brand" title="United States"><span class="brand-emblem" aria-hidden="true">★</span><span class="brand-text">United States</span></div>
-    <div id="yields" class="yields" aria-label="National yields"></div>
+    <div class="brand" title="Deutschland" data-i18n-title="topbar.brand.title"><span class="brand-emblem" aria-hidden="true">★</span><span class="brand-text" data-i18n="topbar.brand">Deutschland</span></div>
+    <div id="yields" class="yields" aria-label="Erträge Deutschlands" data-i18n-aria-label="topbar.yields.aria"></div>
     <div class="spacer"></div>
     <div class="search" role="search">
       <span class="search-ic" aria-hidden="true"></span>
-      <input id="search-input" type="search" placeholder="Search cities &amp; states" autocomplete="off" spellcheck="false"
-        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-label="Search cities and states (/ or Ctrl K)">
+      <input id="search-input" type="search" placeholder="Städte und Bundesländer suchen" data-i18n-placeholder="search.placeholder" autocomplete="off" spellcheck="false"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-results" aria-label="Städte und Bundesländer suchen (/ oder Strg K)" data-i18n-aria-label="search.aria">
       <kbd class="search-kbd" aria-hidden="true">/</kbd>
     </div>
     <div id="turn" class="turn"></div>
     <div class="tb-buttons">
-      <button id="btn-share" class="btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Share this view" title="Share: copy a link or download an image"></button>
-      <button id="btn-help" class="btn btn-icon" aria-label="Keyboard and mouse help" title="Help (?)"></button>
-      <button id="btn-pedia" class="btn" aria-label="Open the Almanac" title="What every number means and where it comes from"></button>
+      <button id="btn-share" class="btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Diese Ansicht teilen" title="Teilen: Link kopieren oder Bild herunterladen" data-i18n-aria-label="topbar.share.aria" data-i18n-title="topbar.share.title"></button>
+      <button id="btn-help" class="btn btn-icon" aria-label="Hilfe zu Tastatur und Maus" title="Hilfe (?)" data-i18n-aria-label="topbar.help.aria" data-i18n-title="topbar.help.title"></button>
+      <button id="btn-pedia" class="btn" aria-label="Almanach öffnen" title="Was jede Zahl bedeutet und woher sie stammt" data-i18n-aria-label="topbar.pedia.aria" data-i18n-title="topbar.pedia.title"></button>
     </div>
   </header>
 
-  <canvas id="map" role="img" aria-label="Hex map of the contiguous United States"></canvas>
+  <canvas id="map" role="img" aria-label="Hexkarte Deutschlands" data-i18n-aria-label="map.aria"></canvas>
 
   <div id="tooltip" class="tooltip" hidden></div>
-  <aside id="city-panel" class="panel" hidden role="region" aria-label="Details"></aside>
+  <aside id="city-panel" class="panel" hidden role="region" aria-label="Details" data-i18n-aria-label="details.aria"></aside>
 
   <div id="lens-area">
-    <div id="lens-picker" class="panel lens-picker" hidden role="dialog" aria-label="Choose a lens"></div>
-    <div id="legend" class="panel legend" hidden role="group" aria-label="Lens legend"></div>
-    <div id="lens-dock" class="panel lens-dock" role="toolbar" aria-label="Map lenses">
-      <button id="btn-res" class="lens-btn res-toggle" aria-pressed="true" aria-label="Resources on tiles (R)" title="Show or hide resources on tiles (R)" hidden></button>
+    <div id="lens-picker" class="panel lens-picker" hidden role="dialog" aria-label="Linse wählen" data-i18n-aria-label="lens.picker.aria"></div>
+    <div id="legend" class="panel legend" hidden role="group" aria-label="Legende der Linse" data-i18n-aria-label="lens.legend.aria"></div>
+    <div id="lens-dock" class="panel lens-dock" role="toolbar" aria-label="Kartenlinsen" data-i18n-aria-label="lens.dock.aria">
+      <button id="btn-res" class="lens-btn res-toggle" aria-pressed="true" aria-label="Ressourcen auf den Feldern (R)" title="Ressourcen auf den Feldern ein- oder ausblenden (R)" data-i18n-aria-label="lens.res.aria" data-i18n-title="lens.res.title" hidden></button>
       <div id="lens-quick" class="lens-quick"></div>
       <button id="btn-lenses" class="lens-btn lens-more" aria-haspopup="dialog" aria-expanded="false" aria-controls="lens-picker"></button>
     </div>
   </div>
 
-  <div id="minimap-wrap" class="panel"><canvas id="minimap" aria-label="Minimap: click to jump" role="img"></canvas></div>
-  <button id="btn-minimap" class="panel minimap-toggle" aria-pressed="false" aria-controls="minimap-wrap" aria-label="Show the minimap"></button>
+  <div id="minimap-wrap" class="panel"><canvas id="minimap" aria-label="Minikarte: zum Springen anklicken" data-i18n-aria-label="minimap.aria" role="img"></canvas></div>
+  <button id="btn-minimap" class="panel minimap-toggle" aria-pressed="false" aria-controls="minimap-wrap" aria-label="Minikarte anzeigen" data-i18n-aria-label="minimap.show"></button>
 
-  <div id="search-results" class="panel search-results" role="listbox" aria-label="Search results" hidden></div>
-  <div id="share-pop" class="panel share-pop" role="dialog" aria-label="Share" hidden></div>
-  <div id="yield-report" class="panel yield-report" role="dialog" aria-label="National report" tabindex="-1" hidden></div>
+  <div id="search-results" class="panel search-results" role="listbox" aria-label="Suchergebnisse" data-i18n-aria-label="search.results.aria" hidden></div>
+  <div id="share-pop" class="panel share-pop" role="dialog" aria-label="Teilen" data-i18n-aria-label="share.pop.aria" hidden></div>
+  <div id="yield-report" class="panel yield-report" role="dialog" aria-label="Bericht für Deutschland" data-i18n-aria-label="report.aria" tabindex="-1" hidden></div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="announce" class="sr-only" aria-live="polite" aria-atomic="true"></div>
 
   <div id="pedia" class="modal" hidden>
-    <div class="modal-card panel" role="dialog" aria-modal="true" aria-label="Almanac">
-      <button class="close icon-btn" data-close aria-label="Close the Almanac">✕</button>
-      <nav id="pedia-nav" aria-label="Almanac pages"></nav>
+    <div class="modal-card panel" role="dialog" aria-modal="true" aria-label="Almanach" data-i18n-aria-label="pedia.aria">
+      <button class="close icon-btn" data-close aria-label="Almanach schließen" data-i18n-aria-label="pedia.close">✕</button>
+      <nav id="pedia-nav" aria-label="Seiten des Almanachs" data-i18n-aria-label="pedia.nav.aria"></nav>
       <article id="pedia-body"></article>
     </div>
   </div>
@@ -81,7 +81,7 @@
     <div class="help-card panel" role="dialog" aria-modal="true" aria-labelledby="help-title"></div>
   </div>
 
-  <div id="loading">Surveying the land…</div>
+  <div id="loading" data-i18n="loading">Das Land wird vermessen …</div>
   <script type="module" src="js/main.js"></script>
 </body>
 </html>

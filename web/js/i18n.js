@@ -15,7 +15,8 @@ for (const part of [core, ui]) {
 
 export function t(key, vars = {}) {
   const s = key in DICT ? DICT[key] : key;
-  return s.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m));
+  // {name} nimmt zuerst vars, dann die Profilbegriffe ({l1s}, {l3}, {metro}, …).
+  return s.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : name in terms ? terms[name] : m));
 }
 
 const DEFAULT_TERMS = {
