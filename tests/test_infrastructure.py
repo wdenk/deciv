@@ -1,5 +1,7 @@
 """infrastructure builder: hex rasterisation of lines, site placement rules and its check()."""
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -71,6 +73,7 @@ class RoadsTest(unittest.TestCase):
         self.assertEqual(infra.road_class(f(expressway=1)), 0)
         self.assertEqual(infra.road_class(f(name="A7")), 0, "Autobahnnummer ohne expressway-Flag")
         self.assertEqual(infra.road_class(f(name="B3")), 1)
+        self.assertEqual(infra.road_class(f(name="B3", expressway=1)), 1, "Bundesstraßennummer ist nie Autobahn")
         self.assertEqual(infra.road_class(f(type="Major Highway")), 1)
         self.assertEqual(infra.road_class(f(scalerank=infra.MAJOR_MAX_SCALERANK)), 1)
         self.assertIsNone(infra.road_class(f(scalerank=infra.MAJOR_MAX_SCALERANK + 1)))
@@ -102,6 +105,17 @@ class RoadsTest(unittest.TestCase):
         self.assertTrue(row5 and all(r[2] == 0 for r in row5), "Autobahn gewinnt gegen die Fernstraße auf geteilten Links")
         self.assertTrue(any(r[2] == 1 for r in roads))
         self.assertFalse(any(GRID.col_row(r[0])[1] == 1 for r in roads), "Straßen niedrigen Ranges fehlen")
+
+    def test_road_mostly_in_foreign_land_is_dropped(self):
+        owner = [0] * GRID.size
+        for col in range(3, GRID.cols):
+            owner[GRID.index(col, 5)] = -2
+        y5, y7 = centre(GRID.index(0, 5))[1], centre(GRID.index(0, 7))[1]
+        ne = {"roads": [
+            {"type": "Major Highway", "name": "A10", "expressway": 1, "scalerank": 3, "lines": [[(1.0, y5), (190.0, y5)]]},
+            {"type": "Major Highway", "name": "A7", "expressway": 1, "scalerank": 3, "lines": [[(1.0, y7), (190.0, y7)]]}]}
+        roads = infra.build_roads(GRID, IdentityProj(), owner, ne)
+        self.assertEqual({r[3] for r in roads}, {"A 7"}, "A 10 liegt überwiegend im Ausland: kein Link")
 
     def test_rail_stops_at_foreign_land(self):
         class Foreign:
@@ -192,6 +206,32 @@ class SitesTest(unittest.TestCase):
         self.assertEqual(unplaced, [])
 
 
+class CorridorTest(unittest.TestCase):
+    def test_connectivity_counts_joined_pairs(self):
+        row = [GRID.index(c, 4) for c in range(6)]
+        links = [[min(a, b), max(a, b), 0] for a, b in zip(row[:3], row[1:3])]      # Zellen 0-1-2 verbunden
+        links += [[min(row[4], row[5]), max(row[4], row[5]), 1]]                   # 4-5: Klasse 1
+        cells = {"A": row[0], "B": row[2], "C": row[5], "D": GRID.index(0, 9)}
+        pairs = [("A", "B"), ("A", "C"), ("B", "D"), ("A", "X")]
+        self.assertEqual(infra.corridor_connectivity(GRID, links, cells, pairs), (1, 3, ["A–C", "B–D"]))
+        self.assertEqual(infra.corridor_connectivity(GRID, links, cells, [("A", "B")], max_class=0), (1, 1, []))
+        self.assertEqual(infra.corridor_connectivity(GRID, [], cells, pairs)[:2], (0, 3), "ohne Netz nichts verbunden")
+
+    def test_check_reports_corridors_as_note(self):
+        doc = good_doc()
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp)
+            write_world(web)
+            (web / "cities.json").write_text(json.dumps([{"id": "DE007M", "name": "Hamburg", "cell": doc["roads"][0][0]},
+                                                          {"id": "DE001MC", "name": "Hannover", "cell": doc["roads"][0][1]}]))
+            (web / "infrastructure.json").write_text(json.dumps(doc))
+            lines = infra.check(web)
+        notes = [m for lv, m in lines if lv == "NOTE" and "corridors" in m]
+        self.assertEqual(len(notes), 1, lines)
+        self.assertIn("Autobahn 1/1", notes[0])
+        self.assertNotIn("FAIL", {lv for lv, _ in lines})
+
+
 class BuildTest(unittest.TestCase):
     """build() mit Synthetikdaten: weder echte Interims noch echte web/data-Dateien (F10)."""
 
@@ -220,7 +260,8 @@ class BuildTest(unittest.TestCase):
                     mock.patch.object(infra, "load_interim", lambda n: world if n == "_world" else
                                       payloads[n]["data"] if n != "gisco_countries" else {"countries": []}), \
                     mock.patch.object(infra, "load_interim_payload", lambda n: payloads[n]), \
-                    mock.patch.object(infra, "write_web", lambda name, doc: written.update({name: doc})):
+                    mock.patch.object(infra, "write_web", lambda name, doc: written.update({name: doc})), \
+                    contextlib.redirect_stdout(io.StringIO()):
                 infra.build()
         doc = written["infrastructure.json"]
         self.assertEqual(doc["sources"], ["natural_earth_roads", "ports_eu", "airports_eu"])

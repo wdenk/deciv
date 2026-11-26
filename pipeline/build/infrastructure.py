@@ -58,12 +58,18 @@ RULES = {
              "gelegt, nur auf deutschem Boden. Klasse 0 (Autobahn): alle Linien, die Natural Earth als Schnellstraße "
              "(expressway) führt, und alle mit einer Autobahnnummer „A <n>“. Klasse 1 (Fernstraße): übrige Straßen "
              f"vom Maßstabsrang {MAJOR_MAX_SCALERANK} oder niedriger, Hauptstraßen („Major Highway“) und Linien mit "
-             "einer Bundesstraßennummer „B <n>“, wo keine Autobahn dieselben zwei Hexe verbindet. Natural Earth "
-             "enthält nur einen kleinen Teil des Bundesstraßennetzes; die Ebene ist Kartenschmuck, keine Statistik.",
+             "einer Bundesstraßennummer „B <n>“ (auch wenn Natural Earth sie als Schnellstraße führt), wo keine "
+             "Autobahn dieselben zwei Hexe verbindet. Straßen, deren Abtastzellen überwiegend im Ausland liegen, "
+             "entfallen ganz. Bekannte Unschärfe: Natural Earth enthält nur einen kleinen Teil des "
+             "Bundesstraßennetzes, und eine Straße, die längs der Grenze verläuft, kann einzelne Grenzhexe "
+             "ausländischer Nachbarn berühren; die Ebene ist Kartenschmuck, keine Statistik.",
     "rail": f"Natural Earth 1:10m Eisenbahnen vom Maßstabsrang {RAIL_MAX_SCALERANK} oder niedriger, alle 4 km "
             f"abgetastet und auf Verbindungen zwischen Hexmittelpunkten gelegt; Stufe 0 (Hauptstrecke) ist Rang "
-            f"{RAIL_MAIN_SCALERANK} oder niedriger. Strecken im Ausland werden abgeschnitten. Die Daten enthalten "
-            "weder Betreiber noch Verkehrsleistung und sind verallgemeinert.",
+            f"{RAIL_MAIN_SCALERANK} oder niedriger. Strecken im Ausland werden abgeschnitten. Gewählt nach "
+            "Zählung: bis Rang 8 entsteht ein Netz ohne Lücken zwischen den Großstädten, die Ränge 9 und 10 würden "
+            "es füllen; die Hauptstrecken (bis Rang 6) bilden ein zusammenhängendes Netz, mit Rang 5 zerfielen "
+            "sie in Teile. Die Daten enthalten weder Betreiber noch Verkehrsleistung, unterscheiden keine "
+            "Hochgeschwindigkeitsstrecken und sind verallgemeinert.",
     "ports": "Nur Seehäfen aus der Eurostat-Tabelle mar_go_aa (Güterumschlag in metrischen Tonnen); Binnenhäfen wie "
              "Duisburg fehlen in dieser Fassung. Der Ort stammt aus UN/LOCODE, ersatzweise aus Natural Earth; Häfen "
              "ohne Koordinate stehen nicht auf der Karte (Liste in ports_unmapped). Der Rang zählt unter allen "
@@ -202,12 +208,22 @@ def _route_key(name: str) -> tuple:
 def road_class(f: dict) -> int | None:
     """Klasse einer Natural-Earth-Straße: 0 Autobahn, 1 Fernstraße, None = nicht gezeigt."""
     name = _route_name(f.get("name"))
+    if name and name.startswith("B "):
+        return 1  # eine Bundesstraßennummer ist keine Autobahn, auch wenn Natural Earth sie als expressway führt
     if f.get("expressway") == 1 or (name and name.startswith("A ")):
         return 0
     sr = f["scalerank"] if f.get("scalerank") is not None else 99
     if sr <= MAJOR_MAX_SCALERANK or f.get("type") in MAJOR_TYPES or (name and name.startswith("B ")):
         return 1
     return None
+
+
+def _mostly_foreign(runs, owner) -> bool:
+    """Eine Straße, deren Abtastzellen überwiegend im Ausland liegen (owner == -2), gehört nicht zu Deutschland: sie
+    berührt nur einen Grenzhex (z. B. die A 10 in Österreich)."""
+    de = sum(1 for run in runs for c in run if owner[c] >= 0)
+    out = sum(1 for run in runs for c in run if owner[c] == -2)
+    return out > de
 
 
 def build_roads(grid, proj, owner, ne):
@@ -218,19 +234,20 @@ def build_roads(grid, proj, owner, ne):
         if cls is None:
             continue
         name = _route_name(f.get("name"))
-        for line in f["lines"]:
-            pts = [proj(lon, lat) for lon, lat in line]
-            for run in sample_cells(grid, pts):
-                for a, b in links_of(grid, run):
-                    if owner[a] < 0 and owner[b] < 0:
-                        continue
-                    if owner[a] == -2 or owner[b] == -2:
-                        continue  # ins Ausland
-                    if cls < cls_of[(a, b)]:
-                        cls_of[(a, b)] = cls
-                        names[(a, b)].clear()
-                    if cls == cls_of[(a, b)] and name:
-                        names[(a, b)][name] += 1
+        runs = [run for line in f["lines"] for run in sample_cells(grid, [proj(lon, lat) for lon, lat in line])]
+        if _mostly_foreign(runs, owner):
+            continue
+        for run in runs:
+            for a, b in links_of(grid, run):
+                if owner[a] < 0 and owner[b] < 0:
+                    continue
+                if owner[a] == -2 or owner[b] == -2:
+                    continue  # ins Ausland
+                if cls < cls_of[(a, b)]:
+                    cls_of[(a, b)] = cls
+                    names[(a, b)].clear()
+                if cls == cls_of[(a, b)] and name:
+                    names[(a, b)][name] += 1
     roads = []
     for (a, b), cls in sorted(cls_of.items()):
         nm = min(names[(a, b)], key=_route_key) if names[(a, b)] else None
@@ -415,6 +432,54 @@ def build() -> None:
 
 # ------------------------------------------------------------------ check
 
+# Bekannte Fernverkehrsachsen als Städtepaare (Namen aus cities.json): Probe, ob das Netz sie verbindet.
+CORRIDORS = [("Hamburg", "Hannover"), ("Hannover", "Berlin"), ("Hamburg", "Berlin"), ("Berlin", "Leipzig"),
+             ("Leipzig", "Nürnberg"), ("Nürnberg", "München"), ("Köln", "Frankfurt am Main"),
+             ("Frankfurt am Main", "Stuttgart"), ("Stuttgart", "München"), ("Ruhrgebiet", "Hannover"),
+             ("Düsseldorf", "Köln"), ("Frankfurt am Main", "Nürnberg"), ("Dresden", "Leipzig"), ("Bremen", "Hamburg"),
+             ("Hannover", "Frankfurt am Main"), ("Saarbrücken", "Frankfurt am Main"), ("Karlsruhe", "Stuttgart"),
+             ("Dresden", "Berlin"), ("Hamburg", "Köln"), ("München", "Dresden")]
+
+
+def corridor_connectivity(grid: HexGrid, links: list, cells: dict[str, int], pairs=CORRIDORS,
+                          max_class: int = 9) -> tuple[int, int, list[str]]:
+    """(verbundene Paare, geprüfte Paare, nicht verbundene Paare). Eine Stadt zählt am nächsten Netzhex bis 2 Hexe
+    entfernt; ohne Anschluss gilt das Paar als nicht verbunden. Paare mit unbekannter Stadt werden nicht geprüft."""
+    graph = defaultdict(list)
+    for a, b, c, *_ in links:
+        if c <= max_class:
+            graph[a].append(b)
+            graph[b].append(a)
+
+    def attach(cell):
+        seen, frontier = {cell}, [cell]
+        for ring in range(3):
+            for c in frontier:
+                if c in graph:
+                    return c
+            frontier = list(dict.fromkeys(n for c in frontier for n in grid.neighbours(c) if n not in seen))
+            seen.update(frontier)
+        return None
+
+    def connected(a, b):
+        if a is None or b is None:
+            return False
+        seen, todo = {a}, [a]
+        while todo:
+            u = todo.pop()
+            if u == b:
+                return True
+            for v in graph[u]:
+                if v not in seen:
+                    seen.add(v)
+                    todo.append(v)
+        return False
+
+    tested = [(x, y) for x, y in pairs if x in cells and y in cells]
+    bad = [f"{x}–{y}" for x, y in tested if not connected(attach(cells[x]), attach(cells[y]))]
+    return len(tested) - len(bad), len(tested), bad
+
+
 
 def _neighbours(grid_doc):
     return HexGrid(grid_doc["radius"], grid_doc["cols"], grid_doc["rows"])
@@ -538,6 +603,16 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
         out.append(("NOTE", f"infrastructure.json ports: {len(unmapped)} of {len(unmapped) + len(doc['ports'])} sea ports "
                             f"not on the map ({no_coord} without coordinate, {len(unmapped) - no_coord} without a land hex "
                             f"nearby; {_de_t(total)} together): {names}"))
+    if city_ids is not None and cpath.exists():
+        cells = {c["name"]: c["cell"] for c in json.loads(cpath.read_text()) if isinstance(c.get("cell"), int)}
+        parts = []
+        for label, links, mx in (("Autobahn", doc["roads"], 0), ("Bahn-Hauptstrecke", [l for l in doc["rail"] if l[2] == 0], 9),
+                                 ("Bahn gesamt", doc["rail"], 9)):
+            ok, n, bad = corridor_connectivity(grid, links, cells, max_class=mx)
+            if n:
+                parts.append(f"{label} {ok}/{n}" + (f" (nicht: {', '.join(bad)})" if bad else ""))
+        if parts:
+            out.append(("NOTE", "infrastructure.json corridors (known city pairs joined by the network): " + "; ".join(parts)))
     size = path.stat().st_size
     if size > 300_000:
         out.append(("WARN", f"infrastructure.json is {size / 1e3:.0f} kB (eager files should stay under ~300 kB)"))

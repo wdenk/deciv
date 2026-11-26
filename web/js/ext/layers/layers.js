@@ -11,6 +11,7 @@ import { drawRoads, drawRail, drawPort, drawAirport, drawTradeRoutes, hitRoute, 
 import { drawFort, drawRestricted, drawProtected, drawWonder, drawPlaque } from "../../render/art/sites.js";
 import { visibleSites, siteSize, hitSites } from "./model.js";
 import { esc } from "../../format.js";
+import { t } from "../../i18n.js";
 
 const inVp = (it, vp, padKm) => it.x > vp.x0 - padKm && it.x < vp.x1 + padKm && it.y > vp.y0 - padKm && it.y < vp.y1 + padKm;
 
@@ -33,8 +34,8 @@ export function makeLayers(model, on, { tips = {}, app = null } = {}) {
   const moved = (it, html) => {
     if (!html || !it.nudged || typeof html !== "string") return html;
     const city = m.w.cityByCell.get(it.cell);
-    const where = city ? `dem Stadthex von ${esc(city.name)}` : "einem Stadthex";
-    return `${html}<br><span class="muted">Auf dem nächsten Hex gezeichnet, damit es sichtbar bleibt; der wahre Ort liegt in ${where}.</span>`;
+    const where = city ? t("infra.moved.city", { name: esc(city.name) }) : t("infra.moved.generic");
+    return `${html}<br><span class="muted">${t("infra.moved", { where })}</span>`;
   };
   const ver = () => `v${m.version}`;
   const grid = () => m.w.grid;
