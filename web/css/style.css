@@ -63,7 +63,8 @@ svg.icon { display: inline-block; flex: none; }
 .yield.open { background: linear-gradient(180deg, rgba(90,74,36,.85), rgba(58,47,21,.85)); border-color: var(--gold-bright); }
 .yield.open .caret { opacity: 1; transform: rotate(180deg); border-top-color: var(--gold-bright); }
 .spacer { flex: 1; min-width: 0; }
-.turn { font-family: var(--serif); color: var(--ink-dim); font-size: 13px; white-space: nowrap; flex: none; }
+/* Der Datenstand ist kurz („Stand 2025“, voller Text im Tooltip) und darf schrumpfen: die Knöpfe rechts bleiben immer sichtbar. */
+.turn { font-family: var(--serif); color: var(--ink-dim); font-size: 13px; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: help; }
 .turn b { color: var(--gold-bright); }
 .tb-buttons { display: flex; gap: 6px; flex: none; }
 .btn {
@@ -246,7 +247,8 @@ button.chip:hover { background: rgba(201,164,92,.2); }
   text-transform: uppercase; color: var(--gold); display: flex; align-items: center; gap: 8px;
 }
 .cp-section h3::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
-.yield-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+/* Deutsche Bezeichnungen („Wissenschaft“, „Platz 29 von 260“) sind breiter als die englischen: Kacheln umbrechen statt den Rand zu sprengen. */
+.yield-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; }
 .yield-tile { background: rgba(0,0,0,.25); border: 1px solid rgba(201,164,92,.25); border-radius: 5px; padding: 6px 2px; text-align: center; cursor: help; }
 .yield-tile .ico { display: flex; justify-content: center; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
 .yield-tile .val { font-weight: 700; font-size: 14px; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -347,6 +349,15 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 /* A lens's caveat (lens.note), e.g. what a religion count does and does not measure. Shown everywhere, even on phones. */
 .lg-note { margin: -2px 0 6px; padding: 4px 7px; border-left: 2px solid var(--gold); background: rgba(201,164,92,.08);
   color: var(--ink); font-size: 10.5px; line-height: 1.35; }
+/* Legende (P9b): Auflösung und Datenjahr, Vorbehalt auf drei Zeilen gekürzt, solange er lang ist; „Mehr lesen“ klappt
+   Beschreibung und Vorbehalt vollständig auf. */
+.lg-res { margin: 0 0 4px; color: var(--ink); font-size: 10.5px; }
+.lg-res b { color: var(--gold-bright); font-weight: 600; }
+.lg-note.long { max-height: 4.2em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.legend.unfold .desc { max-height: none; display: block; -webkit-line-clamp: unset; }
+.legend.unfold .lg-note.long { max-height: none; display: block; -webkit-line-clamp: unset; }
+.lg-fold { margin: -3px 0 6px; padding: 0; background: none; border: 0; color: var(--gold); cursor: pointer; font-size: 10.5px; text-decoration: underline; }
+.lg-fold:hover { color: var(--gold-bright); }
 /* Categorical lenses: swatches instead of the histogram; click one to show only it. */
 .lg-cats { display: flex; flex-wrap: wrap; gap: 3px 4px; }
 .lg-cat { display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px 2px 4px; cursor: pointer; font-size: 11px;
@@ -442,8 +453,8 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 /* ---------- narrower desktops ---------- */
 #topbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 #topbar::-webkit-scrollbar { display: none; }
-/* The "Turn" label is the first thing to go when the bar is short of room (it needs about 1360px). */
-@media (max-width: 1380px) { .turn { display: none; } }
+/* Der Datenstand ist das Erste, was bei Platzmangel geht; mit „Stand 2025“ reicht der Platz bis etwa 1100 px. */
+@media (max-width: 1100px) { .turn { display: none; } }
 @media (max-width: 1200px) {
   #topbar { gap: 12px; }
   .yields { gap: 10px; }
