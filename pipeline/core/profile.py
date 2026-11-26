@@ -1,28 +1,147 @@
-"""Regionsprofil: welche Module und Quellen der aktuellen Karte aktiv sind.
+"""Regionsprofil: Gebiet, Projektion, Maßstab, Schwellen und aktive Module/Quellen einer Karte.
 
-Gerüst aus P1 (Entwurf §6.1, Übersicht §5.1); P2a ergänzt die übrigen Felder.
-Das Profil wird über die Umgebungsvariable EUCIV_PROFILE gewählt (Standard "de").
+Entwurf §6.1, Übersicht §5.1 (Gerüst P1, vollständig seit P2a).
+Das Profil wird über die Umgebungsvariable EUCIV_PROFILE gewählt (Standard "de");
+`python -m pipeline … --profile X` setzt sie vor dem Import der Registries.
 Abgeschaltete Module und Quellen werden von der Discovery übersprungen,
 bevor sie importiert werden, und nicht gelöscht.
 """
 
 from __future__ import annotations
 
+import math
 import os
+import sys
 from dataclasses import dataclass
 
 ENV = "EUCIV_PROFILE"
 
 
 @dataclass(frozen=True)
+class Relief:
+    """Schwellen der Reliefklassen (Hügel, Gebirge, Gipfel, Talböden); kalibriert P3d."""
+
+    hills_std_m: float
+    mountains_std_m: float
+    mountains_mean_m: float
+    peaks_mean_m: float
+    valley_min_samples: int
+    valley_low_share: float
+    valley_max_alt_m: float
+    valley_span_m: float
+
+
+@dataclass(frozen=True)
 class Profile:
+    """Alle gebietsabhängigen Werte einer Karte (Übersicht §5.1).
+
+    Abgeleitete Größen (margin_km, raster_step_km, label_km, cluster_min_mw, offshore_rings)
+    folgen dem Hexradius, sodass dataclasses.replace(DE, radius_km=…) stimmige Werte liefert.
+    """
+
     id: str
+    country: str
+    nuts_version: int
+    radius_km: float
+    margin_factor: float
+    projection: str
+    projection_epsg: int
+    projection_params: dict
+    bbox_lonlat: tuple
+    etopo_stride: int
+    coast_depth_m: float
+    relief: Relief
+    urban_min_pct: int
+    river_max_rank: int
+    capital: str
+    plant_min_mw: dict
+    cluster_min_base_mw: dict
+    offshore_reach_km: float
+    airport_classes: tuple
+    county_banners: bool
+    lenses: tuple
     disabled: tuple[str, ...]
     disabled_sources: tuple[str, ...]
+    terms: dict
+    art: dict
+    web: dict
+
+    @property
+    def margin_km(self) -> float:
+        return self.margin_factor * self.radius_km
+
+    @property
+    def raster_step_km(self) -> float:
+        return self.radius_km / 12
+
+    @property
+    def label_km(self) -> tuple[float, float]:
+        # gerundet, damit z. B. 0.56 * 25 als 14.0 und nicht als 14.000000000000002 erscheint
+        return (round(0.56 * self.radius_km, 9), round(4.4 * self.radius_km, 9))
+
+    @property
+    def cluster_min_mw(self) -> dict[str, int]:
+        scale = (self.radius_km / 25) ** 2
+        return {k: round(v * scale) for k, v in self.cluster_min_base_mw.items()}
+
+    @property
+    def offshore_rings(self) -> int:
+        return math.ceil(self.offshore_reach_km / (math.sqrt(3) * self.radius_km))
+
+    def in_area(self, code: str) -> bool:
+        """True, wenn der NUTS-/GISCO-Code zum Gebiet des Profils gehört."""
+        return code.startswith(self.country)
+
+    def web_dict(self) -> dict:
+        """Der Teil des Profils, den das Web liest (world.json → profile)."""
+        return {
+            "id": self.id,
+            "radius": self.radius_km,
+            "disabled": list(self.disabled),
+            "terms": dict(self.terms),
+            "art": dict(self.art),
+            "web": dict(self.web),
+        }
 
 
 DE = Profile(
     id="de",
+    country="DE",
+    nuts_version=2024,
+    radius_km=8.0,
+    margin_factor=8.0,
+    projection="laea",
+    projection_epsg=3035,
+    projection_params={"lat0": 52.0, "lon0": 10.0, "false_easting": 4321000.0,
+                       "false_northing": 3210000.0, "a": 6378137.0, "inv_f": 298.257222101},
+    bbox_lonlat=(2.0, 45.0, 18.0, 57.0),
+    etopo_stride=1,
+    coast_depth_m=-50.0,
+    relief=Relief(
+        hills_std_m=40.0,
+        mountains_std_m=130.0,
+        mountains_mean_m=2300.0,
+        peaks_mean_m=2700.0,
+        valley_min_samples=6,
+        valley_low_share=0.6,
+        valley_max_alt_m=400.0,
+        valley_span_m=60.0,
+    ),
+    urban_min_pct=30,
+    river_max_rank=10,
+    capital="DE001MC",
+    plant_min_mw={"hydro": 100, "coal": 500, "gas": 500, "pumped_storage": 300},
+    cluster_min_base_mw={"wind": 500, "solar": 500, "battery": 400, "geothermal": 100},
+    offshore_reach_km=130.0,
+    airport_classes=(("L", 10_000_000), ("M", 2_000_000), ("S", 200_000), ("N", 1)),
+    county_banners=True,
+    lenses=(
+        "density", "pop_change", "age65", "age", "foreign", "religion",
+        "gdp_per_capita", "income", "unemployment", "poverty",
+        "tertiary", "rd", "broadband",
+        "homeownership", "rent", "vacancy", "tourism", "life_expectancy",
+        "forest", "cropland", "grassland", "developed",
+    ),
     disabled=("cityView", "advisors", "citizens", "districts", "military", "trade", "disasters", "wonders"),
     disabled_sources=(
         "acs", "bea_gdp", "bls_qcew", "cbsa_delineation", "cdc_places", "census_boundaries",
@@ -30,6 +149,11 @@ DE = Profile(
         "mirta", "msha_mines", "nlcd", "noaa_billion", "nps", "nps_visits", "nrhp_nhl", "nsf_herd",
         "oldcc", "openfema", "pep", "transport_hubs", "usrc_2020",
     ),
+    terms={"l1": "Bundesland", "l1s": "Bundesländer", "l3": "Kreis", "l3s": "Kreise",
+           "metro": "Metropolregion", "metros": "Metropolregionen", "nation": "Deutschland", "code": "NUTS"},
+    art={"us_regions": False},
+    web={"max_rpx": 150, "portrait_zoom": 1.3, "focus_city_min_rpx": 20,
+         "focus_state_max_rpx": 55, "port_tiers_t": [50_000_000, 10_000_000]},
 )
 
 PROFILES: dict[str, Profile] = {"de": DE}
@@ -50,3 +174,24 @@ def is_disabled(name: str) -> bool:
 
 def is_disabled_source(name: str) -> bool:
     return name in get().disabled_sources
+
+
+def select_from_argv(argv: list[str]) -> None:
+    """"--profile X" oder "--profile=X" irgendwo in argv → os.environ[ENV] = X (geprüft).
+
+    Muss vor dem Import von pipeline.build und pipeline.sources laufen: deren Discovery
+    liest das Profil beim Import einmalig. Unbekanntes oder fehlendes Profil: SystemExit.
+    """
+    for i, arg in enumerate(argv):
+        if arg == "--profile":
+            value = argv[i + 1] if i + 1 < len(argv) and not argv[i + 1].startswith("-") else ""
+        elif arg.startswith("--profile="):
+            value = arg.split("=", 1)[1]
+        else:
+            continue
+        if not value:
+            sys.exit("--profile verlangt einen Wert (bekannt: " + ", ".join(sorted(PROFILES)) + ")")
+        if value not in PROFILES:
+            sys.exit(f"unbekanntes Profil: {value} (bekannt: {', '.join(sorted(PROFILES))})")
+        os.environ[ENV] = value
+        return

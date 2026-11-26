@@ -1,5 +1,9 @@
 import ast
+import dataclasses
+import json
 import os
+import subprocess
+import sys
 from dataclasses import replace
 import unittest
 from pathlib import Path
@@ -110,6 +114,85 @@ class ImportChainTest(unittest.TestCase):
         self.assertNotIn("pep_population", cities.REQUIRES)
         self.assertNotIn("pep_population", states.REQUIRES)
         self.assertFalse({"eia_coal", "msha_mines", "eia_shale_plays"} & set(resources.REQUIRES))
+
+
+class DerivedTest(unittest.TestCase):
+    def test_r8(self):
+        p = profile.DE
+        self.assertEqual(p.radius_km, 8.0)
+        self.assertEqual(p.margin_km, p.margin_factor * 8.0)  # Start: 64.0
+        self.assertAlmostEqual(p.raster_step_km, 0.6667, places=4)
+        self.assertEqual(p.label_km, (4.48, 35.2))
+        self.assertEqual(p.cluster_min_mw, {"wind": 51, "solar": 51, "battery": 41, "geothermal": 10})
+        self.assertEqual(p.offshore_rings, 10)
+
+    def test_r25(self):
+        p = dataclasses.replace(profile.DE, radius_km=25.0, margin_factor=8.0)
+        self.assertEqual(p.margin_km, 200.0)
+        self.assertAlmostEqual(p.raster_step_km, 2.0833, places=4)
+        self.assertEqual(p.label_km, (14.0, 110.0))
+        self.assertEqual(p.cluster_min_mw, {"wind": 500, "solar": 500, "battery": 400, "geothermal": 100})
+        self.assertEqual(p.offshore_rings, 4)
+
+    def test_area_and_web(self):
+        self.assertTrue(profile.DE.in_area("DE111"))
+        self.assertFalse(profile.DE.in_area("AT130"))
+        w = profile.DE.web_dict()
+        self.assertEqual(set(w), {"id", "radius", "disabled", "terms", "art", "web"})
+        self.assertEqual(w["terms"]["l1"], "Bundesland")
+        self.assertIs(w["art"]["us_regions"], False)
+        self.assertEqual(w["web"]["max_rpx"], 150)
+        self.assertIsInstance(w["disabled"], list)
+        json.dumps(w)  # muss serialisierbar sein
+
+    def test_start_values(self):
+        p = profile.DE
+        self.assertEqual((p.projection, p.projection_epsg, p.nuts_version, p.capital), ("laea", 3035, 2024, "DE001MC"))
+        self.assertEqual(p.bbox_lonlat, (2.0, 45.0, 18.0, 57.0))
+        self.assertEqual(p.etopo_stride, 1)
+        self.assertEqual(p.plant_min_mw, {"hydro": 100, "coal": 500, "gas": 500, "pumped_storage": 300})
+        self.assertIs(p.county_banners, True)
+        self.assertEqual(len(p.lenses), 22)
+        self.assertEqual(p.lenses[0], "density")
+        self.assertEqual(p.lenses[-1], "developed")
+        # margin_factor, coast_depth_m, relief, urban_min_pct, river_max_rank kalibriert P3d: hier nicht
+        # festschreiben; test_r8 rechnet margin_km deshalb mit p.margin_factor * p.radius_km.
+
+    def test_projection_params_match_geo_defaults(self):
+        from pipeline.core.geo import LAEA, MapProjection
+        p = profile.DE
+        self.assertEqual(MapProjection(0, 0, 0, kind=p.projection, params=p.projection_params,
+                                       epsg=p.projection_epsg)(9.0, 51.0),
+                         MapProjection(0, 0, 0)(9.0, 51.0))
+        self.assertEqual(LAEA(**p.projection_params)(5.0, 50.0), LAEA()(5.0, 50.0))
+
+
+class ArgvTest(unittest.TestCase):
+    def test_select(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            profile.select_from_argv(["pipeline", "build", "--profile", "de"])
+            self.assertEqual(os.environ[profile.ENV], "de")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            profile.select_from_argv(["pipeline", "--profile=de"])
+            self.assertEqual(os.environ[profile.ENV], "de")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(SystemExit) as cm:
+                profile.select_from_argv(["pipeline", "--profile", "xx"])
+            self.assertIn("unbekanntes Profil: xx (bekannt: de)", str(cm.exception.code))
+            with self.assertRaises(SystemExit):
+                profile.select_from_argv(["pipeline", "--profile"])
+            with self.assertRaises(SystemExit):
+                profile.select_from_argv(["pipeline", "--profile="])
+            with self.assertRaises(SystemExit):
+                profile.select_from_argv(["pipeline", "--profile", "--force"])
+
+    def test_no_option_leaves_env(self):
+        with mock.patch.dict(os.environ, {profile.ENV: "de"}, clear=True):
+            profile.select_from_argv(["pipeline", "list"])
+            self.assertEqual(os.environ[profile.ENV], "de")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            profile.select_from_argv(["pipeline", "list"])
+            self.assertNotIn(profile.ENV, os.environ)
 
 
 if __name__ == "__main__":
