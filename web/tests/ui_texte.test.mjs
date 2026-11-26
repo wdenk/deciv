@@ -7,7 +7,7 @@ import { t, setTerms } from "../js/i18n.js";
 import { money, yieldValue } from "../js/format.js";
 import { fmtStat, statDefs, buildReport, count3 } from "../js/ui/yieldReport.js";
 import { formatLensValue, formatLensTick, lensTexts, resolutionName } from "../js/ui/lenses.js";
-import { cityTipLine, resourceSource } from "../js/ui/tooltip.js";
+import { cityTipLine, resourceSource, lensTipHtml } from "../js/ui/tooltip.js";
 import { powerText, energyHtml } from "../js/ui/statePanel.js";
 import { lensScaleText } from "../js/ui/pedia.js";
 import { standText } from "../js/ui/topbar.js";
@@ -323,4 +323,21 @@ test("Kopfzeile: Bevölkerungsjahr und Wirtschaftsjahr stehen beide da, wenn sie
   const dict = { ...core, ...ui };
   for (const k of ["topbar.stand", "topbar.stand.pop", "topbar.stand.econ"]) assert.ok(k in dict && `${k}.short` in dict, k);
   assert.match(standText(nation).html, /turn-l.*turn-s/);
+});
+
+test("Linsen-Tooltip: NUTS-2- und Raster-Linsen nennen ihre Auflösung unter dem Wert, Hex- und Kreislinsen nicht (Schlussreview I2)", () => {
+  const by = Object.fromEntries(lensFile.lenses.map((l) => [l.id, l]));
+  const plain = (h) => n(h.replace(/<br>/g, " | ").replace(/<[^>]+>/g, ""));
+  assert.match(plain(lensTipHtml(by.unemployment, 0.031)), /Arbeitslosenquote: 3,1 % \| Wert der NUTS-2-Region$/);
+  assert.match(plain(lensTipHtml(by.rent, 7.2)), /\| 1-km-Raster, auf Kreise gemittelt$/);
+  assert.ok(!plain(lensTipHtml(by.density, 123)).includes("|"), "Kreislinse: keine Zusatzzeile");
+  assert.ok(!plain(lensTipHtml(by.forest, 0.4)).includes("|"), "Hex-Linse: keine Zusatzzeile");
+  // jede der 22 Linsen: Zusatzzeile genau dann, wenn die Auflösung nuts2 oder raster_1km ist; auch bei fehlendem Wert
+  for (const l of lensFile.lenses) {
+    const h = lensTipHtml(l, null);
+    assert.equal(h.includes("<br>"), l.resolution === "nuts2" || l.resolution === "raster_1km", l.id);
+    assert.ok(plain(h).includes("keine Daten"), l.id);
+  }
+  const dict = { ...core, ...ui };
+  for (const k of ["nuts2", "raster_1km"]) assert.ok(`tip.lens.${k}` in dict, k);
 });

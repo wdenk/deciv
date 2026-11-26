@@ -121,6 +121,8 @@ export default {
   "lens.res.raster_1km": "1-km-Raster, auf {l3s} gemittelt",
   "lens.res.nuts3": "{l3}",
   "lens.res.nuts2": "{code}-2-Region",
+  "tip.lens.nuts2": "Wert der {name}",
+  "tip.lens.raster_1km": "{name}",
 
   // ---- Legende ----
   "legend.resolution": "Auflösung",
