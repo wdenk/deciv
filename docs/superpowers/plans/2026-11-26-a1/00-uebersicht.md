@@ -545,3 +545,16 @@ Für **jedes** Paket gilt zusätzlich: `uv run python -m unittest discover -s te
 10. **Texte in `ext/layers/{improvements,tips,model}.js`** schreibt P7 direkt deutsch (Entwurf §8 sah P9 nach P7 vor); P9 berührt diese Dateien nicht.
 11. **`web/data` zwischendurch:** P3d löscht die US-Dateien `states, lenses, counties, resources, infrastructure` und legt Stub-`cities.json`/`nation.json` an; P1 löscht die Dateien der abgeschalteten Module. Bis P11 ist `pipeline check` daher nicht durchgehend frei von FAIL; jedes Paket prüft nur seine Abschnitte.
 12. **Screenshots** per Chrome-Headless (Chrome liegt unter `/Applications`), Ablage `docs/abnahme/a1/<ID>-<motiv>.png`.
+
+---
+
+## Nachtrag des Orchestrators (2026-11-26, nach den Machbarkeitsversuchen)
+
+Diese Punkte gehen den Abschnitten oben vor. Bindend bleibt der Entwurf; der maßgebliche Datenvertrag ist `docs/DATA_CONTRACTS.md` (v3).
+
+1. **M1 gelungen:** Landbedeckung aus `worldcover`, Überblicksstufe 5. Das Interim führt `x0`/`y0` als Pixelmitte.
+2. **M3 gescheitert:** Die Quelle `ba_beschaeftigte` (§5.7.17) und das Paket P4f entfallen. Science und Culture sind für Städte und Kreise in A1 null; Länder und Bund kommen aus Eurostat. `sv_employed`, `sv_year`, `sv_jobs` bleiben als Felder bestehen und sind in A1 immer null.
+3. **M2 teilweise gelungen:** Kraftwerke kommen aus zwei Quellen (§5.7.12 und §5.10.8 sind insoweit überholt): `mastr` für Wind, Solar, Wasser, Biomasse, Speicher; `opsd` (Datenstand 2020) nur für Kohle, Gas, Öl. Kein `wri_gppd`, keine Kernkraft-Kategorie.
+4. **Rundung bei Eurostat-Erwerbstätigen:** Werte sind auf 10 Personen gerundet. Die „exakte Identität“ aus §5.9 gilt mit Toleranz (≤ 10 Personen je Summand), ohne Umverteilung der Differenz; Hinweis im Almanach.
+5. **Flächen:** `nuts_stats.area_km2` ist Landfläche, `eurostat_lau.area_km2` Gesamtfläche. Dichten rechnen mit der Landfläche.
+6. **Basisbranch** ist `a1-integration`, nicht `main` (§1 Punkt 1).
