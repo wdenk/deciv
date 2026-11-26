@@ -98,6 +98,15 @@ def _signed_pct(v: float, digits: int = 0) -> str:
     return ("+" if v > 0 else "") + _de(100 * v, digits).replace("-", "−") + " %"
 
 
+def boundary_scale(gisco: dict) -> str:
+    """Maßstab der Kreisumrisse aus dem gisco_nuts-Interim (`scale`, seit P10d). Ein älteres Interim hat ihn nicht:
+    dann eine Meldung mit dem Befehl, der es neu schreibt, statt eines KeyError."""
+    if not gisco.get("scale"):
+        raise ValueError("gisco_nuts-Interim ohne `scale` (älter als P10d): erst "
+                         "`uv run python -m pipeline process gisco_nuts` ausführen, dann neu bauen")
+    return gisco["scale"]
+
+
 def polygon_sentence(rc: dict) -> str:
     """Satz für die `note` der Raster-Linsen: Zuordnung über die Kreisgrenzen; Maßstab und Zahlen aus `raster_check`.
     Ein Mangel steht nur da, wenn Kreise über der Grenze liegen; sonst die Zahl (P10d)."""
@@ -557,7 +566,7 @@ def build() -> None:
         check_pop = kreiswerte.population_check(extra, stats.get("regions") or {})
         if check_pop.get("n"):
             raster_check = raster_check_doc(check_pop, {r["geoid"]: r["name"] for r in records if r},
-                                            (stats.get("years") or {}).get("population"), gisco["scale"])
+                                            (stats.get("years") or {}).get("population"), boundary_scale(gisco))
             print(f"    Gegenprobe Rasterbevölkerung (Zensus 2022) gegen Kreisbevölkerung (Eurostat {stats['years'].get('population')}): "
                   f"Abweichung Median {100 * check_pop['median']:+.1f} %, 5.–95. Perzentil {100 * check_pop['p5']:+.1f} % bis "
                   f"{100 * check_pop['p95']:+.1f} %, Spannweite {100 * check_pop['min']:+.1f} % bis {100 * check_pop['max']:+.1f} %; "

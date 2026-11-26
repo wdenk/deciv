@@ -1,8 +1,9 @@
 """Kreiswerte aus dem Zensus-2022-Raster, dem Breitbandatlas und den VGR der Länder (P6b).
 
 Die Zensus-Zellen (1 km, Mittelpunkt in EPSG:3035-Metern) werden per Punkt-im-Polygon den NUTS-3-Kreisen aus
-`gisco_nuts` zugeordnet; Zellen, die in kein Polygon fallen (Küste, Grenze, Generalisierung 1:10 Mio.), werden nicht
-dem nächsten Kreis zugeschlagen, sondern gezählt und mit ihrer Bevölkerung gemeldet.
+`gisco_nuts` zugeordnet; Zellen, die in kein Polygon fallen (Küste, Grenze, Generalisierung der Umrisse im Maßstab
+profile.gisco_scale, in `de` 1:3 Mio.), werden nicht dem nächsten Kreis zugeschlagen, sondern gezählt und mit ihrer
+Bevölkerung gemeldet.
 
 **Gewichte.** Jeder Kreiswert ist ein gewichtetes Mittel über die Zellen mit Wert, nie ein einfacher Zellenmittelwert
 (offene Zellen sind vor allem dicht besiedelte, ein ungewichtetes Mittel verzerrte systematisch):
@@ -234,8 +235,8 @@ def ags_values(missing: list[str] | None = None, quiet: bool = False) -> dict[st
 def add_population_ratio(values: dict[str, dict], regions: dict[str, dict]) -> None:
     """Ergänzt je Kreis `raster_ratio` = Rasterbevölkerung (Zensus 2022) ÷ Bevölkerung aus `nuts_stats` (4 Stellen).
 
-    Abweichung vom Wert 1 (Kreisgrenzen 1:10 Mio., Zeitabstand 2022/2025) = `raster_ratio − 1`; P6c bildet damit die
-    Abweichung für die Kreistabelle. Ohne Referenzbevölkerung bleibt `raster_ratio` None (nie 0)."""
+    Abweichung vom Wert 1 (Kreisgrenzen im Maßstab profile.gisco_scale, Zeitabstand 2022/2025) = `raster_ratio − 1`;
+    P6c bildet damit die Abweichung für die Kreistabelle. Ohne Referenzbevölkerung bleibt `raster_ratio` None (nie 0)."""
     for code, rec in values.items():
         ref = (regions.get(code) or {}).get("population")
         if rec.get("raster_pop") is not None:

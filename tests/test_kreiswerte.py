@@ -485,6 +485,14 @@ class BuildP6bTest(unittest.TestCase):
         notes = [m for lv, m in lenses.check(self.web) if lv == "NOTE" and m.startswith("Rasterbevölkerung (Zensus 2022)")]
         self.assertIn("Kreisgrenzen 1:1 Mio.", notes[0])
 
+    def test_an_old_gisco_interim_without_scale_says_what_to_run(self):
+        # Korrekturrunde 1: ein gisco_nuts-Interim von vor P10d hat kein `scale`; die Meldung nennt den Befehl
+        g = store.load_interim("gisco_nuts")
+        del g["scale"]
+        store.save_interim("gisco_nuts", g)
+        with self.assertRaisesRegex(ValueError, r"pipeline process gisco_nuts"):
+            self.build()
+
     def test_without_counties_over_the_limit_the_note_states_the_number_not_a_defect(self):
         s = store.load_interim("nuts_stats")
         for geoid, pop in (("DE111", 4000), ("DE112", 4000), ("DE113", 500)):  # = Rasterbevölkerung
