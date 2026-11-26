@@ -44,6 +44,9 @@ class Profile:
     nuts_version: int
     radius_km: float
     margin_factor: float
+    # Lage des Hexrasters (P10d): Punkt der Projektionsebene (km, y nach oben), auf dem eine Hexmitte einer geraden
+    # Zeile liegt. Der Kartenursprung rastet auf dieses Gitter ein; der Rand fügt nur ganze Zeilen und Spalten hinzu.
+    grid_anchor_km: tuple[float, float]
     projection: str
     projection_epsg: int
     projection_params: dict
@@ -114,9 +117,11 @@ DE = Profile(
     country="DE",
     nuts_version=2024,
     radius_km=8.0,
-    # 20·R = 160 km Datenrand (P10c, docs/research/raster-umbau.md): Nachbarländer laufen breiter aus; der Rand
-    # verschiebt auch die Lage des Hexrasters gegenüber Deutschland (Kalibrierpunkte dort geprüft).
+    # 20·R = 160 km Datenrand (P10c, docs/research/raster-umbau.md): Nachbarländer laufen breiter aus.
     margin_factor=20.0,
+    # Der Ursprung, den der 160-km-Rand bis P10c ergab (Länderbox − 160 km): die Rasterlage von P10c bleibt, ein
+    # anderer Rand verschiebt sie nicht mehr (P10d; Kalibrierpunkte in dieser Lage geprüft).
+    grid_anchor_km=(3871.6162664362396, 3710.094456892732),
     projection="laea",
     projection_epsg=3035,
     projection_params={"lat0": 52.0, "lon0": 10.0, "false_easting": 4321000.0,
