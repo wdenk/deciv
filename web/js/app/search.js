@@ -23,8 +23,11 @@ export function initSearch(opts) {
 
   const entries = [];
   for (const c of opts.cities || []) {
-    entries.push({ kind: "city", city: c, name: c.name, n: norm(c.name), full: norm(c.full), pop: c.population || 0,
-      sub: c.full || "", label: c.name });
+    // Auch über den größten Ort (place) und den Kreisnamen (county_name) finden: „Rheine“ führt zum Landkreis Steinfurt.
+    const alt = [c.place, c.county_name].filter(Boolean).map(norm);
+    const placeHint = c.place && c.place !== c.name ? ` · ${c.place}` : ""; // kurz: der Ergebnisplatz ist schmal
+    entries.push({ kind: "city", city: c, name: c.name, n: norm(c.name), alt, full: norm([c.full, c.place, c.county_name].filter(Boolean).join(" ")),
+      pop: c.population || 0, sub: (c.full || "") + placeHint, label: c.name });
   }
   (opts.states || []).forEach((s, index) => {
     if (!s) return;
@@ -39,6 +42,7 @@ export function initSearch(opts) {
     if (e.abbr && e.abbr === q) return 0;
     if (e.n.startsWith(q)) return e.n === q ? 0 : 1;
     if ((" " + e.n).includes(" " + q)) return 2;
+    if (e.alt?.some((x) => x.startsWith(q))) return 2;
     if ((" " + e.full).includes(" " + q)) return 3;
     if (e.n.includes(q)) return 4;
     if (e.full.includes(q)) return 5;
