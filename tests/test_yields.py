@@ -2,7 +2,7 @@
 
 import unittest
 
-from pipeline.build.yields import fill_suppressed, gdp_profile
+from pipeline.build.yields_us import fill_suppressed, gdp_profile
 
 
 class FillSuppressedTest(unittest.TestCase):

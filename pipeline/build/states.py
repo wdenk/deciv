@@ -21,7 +21,7 @@ from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, write_web
 from .growth import Growth
-from .yields import YIELDS, economy, gdp_profile
+from .yields_us import YIELDS, economy, gdp_profile
 
 REQUIRES = ["_world", "census_boundaries", "acs_1yr", "bea_gdp", "resources.json"]
 PRODUCES = ["states.json"]
