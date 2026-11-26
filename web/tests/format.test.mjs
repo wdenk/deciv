@@ -64,3 +64,17 @@ test("search norm", () => {
   assert.equal(norm("Halle (Saale)"), "halle saale");
   assert.equal(norm(null), "");
 });
+
+test("fehlend bleibt fehlend: null, undefined, NaN", () => {
+  for (const v of [null, undefined, NaN]) {
+    assert.equal(compact(v), "–");
+    assert.equal(money(v), "–");
+    assert.equal(dollars(v), "–");
+    assert.equal(int(v), "–");
+    assert.equal(pct(v), "–");
+    assert.equal(popShort(v), "–");
+    assert.equal(yieldValue({ unit: "eur" }, v), "–");
+    assert.equal(yieldValue({ unit: "t" }, v), "–");
+    assert.equal(fix(v, 2), "–");
+  }
+});

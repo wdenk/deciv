@@ -36,6 +36,7 @@ export const nfCompact = new Intl.NumberFormat("de-DE", { maximumFractionDigits:
 export const nfEur = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR", maximumFractionDigits: 0 });
 
 export function fix(v, d) {
+  if (v == null || Number.isNaN(v)) return "–";
   return new Intl.NumberFormat("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
 }
 

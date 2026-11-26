@@ -30,6 +30,7 @@ export default {
   "lens.picker.aria": "Linse wählen",
   "lens.legend.aria": "Legende der Linse",
   "lens.dock.aria": "Kartenlinsen",
+  "lens.res": "Ressourcen",
   "lens.res.aria": "Ressourcen auf den Feldern (R)",
   "lens.res.title": "Ressourcen auf den Feldern ein- oder ausblenden (R)",
   "minimap.aria": "Minikarte: zum Springen anklicken",
