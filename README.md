@@ -9,7 +9,7 @@ Der unveränderte Originalstand ist der erste Commit dieses Repositorys. Die Anp
 Arbeitsname „euciv“; eine veröffentlichte Fassung gibt es noch nicht. Die Adresse `example.invalid/euciv` in
 `web/index.html`, `web/js/app/share.js` und `web/dev/trailer/storyboard.js` ist ein Platzhalter, der nie auflöst.
 
-![Deutschland als Hex-Strategiekarte: Gelände, Bundesländer, Stadtbanner mit Einwohnerzahlen und Kraftwerkssymbole](docs/abnahme/a1/A1-deutschland.png)
+![Deutschland als Hex-Strategiekarte: Gelände, Bundesländer, Stadtbanner mit Einwohnerzahlen und Kraftwerkssymbole](docs/abnahme/a1/A1-deutschland.jpg)
 
 Ein Visualisierer (kein Spiel), der das **reale** Deutschland wie eine rundenbasierte Strategiekarte zeichnet.
 Das Hex-Gelände kommt aus Höhen- und Landbedeckungsdaten, die Städte tragen Ertragsbanner aus Bruttoinlandsprodukt
