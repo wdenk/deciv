@@ -317,7 +317,7 @@ class WindowTest(unittest.TestCase):
 
     def test_larger_margin_widens_window(self):
         import dataclasses
-        wide = dataclasses.replace(self.p, margin_factor=16.0)
+        wide = dataclasses.replace(self.p, margin_factor=self.p.margin_factor + 4)  # P10c: nicht fest 16 (Profil 20)
         w2 = worldcover.window(wide)
         self.assertLessEqual(w2[0], self.win[0])
         self.assertGreater(w2[3], self.win[3])

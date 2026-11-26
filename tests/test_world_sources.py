@@ -1,5 +1,7 @@
 """P3a: Weltquellen (GISCO-Grenzen, GISCO-Länder, ETOPO, Natural Earth) – ohne Netz, mit Fixtures."""
 
+import dataclasses
+import math
 import shutil
 import tempfile
 import unittest
@@ -7,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from pipeline.core import geo, profile
-from pipeline.sources import etopo, natural_earth
+from pipeline.sources import etopo, gisco_countries, gisco_nuts, natural_earth
 from pipeline.sources.etopo import Etopo, band_urls
 from pipeline.sources.gisco_countries import GiscoCountries
 from pipeline.sources.gisco_nuts import GiscoNuts, ring_centroid
@@ -35,8 +37,8 @@ class RawDirCase(unittest.TestCase):
 class GiscoNutsTest(RawDirCase):
     def setUp(self):
         super().setUp()
-        self.put("gisco_nuts", "NUTS_RG_10M_2024_4326_LEVL_1.geojson", "nuts_l1.geojson")
-        self.put("gisco_nuts", "NUTS_RG_10M_2024_4326_LEVL_3.geojson", "nuts_l3.geojson")
+        self.put("gisco_nuts", gisco_nuts.files()[1], "nuts_l1.geojson")
+        self.put("gisco_nuts", gisco_nuts.files()[3], "nuts_l3.geojson")
 
     def test_process_filters_and_shapes(self):
         d = GiscoNuts().process()
@@ -48,8 +50,8 @@ class GiscoNutsTest(RawDirCase):
         self.assertEqual(c["state_fips"], "DE1")
         self.assertEqual(c["name"], "Stuttgart, Stadtkreis")
         self.assertEqual(d["nuts_version"], 2024)
-        self.assertIn("vintage", d)
-        self.assertEqual(len(d["_files"]), 2)
+        self.assertEqual(d["vintage"], f"GISCO NUTS 2024, {gisco_nuts.scale_label()}")
+        self.assertEqual(d["_files"], [gisco_nuts.files()[1], gisco_nuts.files()[3]])
 
     def test_centroid_uses_largest_ring(self):
         c = next(c for c in GiscoNuts().process()["counties"] if c["geoid"] == "DEF0A")
@@ -70,12 +72,13 @@ class GiscoNutsTest(RawDirCase):
 class GiscoCountriesTest(RawDirCase):
     def setUp(self):
         super().setUp()
-        self.put("gisco_countries", "CNTR_RG_10M_2024_4326.geojson", "countries.geojson")
+        self.put("gisco_countries", gisco_countries.file(), "countries.geojson")
 
     def test_window_and_without_home_country(self):
         d = GiscoCountries().process()
         self.assertEqual([c["id"] for c in d["countries"]], ["FR", "NL"])
-        self.assertIn("vintage", d)
+        self.assertEqual(d["vintage"], f"GISCO Länder 2024, {gisco_nuts.scale_label()}")
+        self.assertEqual(d["_files"], [gisco_countries.file()])
 
     def test_names_german_with_fallback(self):
         names = {c["id"]: c["name"] for c in GiscoCountries().process()["countries"]}
@@ -84,6 +87,31 @@ class GiscoCountriesTest(RawDirCase):
     def test_rings_only_those_in_window(self):
         fr = next(c for c in GiscoCountries().process()["countries"] if c["id"] == "FR")
         self.assertEqual(len(fr["rings"]), 1)
+
+
+class GiscoScaleTest(unittest.TestCase):
+    """P10c: ein Maßstab aus dem Profil für Kreise, Länder und Ausland (sonst Schlitze an der Grenze)."""
+
+    def test_profile_scale_names_files(self):
+        s = profile.get().gisco_scale
+        self.assertEqual(gisco_nuts.files(), {1: f"NUTS_RG_{s}_2024_4326_LEVL_1.geojson",
+                                              3: f"NUTS_RG_{s}_2024_4326_LEVL_3.geojson"})
+        self.assertEqual(gisco_countries.file(), f"CNTR_RG_{s}_2024_4326.geojson")
+
+    def test_other_scale(self):
+        p = dataclasses.replace(profile.get(), gisco_scale="01M")
+        self.assertEqual(gisco_nuts.files(p)[3], "NUTS_RG_01M_2024_4326_LEVL_3.geojson")
+        self.assertEqual(gisco_countries.file(p), "CNTR_RG_01M_2024_4326.geojson")
+        self.assertEqual(gisco_nuts.scale_label(p), "1:1 Mio.")
+
+    def test_unknown_scale_raises(self):
+        with self.assertRaises(ValueError):
+            gisco_nuts.files(dataclasses.replace(profile.get(), gisco_scale="05M"))
+
+    def test_vintage_and_title_name_the_scale(self):
+        label = gisco_nuts.scale_label()
+        self.assertIn(label, GiscoNuts.info.title)
+        self.assertIn(label, GiscoCountries.info.title)
 
 
 class EtopoTest(RawDirCase):
@@ -104,7 +132,7 @@ class EtopoTest(RawDirCase):
         self.assertIn(":5:", band_urls((2.0, 45.0, 18.0, 57.0), 5)[0][0])
 
     def test_window_comes_from_profile(self):
-        self.assertEqual(profile.get().bbox_lonlat, (2.0, 45.0, 18.0, 57.0))
+        self.assertEqual(profile.get().bbox_lonlat, (2.0, 45.0, 19.0, 57.0))
         urls = band_urls(profile.get().bbox_lonlat, profile.get().etopo_stride)
         self.assertEqual(len(urls), 6)
 
@@ -139,6 +167,48 @@ class EtopoTest(RawDirCase):
         self.assertLessEqual(max(lons), bx1)
         self.assertGreaterEqual(min(lats), by0)
         self.assertLessEqual(max(lats), by1)
+
+
+class HexGridInWindowTest(unittest.TestCase):
+    """P10c: Jedes Hex des Kartengitters samt Überhang (HexGrid.covering rundet auf und gibt eine Spalte/Zeile dazu)
+    liegt mit allen Ecken im Quellfenster bbox_lonlat (ETOPO, Natural Earth, GISCO-Länder). Ohne das hätten Randhexe
+    keine Höhenpunkte (Wasser würde zu -4000 m Tiefsee, Land flach)."""
+
+    # Äußerste Punkte Deutschlands (W Selfkant, O Neißeaue, N List/Sylt, S Haldenwanger Eck), wie in test_worldcover
+    EXTREMES = ((5.866, 51.05), (15.042, 51.27), (8.41, 55.059), (10.17, 47.270))
+
+    def edge_corners(self, p):
+        from pipeline.core.hexgrid import HexGrid
+        probe = geo.MapProjection(0.0, 0.0, 0.0, kind=p.projection, params=p.projection_params, epsg=p.projection_epsg)
+        xs, ys = zip(*(probe.native(lo, la) for lo, la in self.EXTREMES))
+        m = p.margin_km
+        proj = geo.MapProjection(min(xs), max(ys), m, kind=p.projection, params=p.projection_params,
+                                 epsg=p.projection_epsg)
+        grid = HexGrid.covering(max(xs) - min(xs) + 2 * m, max(ys) - min(ys) + 2 * m, p.radius_km)
+        r = p.radius_km
+        corners = [(r * math.cos(math.radians(30 + 60 * k)), r * math.sin(math.radians(30 + 60 * k))) for k in range(6)]
+        for i in range(grid.size):
+            col, row = grid.col_row(i)
+            if col not in (0, grid.cols - 1) and row not in (0, grid.rows - 1):
+                continue
+            cx, cy = grid.center(col, row)
+            for dx, dy in corners:
+                yield proj.inverse(cx + dx, cy + dy)
+
+    def test_every_edge_hex_inside_bbox(self):
+        p = profile.get()
+        b = p.bbox_lonlat
+        pts = list(self.edge_corners(p))
+        lons, lats = zip(*pts)
+        self.assertGreaterEqual(min(lons), b[0])
+        self.assertLessEqual(max(lons), b[2])
+        self.assertGreaterEqual(min(lats), b[1])
+        self.assertLessEqual(max(lats), b[3])
+
+    def test_old_window_too_small_for_this_margin(self):
+        # Gegenprobe: Mit dem alten Fenster (Ostkante 18°) reicht das Gitter bei 160 km Rand über den Rand hinaus.
+        p = dataclasses.replace(profile.get(), margin_factor=20.0)
+        self.assertGreater(max(lon for lon, _ in self.edge_corners(p)), 18.0)
 
 
 class NaturalEarthTest(RawDirCase):

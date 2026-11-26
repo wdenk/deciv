@@ -5,7 +5,28 @@ from ..core.source import Source, SourceInfo
 
 YEAR = 2024
 BASE = "https://gisco-services.ec.europa.eu/distribution/v2/nuts/geojson"
-FILES = {1: f"NUTS_RG_10M_{YEAR}_4326_LEVL_1.geojson", 3: f"NUTS_RG_10M_{YEAR}_4326_LEVL_3.geojson"}
+# GISCO-Maßstäbe (Generalisierung) und ihre Bezeichnung. Der Maßstab steht im Profil (`gisco_scale`) und gilt
+# auch für gisco_countries, damit Inland und Ausland an der Grenze zusammenpassen (P10c).
+SCALES = {"01M": "1:1 Mio.", "03M": "1:3 Mio.", "10M": "1:10 Mio.", "20M": "1:20 Mio.", "60M": "1:60 Mio."}
+
+
+def scale(prof: profile.Profile | None = None) -> str:
+    """GISCO-Maßstabscode des Profils ("03M"); unbekannt: ValueError."""
+    s = (prof or profile.get()).gisco_scale
+    if s not in SCALES:
+        raise ValueError(f"unbekannter GISCO-Maßstab {s!r} (bekannt: {', '.join(SCALES)})")
+    return s
+
+
+def scale_label(prof: profile.Profile | None = None) -> str:
+    """Bezeichnung des Maßstabs, z. B. "1:3 Mio."."""
+    return SCALES[scale(prof)]
+
+
+def files(prof: profile.Profile | None = None) -> dict[int, str]:
+    """Dateinamen je NUTS-Ebene im Maßstab des Profils."""
+    s = scale(prof)
+    return {1: f"NUTS_RG_{s}_{YEAR}_4326_LEVL_1.geojson", 3: f"NUTS_RG_{s}_{YEAR}_4326_LEVL_3.geojson"}
 
 
 def ring_centroid(ring: list[tuple[float, float]]) -> tuple[float, float]:
@@ -32,7 +53,7 @@ def _area(ring: list[tuple[float, float]]) -> float:
 class GiscoNuts(Source):
     info = SourceInfo(
         id="gisco_nuts",
-        title="GISCO NUTS-Regionen 2024 (Bundesländer und Kreise, 1:10 Mio.)",
+        title=f"GISCO NUTS-Regionen {YEAR} (Bundesländer und Kreise, {scale_label()})",
         publisher="Eurostat GISCO (Geographic Information System of the Commission)",
         homepage="https://ec.europa.eu/eurostat/web/gisco/geodata/statistical-units/territorial-units-statistics",
         license="Eurostat/GISCO-Nutzungsbedingungen (Quellenangabe © EuroGeographics für die Verwaltungsgrenzen); nicht geprüft",
@@ -42,11 +63,11 @@ class GiscoNuts(Source):
     )
 
     def fetch(self, force=False):
-        for name in FILES.values():
+        for name in files().values():
             self.download(f"{BASE}/{name}", name, force=force)
 
     def _read(self, level):
-        for f in load_geojson(self.raw_dir / FILES[level]):
+        for f in load_geojson(self.raw_dir / files()[level]):
             p = f["properties"]
             if p.get("LEVL_CODE", level) != level or not profile.get().in_area(p["NUTS_ID"]):
                 continue
@@ -71,8 +92,8 @@ class GiscoNuts(Source):
         states.sort(key=lambda s: s["fips"])
         counties.sort(key=lambda c: c["geoid"])
         return {
-            "vintage": f"GISCO NUTS {YEAR}, 1:10 Mio.",
-            "_files": list(FILES.values()),
+            "vintage": f"GISCO NUTS {YEAR}, {scale_label()}",
+            "_files": list(files().values()),
             "nuts_version": YEAR,
             "states": states,
             "counties": counties,

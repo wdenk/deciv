@@ -48,6 +48,7 @@ class Profile:
     projection_epsg: int
     projection_params: dict
     bbox_lonlat: tuple
+    gisco_scale: str  # GISCO-Maßstab der Kreis-, Landes- und Auslandsumrisse ("01M", "03M", "10M", …; P10c)
     etopo_stride: int
     coast_depth_m: float
     relief: Relief
@@ -113,12 +114,15 @@ DE = Profile(
     country="DE",
     nuts_version=2024,
     radius_km=8.0,
-    margin_factor=8.0,
+    # 20·R = 160 km Datenrand (P10c, docs/research/raster-umbau.md): Nachbarländer laufen breiter aus; der Rand
+    # verschiebt auch die Lage des Hexrasters gegenüber Deutschland (Kalibrierpunkte dort geprüft).
+    margin_factor=20.0,
     projection="laea",
     projection_epsg=3035,
     projection_params={"lat0": 52.0, "lon0": 10.0, "false_easting": 4321000.0,
                        "false_northing": 3210000.0, "a": 6378137.0, "inv_f": 298.257222101},
-    bbox_lonlat=(2.0, 45.0, 18.0, 57.0),
+    bbox_lonlat=(2.0, 45.0, 19.0, 57.0),  # Quellfenster; deckt das Gitter samt 160 km Rand (Ostkante rund 18,7°)
+    gisco_scale="03M",  # 1:3 Mio.: 0 statt 29 Kreise über ±10 % Rasterabweichung (P10c)
     etopo_stride=1,
     coast_depth_m=-20.0,
     relief=Relief(
