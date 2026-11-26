@@ -124,14 +124,34 @@ export function isDisabled(w, name) {
 /** The data file names the profile has not switched off. */
 export const enabledData = (w, names) => names.filter((n) => !isDisabled(w, n));
 
-/** world.json's profile block, or an error with a clear message (an old v2 file has none: no built-in US values). */
+// Every profile key the web reads, with its type. A missing or mistyped key stops the app with its name instead of
+// running on with a silent default (an absent `art` would switch the US art on, an absent camera value gives NaN).
+const posNum = (v) => typeof v === "number" && Number.isFinite(v) && v > 0;
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const PROFILE_KEYS = [
+  ["disabled", (v) => Array.isArray(v) && v.every((s) => typeof s === "string")],
+  ["terms", isObj],
+  ["art", isObj],
+  ["art.us_regions", (v) => typeof v === "boolean"],
+  ["web", isObj],
+  ["web.max_rpx", posNum],
+  ["web.portrait_zoom", posNum],
+  ["web.focus_city_min_rpx", posNum],
+  ["web.focus_state_max_rpx", posNum],
+];
+
+/** world.json's profile block, or an error naming the missing key (an old v2 file has no block: no built-in US values). */
 export function requireProfile(world) {
   const p = world?.profile;
-  if (!p || typeof p !== "object" || !p.web || !Array.isArray(p.disabled)) throw new Error(t("loading.noProfile"));
+  if (!isObj(p)) throw new Error(t("loading.noProfile"));
+  for (const [path, ok] of PROFILE_KEYS) {
+    const v = path.split(".").reduce((o, k) => (isObj(o) ? o[k] : undefined), p);
+    if (!ok(v)) throw new Error(t("loading.profileKey", { key: path }));
+  }
   return p;
 }
 
-export const isCapital = (city) => (city.capital != null ? !!city.capital : city.id === "47900");
+export const isCapital = (city) => !!city.capital;
 
 // --- tile colours ---------------------------------------------------------------------------------------------
 

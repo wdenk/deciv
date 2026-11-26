@@ -384,8 +384,9 @@ const SHIPPED_PROJ = { min_x: -2350.109311515341, max_y: 1559.2228881834299, mar
 const geoTables = new WeakMap();
 
 // The US regions below (Colorado Plateau, Great Basin, centre pivots, township grid) exist only in the US map. The
-// profile switches them off (`art.us_regions === false`); a world without a profile keeps them (dev gallery).
-const usRegions = (w) => w.profile?.art?.us_regions !== false;
+// profile has to switch them on explicitly (`art.us_regions === true`); only a world without a profile keeps them
+// (the dev gallery's synthetic worlds). main.js refuses a profile without `art.us_regions`.
+const usRegions = (w) => (w.profile ? w.profile.art?.us_regions === true : true);
 
 /** Lon/lat table of the world, or null: no US regions, no projection, or one that is not the Albers above (LAEA). */
 export function geoTable(w) {

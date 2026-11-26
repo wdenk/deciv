@@ -297,7 +297,7 @@ async function main() {
   // --- view ----------------------------------------------------------------------------------------------------
   // Home view: the land's bounding box framed in the visible area (below the top bar, above the mobile dock), with
   // extra room left and right so the coastal city banners (~120 px, centred on the city) are not clipped.
-  const HOME_M = 190; // fallback frame if the world has no owned cells: world.json margin is 200 km
+  const HOME_M = world.margin; // fallback frame if the world has no owned cells: the land inside world.json's margin
   const HOME_PAD_X = 92;
   const HOME_PAD_Y = 26;
   const landBox = (() => {

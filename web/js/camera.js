@@ -21,9 +21,9 @@ export function cameraLimits(profile, R) {
 }
 
 export class Camera {
-  // opts.maxScale: the furthest zoom-in (px per km); main.js passes cameraLimits(profile, R).maxScale. The default is
-  // only for cameras that set their own limits (render/snapshot.js).
-  constructor(worldW, worldH, { maxScale = 6 } = {}) {
+  // opts.maxScale: the furthest zoom-in (px per km); main.js passes cameraLimits(profile, R).maxScale. No value means
+  // no limit (render/snapshot.js and the trailer stage set their own); there is no built-in zoom value.
+  constructor(worldW, worldH, { maxScale = Infinity } = {}) {
     this.worldW = worldW;
     this.worldH = worldH;
     this.x = worldW / 2;

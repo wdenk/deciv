@@ -38,8 +38,30 @@ test("requireProfile bricht ohne Profilblock mit klarer Meldung ab", () => {
   assert.equal(requireProfile({ profile: DE }), DE);
 });
 
+test("requireProfile prüft jeden Schlüssel, den das Web liest, und nennt ihn", () => {
+  const without = (path) => {
+    const p = JSON.parse(JSON.stringify(DE));
+    const keys = path.split(".");
+    const last = keys.pop();
+    delete keys.reduce((o, k) => o[k], p)[last];
+    return { profile: p };
+  };
+  for (const key of ["disabled", "terms", "art", "art.us_regions", "web", "web.max_rpx", "web.portrait_zoom", "web.focus_city_min_rpx", "web.focus_state_max_rpx"]) {
+    assert.throws(() => requireProfile(without(key)), (e) => e.message.includes(`„${key}“`), `Schlüssel ${key}`);
+  }
+  // falscher Typ: Zahl als Text, NaN, 0, Text statt Wahrheitswert, Liste mit Nicht-Text
+  const bad = (patch) => ({ profile: { ...DE, ...patch } });
+  assert.throws(() => requireProfile(bad({ web: { ...WEB, max_rpx: "150" } })), /web\.max_rpx/);
+  assert.throws(() => requireProfile(bad({ web: { ...WEB, portrait_zoom: NaN } })), /web\.portrait_zoom/);
+  assert.throws(() => requireProfile(bad({ web: { ...WEB, focus_city_min_rpx: 0 } })), /web\.focus_city_min_rpx/);
+  assert.throws(() => requireProfile(bad({ art: { us_regions: "false" } })), /art\.us_regions/);
+  assert.throws(() => requireProfile(bad({ disabled: ["military", 3] })), /disabled/);
+  assert.throws(() => requireProfile(bad({ terms: "Bundesland" })), /terms/);
+});
+
 test("prepareWorld legt w.profile ab", () => {
   const world = JSON.parse(readFileSync(new URL("../data/world.json", import.meta.url)));
+  assert.equal(requireProfile(world), world.profile); // die echte world.json erfüllt die strenge Prüfung
   const w = prepareWorld(world, [], {});
   assert.deepEqual(w.profile.disabled, world.profile.disabled);
   assert.equal(w.profile.web.max_rpx, world.profile.web.max_rpx);
@@ -62,7 +84,7 @@ test("Kamera- und Fokuswerte sind R-relativ", () => {
   assert.equal(cameraLimits({ web: WEB }, 25).maxScale, 6); // dieselben Rpx bei R = 25 ergeben die Werte des Originals
   const cam = new Camera(767.5, 995, { maxScale: c.maxScale });
   assert.equal(cam.maxScale, 18.75);
-  assert.equal(new Camera(1, 1).maxScale, 6); // snapshot.js u. a. setzen ihre Grenzen selbst
+  assert.equal(new Camera(1, 1).maxScale, Infinity); // kein eingebauter Zoomwert; snapshot.js und die Trailerbühne setzen eigene Grenzen
 });
 
 test("Nahzoom bleibt nach dem Fit erreichbar (maxScale > minScale)", () => {
@@ -86,6 +108,24 @@ test("us_regions === false: kein Plateau, kein Great Basin, kein Pivot, keine Al
     assert.equal(pivotCountry(w, i), false);
   }
   assert.equal(geoTable(w), null);
+});
+
+test("Profil ohne art oder ohne us_regions: US-Kunst bleibt aus (nur ausdrücklich true schaltet sie ein)", () => {
+  for (const art of [undefined, {}, { us_regions: null }, { us_regions: "true" }]) {
+    const w = deWorld(art);
+    assert.equal(onPlateau(w, 0), false, JSON.stringify(art));
+    assert.equal(pivotCountry(w, 0), false, JSON.stringify(art));
+    assert.equal(inGreatBasin(w, 0), false, JSON.stringify(art));
+  }
+  // ausdrücklich eingeschaltet (und LAEA, also ohne Albers-Tabelle): die Platzhalterregel für synthetische Welten greift
+  const on = deWorld({ us_regions: true });
+  assert.equal(pivotCountry(on, 0), true);
+});
+
+test("us_regions: true mit Albers-Projektion liefert die Geotabelle", () => {
+  const w = deWorld({ us_regions: true });
+  w.raw.projection = { min_x: -2350.1, max_y: 1559.2, margin: 200, kind: "albers" };
+  assert.notEqual(geoTable(w), null);
 });
 
 test("LAEA-Projektion wird nie als Albers gelesen", () => {

@@ -44,6 +44,7 @@ export default {
   "loading": "Das Land wird vermessen …",
   "loading.error": "Die Kartendaten konnten nicht geladen werden ({msg}). Starte „uv run python -m pipeline all“ und biete web/ über HTTP an.",
   "loading.noProfile": "world.json: Der Profilblock fehlt oder ist unvollständig (alte Datenfassung)",
+  "loading.profileKey": "world.json: Im Profilblock fehlt „{key}“ oder hat den falschen Typ (alte Datenfassung)",
   "announce.selected":"{name} ausgewählt.",
   "announce.closed": "Auswahl geschlossen.",
   "state.fallback": "{l1}",
