@@ -1,8 +1,11 @@
-// Top-bar search over cities and states: prefix matches first, then word-prefix, then substring; ties by population.
+// Top-bar search over cities and Bundesländer: prefix matches first, then word-prefix, then substring; ties by population.
 import { esc, popShort } from "../format.js";
 import { icon } from "../ui/icon.js";
+import { t, term } from "../i18n.js";
 
-const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+// ß → ss vor dem Entfernen der Diakritika: "Gießen" und "Giessen" sind derselbe Schlüssel, "Köln" und "Koln" auch.
+export const norm = (s) => String(s || "").toLowerCase().replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/[^a-z0-9]+/g, " ").trim();
 const MAX = 8;
 
 /**
@@ -12,9 +15,9 @@ export function initSearch(opts) {
   const input = document.getElementById("search-input");
   const box = document.getElementById("search-results");
   if (!input || !box) return { focus() {}, close() {}, get isOpen() { return false; } };
-  // The full placeholder only fits the wide search box; narrower ones say just "Search".
+  // Der volle Platzhalter passt nur in das breite Suchfeld; schmalere sagen nur "Suchen".
   const narrow = matchMedia("(max-width: 1120px)");
-  const setPlaceholder = () => (input.placeholder = narrow.matches ? "Search" : "Search cities & states");
+  const setPlaceholder = () => (input.placeholder = t(narrow.matches ? "search.placeholder.short" : "search.placeholder"));
   setPlaceholder();
   narrow.addEventListener?.("change", setPlaceholder);
 
@@ -26,7 +29,7 @@ export function initSearch(opts) {
   (opts.states || []).forEach((s, index) => {
     if (!s) return;
     entries.push({ kind: "state", index, name: s.name, n: norm(s.name), full: norm(s.abbr), abbr: (s.abbr || "").toLowerCase(),
-      pop: s.population || 0, sub: "State", label: s.name });
+      pop: s.population || 0, sub: term("l1"), label: s.name });
   });
 
   let results = [];
@@ -64,7 +67,7 @@ export function initSearch(opts) {
 
   function render() {
     if (!results.length) {
-      box.innerHTML = input.value.trim() ? `<div class="sr-empty">No city or state matches “${esc(input.value.trim())}”</div>` : "";
+      box.innerHTML = input.value.trim() ? `<div class="sr-empty">${esc(t("search.empty", { q: input.value.trim() }))}</div>` : "";
       box.hidden = !input.value.trim();
       input.setAttribute("aria-expanded", String(!box.hidden));
       input.removeAttribute("aria-activedescendant");

@@ -1,4 +1,4 @@
-// Map-art extension: tile improvements (Interstates and major highways, railroads, ports, airports),
+// Map-art extension: tile improvements (motorways and major roads, railroads, ports, airports),
 // military forts and restricted ground, wonders and protected land, and freight trade routes, each as a static layer
 // drawn into the cached map (nothing animates; an idle map draws no frames), with a switch in the "Map" menu.
 //
@@ -9,14 +9,15 @@
 import { createModel } from "./model.js";
 import { makeLayers } from "./layers.js";
 import { tips } from "./tips.js";
+import { t } from "../../i18n.js";
 
 const TOGGLES = [
-  { id: "roads", label: "Roads", icon: "t-road", def: true, title: "Interstates and major highways (Natural Earth, as map art)", layers: ["roads"] },
-  { id: "rail", label: "Railroads", icon: "t-rail", def: true, title: "Main and secondary rail lines (Natural Earth, as map art)", layers: ["rail"] },
-  { id: "hubs", label: "Ports & airports", icon: "d-harbor", def: true, title: "USACE principal ports by tonnage, FAA primary and cargo airports", layers: ["hubs"] },
-  { id: "military", label: "Military", icon: "m-army", def: true, title: "DoD installations as forts, the largest ranges as restricted ground", layers: ["forts", "restricted", "plates"] },
-  { id: "wonders", label: "Wonders", icon: "w-landmark", def: true, title: "Most-visited parks, top research universities and curated landmarks", layers: ["wonders", "protected", "plates"] },
-  { id: "trade", label: "Trade routes", icon: "t-trade", def: false, title: "The 40 largest freight flows between states (FAF5 estimates)", layers: ["trade"] },
+  { id: "roads", label: t("layer.roads"), icon: "t-road", def: true, title: t("layer.roads.title"), layers: ["roads"] },
+  { id: "rail", label: t("layer.rail"), icon: "t-rail", def: true, title: t("layer.rail.title"), layers: ["rail"] },
+  { id: "hubs", label: t("layer.hubs"), icon: "d-harbor", def: true, title: t("layer.hubs.title"), layers: ["hubs"] },
+  { id: "military", label: t("layer.military"), icon: "m-army", def: true, title: t("layer.military.title"), layers: ["forts", "restricted", "plates"] },
+  { id: "wonders", label: t("layer.wonders"), icon: "w-landmark", def: true, title: t("layer.wonders.title"), layers: ["wonders", "protected", "plates"] },
+  { id: "trade", label: t("layer.trade"), icon: "t-trade", def: false, title: t("layer.trade.title"), layers: ["trade"] },
 ];
 
 export function install(app) {
