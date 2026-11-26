@@ -157,7 +157,25 @@ DE = Profile(
            "metro": "Metropolregion", "metros": "Metropolregionen", "nation": "Deutschland", "code": "NUTS"},
     art={"us_regions": False},
     web={"max_rpx": 150, "portrait_zoom": 1.3, "focus_city_min_rpx": 20,
-         "focus_state_max_rpx": 55, "port_tiers_t": [50_000_000, 10_000_000]},
+         "focus_state_max_rpx": 55, "port_tiers_t": [50_000_000, 10_000_000],
+         # City tiles and banners (web/js/render/art/city.js, render/banners.js; calibrated by P10b). Zoom is the hex
+         # radius in screen px (Rpx), populations are rankPop: a Landkreis banner counts with landkreis_weight.
+         # Step lists [[Rpx, pop], ...]: the first step whose Rpx is above the current zoom applies.
+         "city": {
+             "dot": [[9, None], [18, 200_000], [26, 50_000]],  # Rpx < r and (pop < p or p None) → a dot, no tile
+             "tile_visible": [[6, 1_000_000], [9, 150_000]],  # Rpx < r and pop < p → not drawn
+             "class_min": {"town": 30_000, "city": 400_000, "metropolis": 1_500_000, "megalopolis": 5_000_000},
+             "spill_min_pop": 1_000_000,  # skyline spills into the urban footprint hexes from here
+             "spill_div": 6,  # k-th spill hex (from 0) = a town of population / (spill_div · (k + 1))
+             "landkreis_weight": 0.2,  # rank weight of a Landkreis banner (an area, not a town)
+         },
+         "banner": {
+             "pop_floor": [[8, 240_000], [14, 100_000], [24, 45_000]],
+             "yields_rpx": 24,  # yield row above this Rpx
+             "compact_rpx": 8,  # compact plates below this Rpx
+             # plates per view: min + per_area per plate area (compact 170×50, full 200×62 css px) of own land on screen
+             "budget": {"min": 6, "per_area": 0.38},
+         }},
     # Summit and city-centre coordinates as publicly listed. These are the test set: P3d chose the thresholds
     # on other points and on the per-Land distribution (see the P3d report for what was known when).
     calibration_relief=(

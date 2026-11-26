@@ -4,11 +4,15 @@
 //
 // Interface (used by render/map.js, render/art/terrain.js and web/dev/gallery.js):
 //
+//   (all thresholds: world.json profile.web.city via world.js activeProfile(); the optional last argument `cfg`
+//    replaces it, for tests)
 //   cityTileVisible(city, Rpx) → bool     is the city drawn at all at this zoom (small towns vanish zoomed out)
 //   cityIsDot(city, Rpx) → bool           drawn as a dot (true) or as a full tile (false)
+//   rankPop(city) → number                population that ranks a city (a Landkreis banner counts less)
 //   cityClass(population) → {id, ...}     size class: village, town, city, metropolis, megalopolis
-//   metroSpill(w) → Map(cell → pseudo-city)  urban neighbours of 1.5M+ metros drawn as smaller city tiles (map.js);
-//                                         terrain.js leaves them bare like real city cells
+//   classOf(city) → {id, ...}             the class a city record is drawn with (a Landkreis banner: village)
+//   metroSpill(w) → Map(cell → pseudo-city)  urban footprint hexes of big cities drawn as smaller city tiles
+//                                         (map.js); terrain.js leaves them bare like real city cells
 //   drawCityTile(ctx, city, x, y, R, {Rpx, s, lod, selected, stateColor, seed})
 //     ctx        2D context in WORLD transform (km; s css px per km applied)
 //     city       a cities.json record (uses population, capital/id via world.js isCapital)
@@ -41,46 +45,78 @@
 // (over 220 device px of hex radius) have their own smaller LRU; past 480 px they are painted directly.
 import { hash01 } from "../../hex.js";
 import { css, mix, shade } from "../../color.js";
-import { isCapital } from "../../world.js";
+import { isCapital, activeProfile } from "../../world.js";
 import { COVER } from "../../terrain.js";
 import { lodFor } from "./lod.js";
 import { rng } from "./sprites.js";
 
-/** Cities draw as a dot (on top of the terrain) rather than a full tile when hexes are small. */
-export const cityIsDot = (city, Rpx) =>
-  Rpx < 9 || (Rpx < 18 && city.population < 2.5e5) || (Rpx < 26 && city.population < 1e5);
+// --- thresholds from the profile -----------------------------------------------------------------------------------
+// Every population and zoom threshold below comes from world.json profile.web.city (pipeline/core/profile.py), read
+// through world.js activeProfile(); there is no built-in set (Entwurf §6.1). Zoom is the hex radius in css px (Rpx),
+// so the values hold for any hex size.
+
+/** profile.web.city of the loaded map (throws without a profile). */
+export const cityProfile = () => activeProfile().web.city;
+
+/** First step [Rpx, value] of a zoom step list whose Rpx is above `Rpx`, or null past the last step. */
+const stepAt = (list, Rpx) => list.find(([r]) => Rpx < r) ?? null;
+
+/**
+ * Population that ranks the city for drawing and banners. A county banner of a Landkreis (cities.json
+ * county_kind "landkreis") stands for an area, not a town: its population counts with profile weight
+ * `landkreis_weight`, so a kreisfreie Stadt goes before the Landkreis around it and areas come after towns.
+ */
+export const rankPop = (city, cfg = cityProfile()) =>
+  (city.population || 0) * (city.county_kind === "landkreis" ? cfg.landkreis_weight : 1);
+
+/** Cities draw as a dot (on top of the terrain) rather than a full tile when hexes are small. profile city.dot:
+ *  [[Rpx, pop], ...]: under Rpx a city under pop (null: any city) is a dot. */
+export function cityIsDot(city, Rpx, cfg = cityProfile()) {
+  const s = stepAt(cfg.dot, Rpx);
+  return !!s && (s[1] == null || rankPop(city, cfg) < s[1]);
+}
 
 // --- metro spill ----------------------------------------------------------------------------------------------
-const SPILL_MIN_POP = 1.5e6;
 const spills = new WeakMap(); // world → Map(cell → pseudo-city)
-/** Neighbour hexes of big metros drawn as smaller city tiles: 1 for 1.5M+, 2 for 5M+, the most developed urban ones. */
-export function metroSpill(w) {
+/**
+ * Urban hexes of a big city's footprint drawn as smaller city tiles, so a skyline spreads over the settled area the
+ * map really has. A city whose rankPop reaches profile city.spill_min_pop spills into its footprint cells
+ * (cities.json `footprint`) whose cover is urban and that hold no city of their own, most developed first; the k-th
+ * (from 0) gets a pseudo-city of population / (city.spill_div · (k + 1)), so its tiles step down from the core
+ * (Berlin 5.4M with spill_div 6: 900k, 450k, 300k). A rural county banner (no urban cell in its footprint) gets
+ * none.
+ */
+export function metroSpill(w, cfg = cityProfile()) {
   let out = spills.get(w);
   if (out) return out;
   out = new Map();
-  const { grid } = w, dev = w.pct?.developed;
+  const dev = w.pct?.developed;
   for (const [cell, city] of w.cityByCell) {
-    if (!(city.population >= SPILL_MIN_POP)) continue;
+    if (!(rankPop(city, cfg) >= cfg.spill_min_pop) || !Array.isArray(city.footprint)) continue;
     const cand = [];
-    for (let d = 0; d < 6; d++) {
-      const j = grid.neighbour(cell, d);
-      if (j < 0 || w.water[j] || w.cityByCell.has(j) || out.has(j) || w.cover[j] !== COVER.URBAN) continue;
+    for (const j of city.footprint) {
+      if (j === cell || !(j >= 0 && j < w.grid.size) || w.water[j] || w.cityByCell.has(j) || out.has(j)) continue;
+      if (w.cover[j] !== COVER.URBAN) continue;
       cand.push([j, dev ? dev[j] || 0 : 50]);
     }
-    cand.sort((a, b) => b[1] - a[1]);
-    const n = city.population >= 5e6 ? 2 : 1;
-    cand.slice(0, n).forEach(([j], k) => {
-      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: (city.population >= 5e6 ? 9e5 : 5e5) / (k + 1) });
+    cand.sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    cand.forEach(([j], k) => {
+      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: city.population / (cfg.spill_div * (k + 1)) });
     });
   }
   spills.set(w, out);
   return out;
 }
 
-/** Zoomed far out only the big cities show at all. */
-export const cityTileVisible = (city, Rpx) => !(Rpx < 9 && city.population < (Rpx < 6 ? 1e6 : 2.5e5));
+/** Zoomed far out only the big cities show at all. profile city.tile_visible: [[Rpx, pop], ...]: under Rpx a city
+ *  under pop is not drawn. */
+export function cityTileVisible(city, Rpx, cfg = cityProfile()) {
+  const s = stepAt(cfg.tile_visible, Rpx);
+  return !s || rankPop(city, cfg) >= s[1];
+}
 
 // --- size classes --------------------------------------------------------------------------------------------------
+//   (min)    smallest population of the class: profile city.class_min[id] (village: none)
 //   extent   how far (hex apothem = 1) the paved pad reaches
 //   lot      block pitch in R at full zoom (never smaller than LOT_MIN_PX css px)
 //   core     centrality (0 edge … 1 centre) above which blocks get towers; mid likewise for mid-rise blocks
@@ -91,19 +127,26 @@ export const cityTileVisible = (city, Rpx) => !(Rpx < 9 && city.population < (Rp
 //   fringe   houses and trees on the unpaved rest of the hex
 //   civic    one block becomes a church / meeting house
 export const CITY_CLASSES = [
-  { id: "village", min: 0, village: true },
-  { id: "town", min: 1.5e5, extent: 0.66, lot: 0.2, core: 0.9, mid: 0.55, height: 0.2, park: 0.05, ragged: 0.4, grey: 0.08, fringe: true, civic: true },
-  { id: "city", min: 4e5, extent: 0.8, lot: 0.18, core: 0.66, mid: 0.33, height: 0.44, park: 0.06, ragged: 0.32, grey: 0.14, fringe: true, civic: true },
-  { id: "metropolis", min: 1.5e6, extent: 0.9, lot: 0.16, core: 0.5, mid: 0.18, height: 0.58, park: 0.06, ragged: 0.25, grey: 0.2, fringe: true },
-  { id: "megalopolis", min: 5e6, extent: 0.96, lot: 0.145, core: 0.36, mid: 0.08, height: 0.68, park: 0.05, ragged: 0.12, grey: 0.26, fringe: false },
+  { id: "village", village: true },
+  { id: "town", extent: 0.66, lot: 0.2, core: 0.9, mid: 0.55, height: 0.2, park: 0.05, ragged: 0.4, grey: 0.08, fringe: true, civic: true },
+  { id: "city", extent: 0.8, lot: 0.18, core: 0.66, mid: 0.33, height: 0.44, park: 0.06, ragged: 0.32, grey: 0.14, fringe: true, civic: true },
+  { id: "metropolis", extent: 0.9, lot: 0.16, core: 0.5, mid: 0.18, height: 0.58, park: 0.06, ragged: 0.25, grey: 0.2, fringe: true },
+  { id: "megalopolis", extent: 0.96, lot: 0.145, core: 0.36, mid: 0.08, height: 0.68, park: 0.05, ragged: 0.12, grey: 0.26, fringe: false },
 ];
-const LOT_MIN_PX = 5.5;
 
-export function cityClass(population) {
+/** Size class by population (profile city.class_min). */
+export function cityClass(population, cfg = cityProfile()) {
   let c = CITY_CLASSES[0];
-  for (const k of CITY_CLASSES) if (population >= k.min) c = k;
+  for (const k of CITY_CLASSES) if (!k.village && population >= cfg.class_min[k.id]) c = k;
   return c;
 }
+
+/** Size class of a city record: a Landkreis banner (county_kind "landkreis") stands for an area and is drawn as a
+ *  village, whatever the county's population. */
+export const classOf = (city, cfg = cityProfile()) =>
+  city.county_kind === "landkreis" ? CITY_CLASSES[0] : cityClass(city.population, cfg);
+
+const LOT_MIN_PX = 5.5;
 
 // --- palette -------------------------------------------------------------------------------------------------------
 const P = {
@@ -832,7 +875,7 @@ function capitolItems(p, C) {
 // --- painting a whole tile ---------------------------------------------------------------------------------------
 
 function paintTile(g, city, R, Rpx, dev, detail, col, seed, capital) {
-  const cls = cityClass(city.population);
+  const cls = classOf(city);
   const sCss = Rpx / R;
   const p = new Painter(g, R, sCss, dev, detail, col);
   const items = cls.village ? paintVillage(p, seed, col, Rpx) : paintGrid(p, cls, seed, Rpx, capital);
@@ -1553,7 +1596,9 @@ export function drawCityTile(ctx, city, x, y, R, opts = {}) {
   const seed = opts.seed ?? city.cell ?? 0;
   const col = stateColor;
   if (cityIsDot(city, Rpx)) {
-    drawCityDot(ctx, x, y, R, { Rpx, s, stateColor: col, capital: isCapital(city), population: city.population });
+    const big = CITY_CLASSES.indexOf(classOf(city)) >= CITY_CLASSES.findIndex((k) => k.id === "metropolis");
+    const far = Rpx < cityProfile().dot[0][0]; // the zoom below which every city is a dot
+    drawCityDot(ctx, x, y, R, { Rpx, s, stateColor: col, capital: isCapital(city), big, far });
     return;
   }
   const lod = opts.lod ?? lodFor(Rpx);
@@ -1579,7 +1624,7 @@ export function drawCityTile(ctx, city, x, y, R, opts = {}) {
   const kS = isBig ? kDev : kB;
   let sp = null;
   if (flat && R * kS <= MAX_BIG_RPX) {
-    const key = `${seed}|${cityClass(city.population).id}|${col.join(",")}|${capital ? 1 : 0}|${RpxB.toFixed(3)}|${detail}|${kS.toFixed(4)}|${R}`;
+    const key = `${seed}|${classOf(city).id}|${col.join(",")}|${capital ? 1 : 0}|${RpxB.toFixed(3)}|${detail}|${kS.toFixed(4)}|${R}`;
     const paint = (g, k) => paintTile(g, city, R, RpxB, k, detail, col, seed, capital);
     sp = isBig ? getSprite(bigSpriteCache, key, kS, R, paint, BIG_KEEP_MS) : getSprite(spriteCache, key, kS, R, paint);
   }
@@ -1597,10 +1642,10 @@ export function drawCityTile(ctx, city, x, y, R, opts = {}) {
 }
 
 /** The marker used for a city at small zoom: a neutral cream-and-bronze disc on a dark rim (so dots never read as
- *  state-coloured confetti or as resources), ringed for big cities; a gold star for the capital. */
-export function drawCityDot(ctx, x, y, R, { Rpx, s, capital = false, population = 0 }) {
-  const big = population >= 1.5e6;
-  const r = Math.max((big ? 2.8 : 2.1) / s, R * (Rpx < 9 ? (big ? 0.34 : 0.27) : 0.19));
+ *  state-coloured confetti or as resources), ringed for big cities (`big`: metropolis class or more), bigger in the national view (`far`); a gold star for the
+ *  capital. */
+export function drawCityDot(ctx, x, y, R, { s, capital = false, big = false, far = false }) {
+  const r = Math.max((big ? 2.8 : 2.1) / s, R * (far ? (big ? 0.34 : 0.27) : 0.19));
   ctx.beginPath();
   ctx.arc(x + 0.6 / s, y + 0.9 / s, r * 1.1, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(0,0,0,.38)";

@@ -12,7 +12,8 @@ export function compact(n) {
   if (missing(n)) return "–";
   const a = Math.abs(n);
   const sign = n < 0 && Math.round(a) > 0 ? "-" : "";
-  let i = UNITS.findIndex(([u]) => a >= u);
+  // 999,6 rundet auf 1.000: dann schon in Tausend ("1 Tsd."), wie 999.600 → "1,0 Mio." unten.
+  let i = UNITS.findIndex(([u]) => a >= u || Math.round(a) >= u);
   if (i < 0) return sign + nf.format(Math.round(a));
   // 999.600 als "1000 Tsd." wäre falsch: dann in die nächste Einheit wechseln ("1,0 Mio.").
   if (i > 0 && Number((a / UNITS[i][0]).toFixed(digits(a, i))) >= 1000) i -= 1;
@@ -33,6 +34,9 @@ export function yieldValue(y, v) {
 
 export function popShort(n) {
   if (missing(n)) return "–";
+  // 999,96 Mio. als "1.000 Mio." wäre falsch: ab da Milliarden, ebenso ab 999,5 Mrd. Billionen.
+  if (Math.round(n / 1e9) >= 1000) return fix(n / 1e12, 1) + NB + "Bio.";
+  if (Math.round(n / 1e6) >= 1000) return fix(n / 1e9, n >= 9.995e9 ? 0 : 1) + NB + "Mrd.";
   if (n >= 1e7) return fix(Math.round(n / 1e6), 0) + NB + "Mio.";
   if (n >= 1e6 || Math.round(n / 1e3) >= 1000) return fix(n / 1e6, 1) + NB + "Mio.";
   return fix(Math.round(n / 1e3), 0) + NB + "Tsd.";
