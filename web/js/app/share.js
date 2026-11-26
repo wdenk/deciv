@@ -134,7 +134,7 @@ export function composeImage(info, { height = IMG_H } = {}) {
   ctx.fillText((lens ? `${lens.name} ${t("share.lens.suffix")}` : t("share.terrain")).toUpperCase(), mx + 50, cy - 8);
   spaced(ctx, 0);
   if (lens?.ramp?.length) {
-    const rx = mx + 50, ry = cy + 4, rw = 330, rh = 12;
+    const rx = mx + 50, ry = cy + 4, rw = 300, rh = 12;
     const rg = ctx.createLinearGradient(rx, 0, rx + rw, 0);
     lens.ramp.forEach((c, i) => rg.addColorStop(i / (lens.ramp.length - 1), c));
     ctx.fillStyle = "rgba(0,0,0,.6)";
@@ -168,9 +168,9 @@ export function composeImage(info, { height = IMG_H } = {}) {
     ctx.fillStyle = "#f3e6c4";
     ctx.fillText(fit(ctx, sel.name, 460), rx, cy - 6);
   }
-  ctx.font = `13px ${SANS}`;
+  ctx.font = `11px ${SANS}`; // der deutsche Nachweis ist länger; er endet so rechts von der Legendenskala (x ≈ 990)
   ctx.fillStyle = "#b9ab88";
-  ctx.fillText(fit(ctx, CREDIT(), 540), rx, cy + 20);
+  ctx.fillText(fit(ctx, CREDIT(), 560), rx, cy + 20);
   ctx.font = `bold 17px ${SERIF}`;
   ctx.fillStyle = "#c9a45c";
   spaced(ctx, 1);
