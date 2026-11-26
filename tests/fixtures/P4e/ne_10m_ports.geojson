@@ -1,0 +1,1 @@
+{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"Kiel"},"geometry":{"type":"Point","coordinates":[10.1333,54.3333]}},{"type":"Feature","properties":{"name":"Bremerhaven"},"geometry":{"type":"Point","coordinates":[1.0,1.0]}}]}

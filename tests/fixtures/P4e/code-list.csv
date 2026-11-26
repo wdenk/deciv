@@ -1,0 +1,5 @@
+Change,Country,Location,Name,NameWoDiacritics,Subdivision,Status,Function,Date,IATA,Coordinates,Remarks
+,DE,HAM,Hamburg,Hamburg,HH,AI,12345---,0601,,5331N 00956E,
+,DE,BRV,Bremerhaven,Bremerhaven,HB,AI,1234----,0601,,,
+,DE,KEL,Kiel,Kiel,SH,AI,1234----,0601,,,
+,NL,RTM,Rotterdam,Rotterdam,ZH,AI,12345---,0601,,5156N 00429E,
