@@ -265,6 +265,8 @@ export function initLensDock(opts) {
   };
   // Kopf der Legende: Auflösung und Datenjahr, Beschreibung, Vorbehalt (note). Beschreibung und Vorbehalt sind auf drei
   // Zeilen gekürzt, solange sie lang sind; „Mehr lesen“ klappt beides auf, nichts verschwindet ohne Weg zum Volltext.
+  // Auf dem Telefon (style.css, max-width 700px) ist die Legende eingeklappt, bis „Mehr lesen“ getippt wird; der Knopf
+  // steht darum immer da und ist auf breiten Bildschirmen nur sichtbar, wenn dort etwas gekürzt ist (sonst .desk-hidden).
   function headHtml(l) {
     const { desc, stand } = lensTexts(l);
     const res = resolutionName(l);
@@ -274,7 +276,7 @@ export function initLensDock(opts) {
     return `${bits.length ? `<div class="lg-res">${bits.join(" · ")}</div>` : ""}
       <div class="desc">${esc(desc || l.unit || "")}</div>
       ${l.note ? `<div class="lg-note${longNote ? " long" : ""}">${esc(l.note)}</div>` : ""}
-      ${longNote || longDesc ? `<button type="button" class="lg-fold" aria-expanded="${legend.classList.contains("unfold")}">${esc(t(legend.classList.contains("unfold") ? "legend.fold.less" : "legend.fold.more"))}</button>` : ""}`;
+      <button type="button" class="lg-fold${longNote || longDesc ? "" : " desk-hidden"}" aria-expanded="${legend.classList.contains("unfold")}">${esc(t(legend.classList.contains("unfold") ? "legend.fold.less" : "legend.fold.more"))}</button>`;
   }
   function wireFold() {
     const b = legend.querySelector(".lg-fold");
