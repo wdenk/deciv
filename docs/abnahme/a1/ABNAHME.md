@@ -1,0 +1,386 @@
+# Abnahme des ersten Abschnitts (A1): Deutschland als Strategiekarte
+
+Stand 2026-11-26. Geprüft wurde der Integrationsstand `982954a` (alle Arbeitspakete gemergt) auf dem Branch
+`a1/P11`. Maßstab ist der freigegebene Entwurf `docs/superpowers/specs/2026-11-26-deutschland-karte-design.md`.
+Jede Aussage unten nennt den Befehl und die Ausgabe aus diesem einen Prüflauf oder steht ausdrücklich unter „Nicht
+belegt“. Die Belegdateien liegen in diesem Ordner.
+
+## Urteil
+
+**Die vier Abnahmekriterien des Entwurfs (§8.1) sind in einem Lauf nacheinander belegt und erfüllt. A1 ist damit
+abgenommen – mit Auflagen:** Vor einem Merge nach `main` sollten die vier Punkte im Abschnitt „Vor einem Merge zu
+beheben“ erledigt werden. Keiner davon betrifft die Daten oder die Kernfunktion der Karte; zwei sind sichtbare
+Fehler (eine Entwicklerseite bricht teilweise, ein Hilfetext verspricht eine abgeschaltete Ansicht).
+
+| Kriterium (Entwurf §8.1) | Urteil | Entscheidende Zahl | Beleg |
+|---|---|---|---|
+| 1. `uv run python -m pipeline all` läuft durch (Exit 0, Log gesichert) | erfüllt | `exit=0` in 4 min 40 s | `pipeline-all.log`, `pipeline-all.exit` |
+| 2. `pipeline check` ohne FAIL | erfüllt | `check: 62 pass, 0 warn, 0 fail` | `check.log` |
+| 3. `uv run python -m unittest discover -s tests` ist grün | erfüllt | `Ran 656 tests` / `OK (skipped=7)`; dazu Node `ℹ tests 59`, `ℹ fail 0` | `tests.log`, `node-tests.log` |
+| 4. Karte im Browser über `pipeline serve` gesichtet, drei Screenshots | erfüllt | 3 Pflichtbilder plus 7 weitere, 0 Konsolenmeldungen der App | `A1-deutschland.png`, `A1-grossstadt.png`, `A1-linse.png`, `A1-browser-konsole.log` |
+
+## Was der erste Abschnitt kann
+
+Deutschland als bemalte Hex-Karte mit 8 km Hexradius in der flächentreuen Projektion EPSG:3035: 7.100 Zellen, davon
+2.152 deutsche Landfelder, 16 Länder und 400 Kreise (NUTS 2024), Nachbarländer als Gelände ohne Daten, Nord- und
+Ostsee, Flüsse und Seen. Darauf stehen 260 Stadtbanner (68 Metropolregionen, 192 Kreisbanner: 33 kreisfreie Städte,
+159 Landkreise) mit den Erträgen Nahrung, Produktion und Gold; Wissenschaft und Kultur gibt es für Länder und Bund.
+Die Banner zusammen haben genau die Bundesbevölkerung (83.577.140). Dazu kommen 22 Linsen mit Angabe ihrer
+Auflösung (4 je Hex, 7 je Kreis, 5 je NUTS-2-Region, 6 aus dem Zensus-1-km-Raster), 11 Kraftwerkstypen mit 429
+Symbolen, 1.252 Straßen- und 939 Bahnverbindungen, 32 Seehäfen und 22 Flughäfen als schaltbare Ebenen, Länderpanels,
+ein Ertragsbericht mit Ranglisten, Suche, Teilen-Link und Teilen-Bild, Hilfe und ein Almanach mit der Herkunft jeder
+Datei. Die Oberfläche ist deutsch, Zahlen erscheinen deutsch formatiert („83,6 Mio.“, „4,22 Bio. €“).
+
+Gezählt mit `python3 -I …/scratchpad/p11_zahlen.py` aus `web/data` (Ausgabe im Bericht des Prüfers).
+
+## Die Abnahmekriterien im Einzelnen
+
+### 1. Gesamtlauf der Pipeline
+
+```
+$ uv run python -m pipeline all > docs/abnahme/a1/pipeline-all.log 2>&1; echo "exit=$?"
+exit=0          (Laufzeit: 4:40.50 total)
+```
+
+Der Lauf ging **online** (also mit Netzabfragen nach neueren Ständen) über eine private Kopie des Rohdaten-Caches,
+damit der geteilte Cache unberührt blieb. Danach zeigte `git status` keine Änderung an `web/data/`: Der Neubau ist
+byte-gleich mit dem committeten Stand.
+
+### 2. Prüfung
+
+```
+$ uv run python -m pipeline check > docs/abnahme/a1/check.log 2>&1; tail -1 docs/abnahme/a1/check.log
+check: 62 pass, 0 warn, 0 fail
+```
+
+Es gibt keine WARN-Zeile, also auch keine zu begründen. 39 Zeilen sind NOTE (Hinweise mit Zahlen, z. B. 38 Kreise
+ohne eigenes Hex, Wasser-Enden von 2 Straßen- und 4 Bahnverbindungen, Rasterbevölkerung gegen Eurostat: 0 von 400
+Kreisen über ±10 %). Die Prüfung auf US-Restbegriffe meldet `PASS  leftover US terms: none in the texts of 8 files`.
+Alle sechs Kalibrierpunkte des Reliefs sind PASS (Brocken, Feldberg, Großer Arber, Zugspitze, Hamburg, Berlin).
+
+### 3. Tests
+
+```
+$ uv run python -m unittest discover -s tests > docs/abnahme/a1/tests.log 2>&1
+Ran 656 tests in 2.780s
+OK (skipped=7)
+$ node --test web/tests/ > docs/abnahme/a1/node-tests.log 2>&1
+ℹ tests 59 · ℹ pass 59 · ℹ fail 0
+```
+
+Tests und `check` wurden nach den beiden eigenen Commits (README, Leerzeile im Test) noch einmal ausgeführt; die
+Logs hier sind diese zweite Ausführung mit demselben Ergebnis. Hinweis: Der Plan erwartet `OK (skipped=7)` als **letzte** Zeile. Sie steht in Zeile 5 von `tests.log`; danach
+drucken zwei Tests eigene Zeilen auf die Konsole. Das Ergebnis ist grün, die Beleg-Form des Plans nicht wörtlich.
+Die 7 übersprungenen Testdateien gehören zu abgeschalteten Modulen.
+
+### 4. Sichtprüfung im Browser
+
+Server `uv run python -m pipeline serve --port 8790`, Browser Chromium über Playwright, echte Maus- und
+Tastatureingaben. Nach jedem Schritt wurde die Konsole gelesen: Die App selbst hat in der ganzen Sitzung **keine**
+Konsolenmeldung erzeugt; dass die Aufzeichnung funktioniert, zeigt eine absichtlich erzeugte Probemeldung
+(`A1-browser-konsole.log`, Zeile 1). Die übrigen Zeilen dort stammen von den Entwicklerseiten (siehe unten).
+
+**Die drei Pflichtbilder**
+
+- `A1-deutschland.png` (Startansicht 1440×900): Deutschland mit Hex-Gelände, Bundesländergrenzen und -kürzeln, 21
+  Stadtbannern von Kiel bis München, Kraftwerkssymbolen, Nord- und Ostsee und den Nachbarländern als graues
+  Gelände; Kopfzeile mit den Bundeserträgen, Minikarte unten links. Der äußerste Süden (Alpenrand, Bodensee) liegt
+  in der Startansicht unter der Linsenleiste. Ganz zu sehen ist Deutschland nach einem Schritt Herauszoomen
+  (`A1-deutschland-herausgezoomt.png`); dort sieht man auch den weichen Nebelrand am Ende der Daten.
+- `A1-grossstadt.png` (Berlin im Nahzoom): drei Stadtfelder Berlins mit Hochhäusern, Banner „Berlin 5,4 Mio.“ mit
+  der Ertragszeile (Nahrung 15 Tsd., Produktion 390 Tsd., Gold 262 Mrd., Wissenschaft und Kultur „–“), das Banner
+  Ostprignitz-Ruppin, Bahn, Straßen, der Flughafen BER, Wald und Felder; rechts das Panel der Metropolregion mit
+  Einwohnern, Erwerbstätigen, Erträgen und Rängen. Auf den Feldern stehen rote Scheunen und Silos aus der
+  US-Geländekunst (siehe „Bekannte Mängel“).
+- `A1-linse.png` (Linse Nettokaltmiete je m²): Deutschland eingefärbt von dunkelblau bis rot (München, Frankfurt,
+  Hamburg am teuersten), Legende mit „Auflösung: 1-km-Raster, auf Kreise gemittelt · Datenstand 15.05.2022“,
+  aufklappbarem Vorbehalt, Histogramm und Skala „≤ 4,7 … ≥ 9,3“ mit Dezimalkomma.
+
+**Durchgeführte Bedienschritte** (Hash-Adressen nach dem Schritt in Klammern)
+
+| Schritt | Ergebnis |
+|---|---|
+| Startansicht 1440×900, 1280×720, 390×844 | lädt; bei 1280 keine Überbreite der Kopfzeile (scrollWidth = clientWidth = 1280); bei 390 ist die Kopfzeile waagerecht verschiebbar, Teilen/Hilfe/Almanach erst nach Wischen sichtbar (`A1-start-1280x720.png`, `A1-start-390x844.png`) |
+| Mausrad heraus und hinein, Ziehen, Pfeiltaste links, Taste „-“ | Ansicht ändert sich jeweils (`#at=482,573,-0.74` → `#at=549,447,0.22` → `#at=774,582,0.22` → `#at=763,582,0.22` → `#at=763,582,-0.37`) |
+| Klick auf Banner Berlin (Metropolregion) | Panel „Metropolregion ★ Berlin · mit Landeshauptstadt Berlin · 10 Kreise“, 5.408.095 Einwohner (`#city=DE001MC`) |
+| Suche „Celle“, Enter | Treffer „Celle – Landkreis Celle – 172 Tsd.“; Panel „Landkreis Celle · größter Ort: Celle“ (`#city=DE931`) |
+| Klick auf Banner Celle im Nahzoom | dasselbe Panel; Hex-Tooltip daneben „Acker · 65 m / Gifhorn, Niedersachsen“ |
+| Klick auf Banner Wilhelmshaven | Panel „Kreisfreie Stadt Wilhelmshaven“, 75.745 Einwohner (`#city=DE945`) |
+| Klick auf ein Feld ohne Stadt | Panel „Bundesland Niedersachsen · NI · NUTS DE9“, mit Wissenschaft 579 Tsd. und Kultur 276 Tsd. (`#state=DE9`) |
+| Teilen → „Bild herunterladen“ | Datei `deutschland-terrain-celle.png`, 1600×900, deutsche Fußzeile mit Quellenzeile und Platzhalteradresse |
+| Hilfe (?) | deutsche Tastenhilfe; Zeile „Stadt anklicken – Stadtansicht öffnen“ ist in A1 falsch (siehe unten) |
+| Almanach, alle 7 Seiten | deutsch; Seite „Quellen“ nennt alle 18 Quellen mit Lizenzangabe |
+| Ertragsbericht aus der Kopfzeile (Gold, Wissenschaft) | Bericht mit Definition, Quelle, Ranglisten der Länder |
+| Linse Bevölkerungsdichte (Kreis), Arbeitslosenquote (NUTS 2), Nettokaltmiete (Raster) | Legenden nennen „Auflösung: Kreis“, „NUTS-2-Region“, „1-km-Raster, auf Kreise gemittelt“ |
+| Linse Größte Konfession, Klick auf „evangelisch“ | nur evangelisch geprägte Kreise gefärbt, Legende „Zeigt nur evangelisch“ (`A1-linse-konfession-kategorie.png`) |
+| Tooltip Kohle (Neurath) | „Neurath u. a. · Kohlekraftwerk · 3.919 MW … Quelle: OPSD, Stand 2020-10-01; MaStR, Stand 2026-11-26“ (`A1-tooltip-kohle.png`) |
+| Tooltip Wind auf See (He Dreiht) | „Meer · 40 m tief / EnBW He Dreiht · Windkraft auf See · 960 MW / Quelle: MaStR, Stand 2026-11-26“ (`A1-tooltip-offshore.png`) |
+| Ebenen: Straßen, Bahn, Häfen und Flughäfen je aus und wieder an | Hash `&layers=rail,hubs` → `hubs` → `none` → wieder alle an |
+| Tooltip Hafen Bremerhaven | „Seehafen, HB · Rang 2 … 46,9 Mio. t (2025)“ mit Hinweis auf fehlende Binnenhäfen (`A1-tooltip-hafen.png`) |
+| Netzwerk | alle Datenabrufe der App mit HTTP 200; `counties.json` wird nicht geladen (wie vorgesehen) |
+
+Die übrigen Bilder dieser Sitzung (Klickschritte, Hilfe, Almanach, Galerie, Trailer, weitere Linsen) liegen nur im
+Scratchpad des Prüfers, um das Repository klein zu halten.
+
+## Erster Lauf ohne Zwischenspeicher
+
+In einer frischen Kopie des Stands (`git archive`) ohne `data/` wurden alle 17 aktiven Quellen außer dem
+Marktstammdatenregister real aus dem Netz geladen (`A1-lauf-von-null.txt`):
+
+- Alle 17 mit Rückgabecode 0, zusammen **170 s** und **451 MB** in `data/raw/` (größte: Zensus-Gitter 130 MB,
+  Flughäfen 104 MB, Natural-Earth-Straßen 87 MB).
+- Keine Quelle war unerreichbar, keine lieferte ein anderes Format. Mehr noch: Alle 207 geladenen Dateien hatten
+  dieselben sha256-Prüfsummen wie die Dateien, aus denen `web/data` gebaut ist.
+- Marktstammdatenregister: Die Download-Seite liefert HTTP 200, die Pipeline findet die Adresse
+  `Gesamtdatenexport_20261126_26.2.zip`, die Datei hat 3.313.720.805 Byte, ein Range-Abruf über 4 KiB liefert HTTP
+  206 und beginnt mit der ZIP-Kennung `PK`. Der Volldownload (im Machbarkeitsversuch rund 27 Minuten) wurde nicht
+  wiederholt; das Rohdatum wurde aus dem geteilten Zwischenspeicher übernommen.
+- Danach `pipeline all`: Rückgabecode 0 nach 279 s, `check: 62 pass, 0 warn, 0 fail`, `web/data` byte-gleich bis auf
+  die Abrufzeitpunkte in `sources.json`. Der Rohdatenordner hat dann 3,5 GB, die Zwischenstände 69 MB.
+
+Das README nennt Größe und Dauer des ersten Laufs.
+
+## Reste aus dem US-Original
+
+**Englische Texte in der aktiven App** (Suche über Zeichenketten in `web/index.html` und `web/js` ohne die
+abgeschalteten Ordner `ext/cityView` und `ext/advisors`, Rohliste `A1-englisch-suche-roh.txt`): 66 Fundstellen.
+
+| Einordnung | Zahl |
+|---|---|
+| keine sichtbaren Texte (HTML-Vorlagen, CSS-Klassen, Selektoren, Cache-Schlüssel, deutsche Texte mit englisch aussehenden Wörtern, interne Seitenaliase) | 42 |
+| technische Fehlermeldungen (nur Konsole oder als Detail in der deutschen Ladefehlermeldung) | 4 |
+| Code abgeschalteter Module in aktiven Dateien (Tooltips für Militär, Wunder, Handel; Figuren der Stadtansicht) | 14 |
+| englische Geländenamen in `web/js/terrain.js`, nur Rückfall für Daten ohne Tabellen; in A1 nicht erreichbar (Hex-Tooltip zeigt „Acker · 65 m“) | 6 |
+| **echte englische Reste, im Betrieb sichtbar** | **0** |
+
+In `web/data` fand die weite Suche 293 Pfad/Text-Paare, ausnahmslos deutsche Eigennamen mit Abkürzungen („a. d.“,
+„u. a.“); die strenge Suche 5: zwei Feldnamen (`state`) und drei Eigennamen bzw. Pflichttexte (ESA-Namensnennung,
+„Geographic Information System of the Commission“, „Werk der US-Regierung“). Echte Reste: 0.
+
+**US-Begriffe** (Dollar, Meilen, „county“, „state“, US-Orte, Suche des Plans; `A1-us-reste-suche.txt`): Die
+Suche des Plans findet 9 Zeilen, alle in Kommentaren, Bezeichnern oder Schlüsseln. „Dollar“ kommt nur als Name der
+Formatfunktion `dollars` vor, die „€“ ausgibt; „usd“, „short tons“, „DoD“, „FAF“ stehen nur in Tooltips der
+abgeschalteten Ebenen Militär, Wunder und Handel. „karpathy“ steht außerhalb von `docs/` nur in `LICENSE` und im
+README (Herkunftszeile und Lizenzabschnitt); „usaciv“ nur in der Herkunftszeile. Sichtbare US-Reste in der App: 0. Außerhalb der App bleiben drei sichtbare US-Reste: das Vorschaubild
+`web/og-image.png` (Karte der USA, „United States“; der Kommentar in `web/index.html` nennt es fälschlich „Rendering
+der Startansicht“), die fünf US-Bilder in `docs/images/` (nicht mehr verlinkt) und die Titel und Texte der
+Entwicklerseiten („Art gallery — United States atlas (dev)“, Trailer-Drehbuch „The United States“).
+
+**Verwaiste Dateien und toter Code aus dem US-Erbe** (nur aufgelistet; der Entwurf verlangt, dass sie bleiben):
+
+- 26 abgeschaltete US-Quellmodule in `pipeline/sources/` und `_resource_util.py`, das nur von 13 davon genutzt wird.
+- 6 abgeschaltete Builder (`citizens`, `districts`, `military`, `trade`, `wonders`, `disasters`) und `growth.py`
+  (ohne aktiven Nutzer, bleibt für spätere Zeitreihen).
+- 7 übersprungene Testdateien.
+- `web/js/ext/cityView` und `web/js/ext/advisors` (32 Dateien, 8.387 Zeilen) mit `web/css/cityview.css` und
+  `advisors.css`; `web/js/render/art/people.js` (nur von diesen und den Entwicklerseiten genutzt); die Zeichen- und
+  Tooltip-Teile für Forts, Wunder und Handelsrouten in `render/art/sites.js`, `render/art/improvements.js` und
+  `ext/layers/tips.js`.
+- Die englischen Rückfall-Geländenamen in `web/js/terrain.js`, die Albers-Projektion und die US-Regionen in
+  `render/art/terrain.js` (über das Profil abgeschaltet), der FIPS-Zweig in `main.js` (#state=TX), die ungenutzten
+  Textschlüssel `search.sub.state` und `state.fallback`.
+- `docs/images/*.jpg` (5 Bilder) und `web/og-image.png`.
+
+**Trailer-Werkzeug** (`web/dev/trailer.html`, laut Entwurf kein Ziel von A1): Die Seite **bricht**. Sie lädt die
+abgeschalteten Dateien `wonders.json`, `military.json`, `trade.json`, `districts.json` und `citizens.json`, bekommt
+fünfmal HTTP 404 und zeigt „Could not load: wonders.json: HTTP 404“.
+
+**Kunstgalerie** (`web/dev/art.html`): Acht von neun Abschnitten werden gezeichnet; der Abschnitt „Map layers“
+bricht mit `TypeError: Cannot read properties of null (reading 'web') at createModel (ext/layers/model.js:78)`. Die
+Ursache ist eine Änderung des letzten Nacharbeitspakets (Hafenklassen aus dem Profil), die die künstliche Welt der
+Galerie ohne Profil nicht bedient.
+
+## Was gegenüber dem freigegebenen Entwurf anders gebaut wurde und warum
+
+1. **Wissenschaft und Kultur nur für Länder und Bund.** Der Versuch mit der Beschäftigtenstatistik der Bundesagentur
+   für Arbeit ist gescheitert: Je Kreis gibt es anmeldefrei nur zusammengefasste Gruppen („L,M“, „R,S,T“), M und R
+   einzeln nur je Land. Nach der Antwort des Auftraggebers auf die Frage 1 im Entwurf bleiben Städte und Kreise bei
+   diesen Erträgen leer; Länder und Bund zeigen die Eurostat-Werte. Die Felder für sozialversicherungspflichtig
+   Beschäftigte bleiben im Datenvertrag und sind immer leer.
+2. **Kraftwerke aus zwei Quellen.** Das Marktstammdatenregister liefert Wind, Solar, Wasser, Biomasse, Speicher und
+   Geothermie mit Koordinaten, für Kohle, Gas und Öl ab 50 MW aber keine. Diese kommen deshalb aus Open Power System
+   Data (Stand 2020); die vorgesehene Ersatzquelle WRI entfällt, Kernkraft hat keine Kategorie (keine Anlage in
+   Betrieb). Jeder Typ führt drei Stufen: in Betrieb (Bundessumme), mit Koordinate, als Symbol gezeigt.
+3. **Wind auf See auf dem Wasser.** Statt der Regel „nächste Landzelle“ (Entwurf §6.8) stehen Offshore-Windparks als
+   eigener Typ auf ihren Wasserfeldern, weil die alte Regel 7,4 GW auf ein einziges Küstenhex gestapelt hätte. Die
+   Länderenergie zählt alle Anlagen mit Koordinate im Land, unabhängig von der Symbolschwelle der Karte.
+4. **Kreisbanner heißen nach dem Kreis.** Der Entwurf wollte den größten Ort als Namen. Dann hätte etwa „Celle 172
+   Tsd.“ die Kreisbevölkerung unter einem Stadtnamen gezeigt. Landkreise heißen deshalb nach dem Kreis („Lkr. X“,
+   wenn der Name sonst doppelt wäre), kreisfreie Städte nach der Stadt; der Standort bleibt beim größten Ort.
+5. **68 statt 69 Metropolregionen, 192 statt etwa 191 Kreisbanner.** Die Metropolregion Basel (mit dem Kreis
+   Lörrach) ist nicht deutsch; Lörrach ist ein Kreisbanner.
+6. **Bannerzahl nach sichtbarer Landfläche.** Die Startansicht zeigt nach Rang höchstens so viele Banner, wie die
+   sichtbare Landfläche trägt (bei 1440×900: 21), damit die Karte nicht zugedeckt wird.
+7. **Genauere Kreisgrenzen, breiterer Rand, feste Rasterlage.** Kreisgrenzen im Maßstab 1:3 Mio. statt 1:10 Mio.
+   (vorher wichen 29 Kreise um mehr als ±10 % von der Eurostat-Bevölkerung ab, jetzt 0), Kartenrand 160 km statt
+   etwa 64 km, damit kein harter senkrechter Rand im Bild steht. Ein Anker im Profil hält die Rasterlage fest, sodass
+   ein anderer Rand das Raster nicht verschiebt.
+8. **Wald nur bei überwiegender Baumbedeckung.** Ein Hex wird Wald nur, wenn seine Baumbedeckung größer ist als
+   Acker und Grünland zusammen; sonst wurde die Karte zu großen Teilen Wald, auch in Großstädten.
+9. **Zensus-Linsen mit Abdeckungsschwelle 0,5.** Lebt in einem Kreis weniger als die Hälfte der Einwohner in Zellen
+   mit Wert, bleibt der Kreis leer, statt verzerrt zu werden (heute: Ausländeranteil 14, Leerstand 28 Kreise). Es
+   gibt 22 Linsen.
+10. **Kreistabelle ohne Nutzer.** `counties.json` wird gebaut und geprüft, aber in A1 nicht geladen; ihre Nutzer, die
+    Stadtansicht und die Berater, sind abgeschaltet und kommen mit dem zweiten Abschnitt.
+11. **Gemessene statt fester Schwellen.** Küstentiefe −20 m, Siedlung ab 20 % Bebauung, Hafenklassen 30 und 5 Mio. t,
+    Bündelschwellen für Wind 800 und Solar 900 MW (bezogen auf 25 km) wurden an den Daten gemessen, nicht wie geplant
+    übernommen.
+12. **Rundung bei Eurostat.** Eurostat rundet Erwerbstätige auf 10 Personen; die „exakten“ Summen gelten deshalb mit
+    einer Toleranz von 10 Personen je Summand, ohne Umverteilung.
+13. **Arbeitsweise.** Der Integrationsstand liegt auf `a1-integration`, nicht auf `main`. Die Commits der früheren
+    Pakete tragen alle die Zeile „Co-Authored-By: Claude Fable 5.2“, auch wo ein anderes Modell gearbeitet hat; die
+    Historie wurde nicht umgeschrieben.
+
+## Bekannte Mängel und Grenzen
+
+Daten und Inhalt:
+
+- Kohle erscheint mit rund 39 GW (Stand 2020), in Betrieb sind laut Marktstammdatenregister heute rund 30 GW;
+  seither stillgelegte Blöcke können noch auf der Karte stehen. Die Texte sagen das.
+- 38 Kreise (3,9 Mio. Einwohner) haben kein eigenes Hex; 13 Kreise mit eigenem Hex haben ihren Sprungpunkt im
+  Nachbarkreis (nachgezählt).
+- 20 Seehäfen erscheinen nicht (17 ohne Koordinate, darunter Lübeck; Helgoland, Amrum und Borkum ohne Landfeld);
+  Binnenhäfen fehlen ganz.
+- Eurostat-Kennzeichen wie „u“ (geringe Zuverlässigkeit) werden verworfen; laut dem Review der Linsen tragen neun
+  Werte der Arbeitslosenquote dieses Kennzeichen ohne Hinweis (heute nicht nachgezählt).
+- Der Text bei Wissenschaft und Kultur („Eurostat veröffentlicht diese Gruppen nicht für Kreise“) stimmt für Berlin
+  und Hamburg nicht genau: Für die beiden Stadtstaaten gibt es die Werte.
+- Landeshauptstädte sind als Daten markiert (15 Banner für 16 Länder; Potsdam liegt in der Metropolregion Berlin und
+  hat kein eigenes Zeichen), ein eigenes Kartenzeichen gibt es nicht.
+- Schreibweisen aus zwei Quellen weichen im Hex-Tooltip ab („Weiden i. d. Opf“, „Dillingen a.d. Donau“ aus GISCO
+  gegenüber „Weiden i. d. OPf.“, „Dillingen a. d. Donau“ in Bannern).
+
+Darstellung und Texte:
+
+- Die Hilfe sagt „Stadt anklicken – Stadtansicht öffnen“; in A1 öffnet ein Klick das Stadtpanel.
+- Das Teilen-Bild nennt einen Landkreis „STADT“ (Beispiel Celle).
+- Almanach, Seite Bundesländer: „Die Zahlen eines Bundesland …“ (fehlende Genitivendung).
+- Die Quellenzeile der NUTS-2-Linsen nennt den allgemeinen Datenstand der Eurostat-Regionalstatistik
+  („Bevölkerung 1.1.2025, Erwerbstätige und BIP 2023“), nicht das Jahr der Linse; das Jahr steht in der Kopfzeile
+  der Legende.
+- Rote Scheunen und Silos der US-Geländekunst stehen auf deutschen Feldern; der Kapitol-Stern bleibt (Entwurf §6.12).
+- Startansicht 1440×900: Der äußerste Süden liegt unter der Linsenleiste. Herausgezoomt ist ein weicher Nebelrand
+  sichtbar, wo die Daten enden.
+- Telefon (nur emuliert, 390×844): Die Kopfzeile ist waagerecht verschiebbar; Teilen, Hilfe und Almanach sieht man
+  erst nach einem Wisch.
+- Die Kunstgalerie bricht im Abschnitt „Map layers“, die Trailer-Seite ganz (siehe oben).
+
+## Vor einem Merge zu beheben
+
+1. Kunstgalerie: `createModel` (web/js/ext/layers/model.js:78) braucht ein Profil; die künstliche Welt der Galerie
+   (web/dev/gallery.js) muss eines mitgeben oder der Aufruf muss ohne Profil auskommen. Die Galerie ist laut Entwurf
+   (§9, Risiko 3) das Werkzeug für die Kalibrierung der Kunst.
+2. Hilfetext „Stadtansicht öffnen“ (web/js/i18n/de.js:91) für A1 richtigstellen, ohne ihn für den zweiten Abschnitt
+   zu verlieren (etwa abhängig von der Abschaltliste).
+3. Vorschaubild `web/og-image.png` (USA) ersetzen oder entfernen und den Kommentar in `web/index.html:11`
+   berichtigen.
+4. Die Bezeichnung „STADT“ im Teilen-Bild für Landkreise.
+
+Alle übrigen offenen Punkte sind harmlos oder Folgearbeit (Tabelle unten).
+
+## Zurückgestellte Punkte aus dem Protokoll
+
+Das Protokoll des Orchestrators enthält 44 Zeilen mit „minor (deferred)“, „parked“ oder „Geparkt“; eine davon
+(Zeile 148) ist nur eine Statusmeldung. Die 43 übrigen wurden einzeln am heutigen Stand geprüft. Ergebnis: **27
+erledigt** (davon 10 mit harmlosem Rest), **16 offen und harmlos**, **0 aus dem Protokoll vor einem Merge zu
+beheben**; die vier Punkte „vor einem Merge“ oben sind neue Befunde dieser Abnahme. Selbst behoben habe ich nur eine
+fehlende Leerzeile in `tests/test_hexgrid.py` (Commit `5b9d8cb`).
+
+| Zeile | Thema | Stand | Beleg / Bemerkung |
+|---|---|---|---|
+| 16 | Ausgangsbasis: README-Reihenfolge, Sprache und Vorschautexte in `index.html`, Kommentar `share.js` | erledigt | `index.html:2` `lang="de"`, deutsche og-/twitter-Texte; `share.js:6` nennt `example.com/euciv`; README neu |
+| 20 | `uv.lock` ohne `exclude-newer` | offen, harmlos | `uv.lock` enthält kein `exclude-newer`; kein Einfluss auf die Läufe |
+| 25 | Abspecken: Reste `_optional`/Minen, UI ohne gelöschte Dateien, Profilwahl beim Import, Teststil | erledigt mit Rest | grep nach `_optional`, `coal_mines`, `shale` leer; App ohne 404; Profilwahl beim Import und Teststil offen, harmlos |
+| 37 | Eurostat-Leser: `zip` ohne `strict`, `_cell` ohne Kontext | offen, harmlos | `core/eurostat.py:72–73` unverändert |
+| 49 | Geometrie: JS-Hex-Test, Albers in `terrain.js`, PEP 8 E305, argparse-Abkürzung | erledigt mit Rest | `web/tests/hex.test.mjs` liest `hex_cases`; E305 in `5b9d8cb` behoben; argparse-Abkürzung offen, harmlos |
+| 52 | Textschicht: `Intl.NumberFormat` je Aufruf, Genitiv-s, ungenutzte Schlüssel | erledigt mit Rest | kein `{nation}s` mehr; `i18n.js:40` erzeugt weiter je Aufruf ein Format, `de.js:24,50` ungenutzt – harmlos |
+| 65 | Gemeindeliste: leere LAU-Kennung still verworfen, `_ags` ohne Längenprüfung | offen, harmlos | unverändert; heute 400 Kreise vollständig |
+| 69 | Weltquellen: Fenster beim Import, Gleitkomma-Bandgrenzen, Straßenfilter USA | erledigt mit Rest | 1.252 deutsche Straßenverbindungen; die beiden Robustheitspunkte offen, harmlos |
+| 72 | VGR: „24.512“ als Tausenderpunkt-Heuristik | offen, harmlos | `vgrdl.py:24` unverändert; in der echten Datei kein Treffer laut Review |
+| 74 | Häfen ohne Koordinate, englische Flughafennamen, Häfen mit 0 t | erledigt | `ports_unmapped` mit 20 Einträgen; alle 22 Flughäfen „Flughafen …“; 0 t ist ein echter Wert |
+| 78 | Zensus: Religion verwirft Zellen mit einer geheimen Kategorie | offen, harmlos | Abdeckung Konfession: 0 Kreise leer |
+| 87 | WorldCover: Landesrechteck, SampleFormat, Längenprüfung | erledigt mit Rest | Rechteck im Profil (`profile.py:133`); zwei Robustheitspunkte offen, harmlos |
+| 89 | Welt-Builder: fester Text „in Deutschland“, Name „Grasland“ für Moose | erledigt mit Rest | Text entfernt; Cover-Typ 5 heißt weiter „Grasland“ (WorldCover 100), harmlos |
+| 92 | Regionalstatistik: Quellentext „Fläche“ statt „Landfläche“ u. a. | offen, harmlos | `sources.json` nennt „Fläche“ |
+| 102 | Vertrag: Geothermie | erledigt | `DATA_CONTRACTS.md` Z. 104, 562 |
+| 106 | Kohle 2020 (39 GW) gegen heute in Betrieb (30 GW) | offen, harmlos (Folgearbeit) | Abgleich über die Kraftwerksnummer steht aus; Vorbehalt in `vintage`, Beschreibung, README |
+| 110 | Ertragstexte für Berlin/Hamburg ungenau; alter US-Ertragscode ohne Tests | erledigt mit Rest | Modul `yields_us` gelöscht; Text für die Stadtstaaten offen, harmlos |
+| 117 | Marktstammdatenregister ohne Fortsetzen des Downloads | offen, harmlos | README nennt es |
+| 122 | Marktstammdatenregister: Codes nicht in der Erwartungsliste, Kernkraft ohne Schlüssel | offen, harmlos | `mastr.py:107–108` unverändert |
+| 132 | Regeltexte „sonst Mischwald“, Kiel ohne Siedlungsfeld, Kacheln der Stufe 4 im Cache | offen, harmlos | `world.py:113`; Cache betrifft nur `data/` |
+| 137 | Gold in der Kopfzeile ohne € | erledigt | Kopfzeile „4,22 Bio. €“ (`A1-deutschland.png`) |
+| 142 | Landkreise wie ihre Kreisstadt benannt; Schreibweise Weiden; neue Felder nicht im zentralen check | erledigt mit Rest | Panel „Landkreis Celle · größter Ort: Celle“; Hex-Tooltip mit GISCO-Schreibung; check-Liste offen, harmlos |
+| 147 | `growth.py` ohne Nutzer, Docstring des Tests | erledigt | Docstring `tests/test_growth_helper.py:1` berichtigt; `growth.py` bleibt laut Entscheidung |
+| 149 | Länderenergie `or 0`, Stadtstaaten-Beschriftung | erledigt | Länderenergie aus Anlagen mit Koordinate je Land |
+| 155 | Scheunen und Silos, Farben der Minikarte | offen, harmlos | Scheunen in `A1-grossstadt.png` sichtbar; Folgearbeit Kunst |
+| 159 | Linsen: Bevölkerungsveränderung, Kennzeichen „u“, check liest globales Interim | offen, harmlos | siehe Zeile 183 |
+| 166 | Kartenrand | erledigt | Rand 160 km; Startansicht ohne harte Kante; herausgezoomt weicher Rand |
+| 168 | Kennung „47900“, Unterschlüssel der Begriffe | erledigt | grep nach `47900` leer |
+| 174 | Bündelschwellen, Profilschlüssel Öl/Biomasse, Icon Biomasse, Rand | erledigt | Vertrag Z. 104; Node-Test „Jeder Ressourcentyp hat ein eigenes Icon“ grün |
+| 179 | `offshore_rings`, Länder ohne Offshore, Offshore-Icon | erledigt | Vertrag Z. 112; Länderhinweis „Windparks auf See gehören zu keinem Land“ |
+| 182 | Kreisgrenzen 1:10 Mio. | erledigt | check: 0 von 400 Kreisen über ±10 % |
+| 183 | Eurostat-Kennzeichen werden verworfen | offen, harmlos (Folgearbeit) | `core/eurostat.py:51` |
+| 187 | Hafenklassen im Profil, `ports_unmapped`, englische Menütexte | erledigt | Ebenenmenü „Straßen, Bahn, Häfen und Flughäfen“ |
+| 190 | WARN Leerstand | erledigt | check: 0 warn |
+| 194 | Inselhäfen, Handelscode liest alte Felder | offen, harmlos | Helgoland, Amrum, Borkum „no_land_cell“; Handel abgeschaltet |
+| 198 | fehlendes Jahr einer Linse nur NOTE | erledigt | `lenses.py:686` FAIL |
+| 202 | Landeshauptstadt-Feld, „Oldenburg (Oldenburg)“ | erledigt | 15 Banner markiert, alle 16 Länder abgedeckt; Name „Oldenburg“ (im Langnamen bleibt der Zusatz) |
+| 214 | Verbindungen mit Wasser-Ende | erledigt | check NOTE: Straßen 2, Bahn 4, als Brücke/Damm/Ufer |
+| 216 | Sprungpunkt im Nachbarkreis, Schreibweise Weiden | offen, harmlos | heute 13 Kreise (nachgezählt) |
+| 221 | Bannerfläche als Konstante, Ausweichlagen, Aachen am Rand | erledigt mit Rest | `PLATE_AREA` entfernt; Ausweichlagen wurden versucht und zurückgenommen, harmlos |
+| 224 | fehlende Qualitätsangabe der Kreistabelle nur NOTE | erledigt | `counties.py:273` FAIL |
+| 230 | Tooltip liest Stand aus dem Text, Kopfzeilenbreiten, „(Linse)“, Minuszeichen | erledigt mit Rest | Tooltip nutzt `vintage`; Kopfzeile 1280 ohne Überbreite (gemessen); Linsen mit „−“; „(Linse)“ bleibt, harmlos |
+| 246 | Vertrag zu `state` gebündelter Symbole, knappe Schwellen, Kohle-Herkunft je Zeile | offen, harmlos | unverändert |
+
+(„erledigt mit Rest“ ist oben bei „erledigt“ mitgezählt.)
+
+## Herkunft, Lizenz und Namensnennungen
+
+- `LICENSE` ist unverändert: `git diff main -- LICENSE | wc -l` ergibt `0`; die Datei beginnt mit „MIT License“ und
+  nennt „Copyright (c) 2026 Andrej Karpathy“.
+- `git grep -n "karpathy.ai" -- . ':!docs'` ergibt genau eine Zeile: `README.md:5`, die Herkunft.
+- Das README ist neu und deutsch: was drin ist, Schnellstart, Größe und Dauer des ersten Laufs, Befehle, Aufbau,
+  Quellentabelle mit Lizenzangabe, „Die Karte ehrlich lesen“ und „Was in diesem Abschnitt fehlt“.
+- `sources.json` führt genau die 18 aktiven Quellen, keine abgeschaltete.
+- Pflicht-Namensnennungen im Almanach (Text aller sieben Seiten aus dem Browser gelesen): ESA WorldCover mit CC BY
+  4.0 und dem Pflichttext, GeoNames (CC BY 4.0), Marktstammdatenregister und Breitbandatlas mit Datenlizenz
+  Deutschland – Namensnennung 2.0, Eurostat/GISCO mit © EuroGeographics, Open Power System Data mit Zitierhinweis,
+  VGR der Länder, Zensus 2022, Natural Earth, OurAirports und UN/LOCODE kommen jeweils vor. Das README nennt sie
+  ebenfalls.
+
+**Für eine Veröffentlichung offen** (Entwurf §6.4: Lizenzprüfung je Datei nach A1): Als „nicht geprüft“ stehen die
+Lizenzen von GISCO NUTS, GISCO Länder, GISCO Urban Audit, Eurostat-Metropolregionen und -Gemeindeliste, ETOPO1,
+OurAirports, UN/LOCODE und Natural Earth (Häfen) sowie der Datenlizenztext von Open Power System Data; beim
+Breitbandatlas ist die Prüfung der einzelnen Datei offen, bei der VGR der Länder gibt es nur einen Impressumssatz,
+bei Eurostat ist CC BY 4.0 als Standard angenommen. Keine Lizenzangabe wurde in dieser Abnahme erneut geprüft.
+Außerdem vor einer Veröffentlichung: echte Adresse statt `example.invalid`, Vorschaubild, `pipeline package`.
+
+## Nicht belegt
+
+- Bedienung nur mit der Tastatur über Pfeiltaste und „-“ hinaus (Tab-Reihenfolge, Fokus in Panels), Screenreader.
+- Echte Telefone und Touch-Gesten; geprüft ist nur die emulierte Fenstergröße 390×844 in Chromium.
+- Andere Browser als Chromium (Safari, Firefox).
+- Der Volldownload des Marktstammdatenregisters (3,3 GB) in diesem Lauf; belegt sind nur Adresse, Größe und ein
+  Range-Abruf.
+- Ladezeiten und Speicherbedarf im Browser.
+- `uv run python -m pipeline package` wurde nicht ausgeführt.
+- Die Lizenztexte der Herausgeber.
+- Die Abschnitte von `docs/DATA_CONTRACTS.md` wurden nicht Feld für Feld gegen die gebauten Dateien abgeglichen
+  (der Vertrag kündigt das für die Abnahme an); `check` prüft die Pflichtfelder.
+
+## Was als Nächstes käme
+
+- **Zweiter Abschnitt:** Stadtansicht und Berater einschalten und übersetzen, samt der Kreistabelle `counties.json`
+  (heute gebaut, aber ungenutzt), Bruttowertschöpfung je Branche.
+- **Folgearbeiten aus A1:** Kohle-, Gas- und Ölkraftwerke über die Kraftwerksnummer der Bundesnetzagentur mit dem
+  Betriebsstatus im Marktstammdatenregister abgleichen; ein Kartenzeichen für Landeshauptstädte; Eurostat-Kennzeichen
+  („u“, „p“) mitführen und anzeigen; die Punkte unter „Vor einem Merge zu beheben“; Scheunen und Silos durch
+  passende Hofkunst ersetzen.
+- **Vor einer Veröffentlichung:** Lizenzprüfung je Datei, echte Adresse, Vorschaubild, Paket.
+- **Später:** Hochschulen, Wunder, Handel (dritter Abschnitt), Europa-Profil (vierter Abschnitt).
+
+## Belegdateien in diesem Ordner
+
+`pipeline-all.log`, `pipeline-all.exit`, `check.log`, `tests.log`, `node-tests.log`, `A1-lauf-von-null.txt`,
+`A1-lauf-von-null-all.log`, `A1-browser-konsole.log`, `A1-englisch-suche-roh.txt`, `A1-us-reste-suche.txt` und die
+zehn Bilder `A1-*.png`.

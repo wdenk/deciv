@@ -1,0 +1,58 @@
+# Lauf von null (P11, 2026-11-26): leeres data/ in einer Kopie von HEAD (git archive), fetch je Quelle ohne mastr
+## fetch je Quelle (Rückgabecode, Dauer, Größe data/raw/<quelle> in kB)
+airports_eu rc=0 dauer=37s groesse=106500kB
+breitband rc=0 dauer=5s groesse=14340kB
+etopo rc=0 dauer=24s groesse=30724kB
+eurostat_lau rc=0 dauer=8s groesse=20484kB
+eurostat_metro rc=0 dauer=0s groesse=36kB
+geonames rc=0 dauer=1s groesse=3676kB
+gisco_countries rc=0 dauer=6s groesse=15364kB
+gisco_nuts rc=0 dauer=3s groesse=10032kB
+gisco_urau rc=0 dauer=0s groesse=696kB
+natural_earth rc=0 dauer=4s groesse=15536kB
+natural_earth_roads rc=0 dauer=12s groesse=89092kB
+nuts_stats rc=0 dauer=11s groesse=4988kB
+opsd rc=0 dauer=1s groesse=316kB
+ports_eu rc=0 dauer=2s groesse=7628kB
+vgrdl rc=0 dauer=1s groesse=1856kB
+worldcover rc=0 dauer=25s groesse=7272kB
+zensus_grid rc=0 dauer=30s groesse=133124kB
+gesamt=170s
+
+## mastr: Adresse und Range-Abruf (kein Volldownload)
+Seite https://www.marktstammdatenregister.de/MaStR/Datendownload HTTP 200 77165 Zeichen
+gefundene Adresse: https://download.marktstammdatenregister.de/Gesamtdatenexport_20261126_26.2.zip
+url_exists (HEAD bzw. Range 1 Byte): True
+HEAD 200 Content-Length 3313720805 Accept-Ranges bytes Last-Modified Thu, 26 Nov 2026 02:36:05 GMT
+Range-GET 206 Content-Range bytes 0-4095/3313720805 Bytes 4096 Anfang b'PK\x03\x04'
+Dauer 1.2s
+
+## danach: mastr-Rohdatum aus dem geteilten Cache geklont, uv run python -m pipeline all (online); Größen in kB
+mastr geklont: 3236136 kB
+all rc=0 dauer=279s
+71136	data/interim
+106500	data/raw/airports_eu
+14340	data/raw/breitband
+30724	data/raw/etopo
+20484	data/raw/eurostat_lau
+36	data/raw/eurostat_metro
+3676	data/raw/geonames
+15364	data/raw/gisco_countries
+10032	data/raw/gisco_nuts
+696	data/raw/gisco_urau
+3236136	data/raw/mastr
+15536	data/raw/natural_earth
+89092	data/raw/natural_earth_roads
+4988	data/raw/nuts_stats
+316	data/raw/opsd
+7628	data/raw/ports_eu
+1856	data/raw/vgrdl
+7272	data/raw/worldcover
+133124	data/raw/zensus_grid
+3697800
+
+## letzte Zeile check im Lauf von null
+check: 62 pass, 0 warn, 0 fail
+
+## Vergleich web/data (Lauf von null gegen Commit): alle Dateien byte-gleich außer sources.json; dort
+## unterscheiden sich nur die Abrufzeitpunkte (retrieved), sha256 und Größen aller 207 Dateien sind gleich
