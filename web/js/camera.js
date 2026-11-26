@@ -6,8 +6,24 @@
 
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 
+/**
+ * Zoom and focus limits from world.json `profile.web` (Rpx = hex radius in css px = scale × R), as scales (px per km).
+ * R = 8 km: max_rpx 150 → maxScale 18.75. The same Rpx at R = 25 give the 6 and 0.8 of the original.
+ */
+export function cameraLimits(profile, R) {
+  const web = profile.web;
+  return {
+    maxScale: web.max_rpx / R,
+    focusCityMin: web.focus_city_min_rpx / R,
+    focusStateMax: web.focus_state_max_rpx / R,
+    portraitZoom: web.portrait_zoom,
+  };
+}
+
 export class Camera {
-  constructor(worldW, worldH) {
+  // opts.maxScale: the furthest zoom-in (px per km); main.js passes cameraLimits(profile, R).maxScale. The default is
+  // only for cameras that set their own limits (render/snapshot.js).
+  constructor(worldW, worldH, { maxScale = 6 } = {}) {
     this.worldW = worldW;
     this.worldH = worldH;
     this.x = worldW / 2;
@@ -17,7 +33,7 @@ export class Camera {
     this.w = 1;
     this.h = 1;
     this.minScale = 0.05;
-    this.maxScale = 6;
+    this.maxScale = maxScale;
     this.zoomTarget = null; // {scale, sx, sy}: eased wheel/keyboard zoom around a screen anchor
     this.flight = null; // {path, x1, y1, s1, t, ms}
     this.pan = { x: 0, y: 0 }; // keyboard panning, screen px per second

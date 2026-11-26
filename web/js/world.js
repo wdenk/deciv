@@ -3,6 +3,7 @@
 import { makeGrid, hash01 } from "./hex.js";
 import { V1_TERRAIN, resolveTables, elevColor, OCEAN_DEEP } from "./terrain.js";
 import { css, mix, shade, desaturate, rampColor, parseHex, STATE_PALETTE } from "./color.js";
+import { t } from "./i18n.js";
 
 export const WATER = -1;
 export const FOREIGN = -2;
@@ -98,7 +99,7 @@ export function prepareWorld(world, cities, extras = {}) {
   for (const c of cities) if (c.cell != null && !cityByCell.has(c.cell)) cityByCell.set(c.cell, c);
 
   const prepared = {
-    raw: world, version: v2 ? 2 : 1, grid, water, relief, cover, pct, tables, shadeK, stateColor, bands,
+    raw: world, profile: world.profile ?? null, version: v2 ? 2 : 1, grid, water, relief, cover, pct, tables, shadeK, stateColor, bands,
     stateLines, nationLines, coastLines, foreignCoast, cityByCell, coverRGB: null, stateLabels: null,
     resources: null, terrainColors: null, colors: null, rgb: null, dim: null,
   };
@@ -108,6 +109,26 @@ export function prepareWorld(world, cities, extras = {}) {
   prepared.stateLabels = computeStateLabels(prepared);
   prepared.resources = prepareResources(extras.resources);
   return prepared;
+}
+
+// --- profile (world.json `profile`, Entwurf §6.1) ---------------------------------------------------------------
+// Every area-dependent value (switched-off modules, camera and focus limits, art switches) is read from w.profile;
+// there is no second list in the JS.
+
+/** True when the profile switches the module (or its data file) off. No profile: nothing is switched off. */
+export function isDisabled(w, name) {
+  const list = w?.profile?.disabled;
+  return Array.isArray(list) && list.includes(name);
+}
+
+/** The data file names the profile has not switched off. */
+export const enabledData = (w, names) => names.filter((n) => !isDisabled(w, n));
+
+/** world.json's profile block, or an error with a clear message (an old v2 file has none: no built-in US values). */
+export function requireProfile(world) {
+  const p = world?.profile;
+  if (!p || typeof p !== "object" || !p.web || !Array.isArray(p.disabled)) throw new Error(t("loading.noProfile"));
+  return p;
 }
 
 export const isCapital = (city) => (city.capital != null ? !!city.capital : city.id === "47900");

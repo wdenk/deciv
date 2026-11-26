@@ -43,7 +43,8 @@ export default {
   "pedia.nav.aria": "Seiten des Almanachs",
   "loading": "Das Land wird vermessen …",
   "loading.error": "Die Kartendaten konnten nicht geladen werden ({msg}). Starte „uv run python -m pipeline all“ und biete web/ über HTTP an.",
-  "announce.selected": "{name} ausgewählt.",
+  "loading.noProfile": "world.json: Der Profilblock fehlt oder ist unvollständig (alte Datenfassung)",
+  "announce.selected":"{name} ausgewählt.",
   "announce.closed": "Auswahl geschlossen.",
   "state.fallback": "{l1}",
 
