@@ -80,5 +80,6 @@ class HexGridTest(unittest.TestCase):
         for case in data["neighbours"]:
             self.assertEqual(g.neighbours(case["cell"]), case["neighbours"])
 
+
 if __name__ == "__main__":
     unittest.main()
