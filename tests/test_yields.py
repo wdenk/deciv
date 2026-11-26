@@ -150,6 +150,21 @@ class EconomyTest(unittest.TestCase):
         self.assertEqual(e["derived"], ["agriculture", "industry_other"])
         self.assertEqual(e["employed"], 2000)
 
+    def test_city_derived_only_non_null_groups(self):
+        # Kreis a: A folgt exakt; Kreis b: A und F fehlen → Stadtwert A null, also nicht "abgeleitet"
+        a = {**K1, "jobs": {**FULL, "A": None}}
+        b = {**K1, "jobs": {**FULL, "A": None, "F": None}}
+        e = yields.economy(yields.sum_regions(["a", "b"], {"a": a, "b": b}), None, YEARS, None)
+        self.assertIsNone(e["jobs"]["agriculture"])
+        self.assertIsNone(e["yields"]["food"])
+        self.assertIsNone(e["derived"])
+
+    def test_city_derived_null_if_member_missing(self):
+        a = {**K1, "jobs": {**FULL, "A": None}}
+        e = yields.economy(yields.sum_regions(["a", "DE999"], {"a": a}), None, YEARS, None)
+        self.assertIsNone(e["jobs"]["agriculture"])
+        self.assertIsNone(e["derived"])
+
     def test_derived_lists_jobs_groups(self):
         e = yields.economy({**K1, "jobs": {**FULL, "F": None}}, None, YEARS, None)
         self.assertEqual(e["derived"], ["construction"])

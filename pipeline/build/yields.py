@@ -113,7 +113,9 @@ def economy(rec: dict, sv: dict | None, years: dict, sv_year: int | None) -> dic
     (Vertrag v3: null für jeden Kreis und jede Stadt)."""
     jobs, derived = fill_jobs(rec.get("jobs") or {})
     done = set(derived) | set(rec.get("derived") or [])
-    derived_keys = [_DERIVED_KEY[g] for g in NACE_PARTS if g in done]
+    partition = job_partition(jobs)
+    # nur Gruppen mit Wert: in Stadtsummen kann eine im Kreis ergänzte Gruppe durch einen anderen Kreis null sein
+    derived_keys = [_DERIVED_KEY[g] for g in NACE_PARTS if g in done and partition[_DERIVED_KEY[g]] is not None]
     if sv is not None:
         science, culture = _sum([sv.get("J"), sv.get("M")]), sv.get("R")
     elif rec.get("level") in (0, 1):
@@ -131,7 +133,7 @@ def economy(rec: dict, sv: dict | None, years: dict, sv_year: int | None) -> dic
         "derived": derived_keys or None,
         "yields": {"food": jobs.get("A"), "production": _sum([jobs.get("B-E"), jobs.get("F")]),
                    "gold": rec.get("gdp"), "science": science, "culture": culture},
-        "jobs": job_partition(jobs),
+        "jobs": partition,
         "median_income": None, "median_rent": None, "home_value": None, "unemployment": None, "rent_burden": None,
         "gdp": rec.get("gdp"),
         "gdp_year": years["gdp"],
@@ -147,7 +149,9 @@ WORKPLACE_NOTE = ("Gezählt am Arbeitsort, nicht am Wohnort: kreisfreie Städte 
 ROUNDING_NOTE = ("Eurostat veröffentlicht die Erwerbstätigen auf 10 Personen gerundet; Summen über Branchen oder "
                  "Kreise weichen deshalb um einige zehn Personen von der Gesamtzahl ab.")
 DERIVED_NOTE = ("Fehlt eine Branchengruppe, wird sie nur ergänzt, wenn sie sich aus der Gesamtzahl und allen anderen "
-                "Gruppen ergibt („abgeleitet“); sonst bleibt der Wert leer, geschätzt wird nichts.")
+                "Gruppen ergibt („abgeleitet“); sonst bleibt der Wert leer, geschätzt wird nichts. Ein abgeleiteter "
+                "Wert trägt allerdings die gesamte Rundungsdifferenz der gerundeten Eurostat-Werte und ist daher "
+                "ungenauer als ein veröffentlichter, bei kleinen Gruppen auch deutlich.")
 SV_NOTE = ("Gezählt werden nur sozialversicherungspflichtig Beschäftigte am Arbeitsort (Bundesagentur für Arbeit), "
            "ohne Selbständige und Beamte; Anteile beziehen sich auf alle sozialversicherungspflichtig Beschäftigten.")
 STATE_ONLY_NOTE = ("Diesen Ertrag gibt es nur für Länder und Bund: Eurostat veröffentlicht diese Gruppen für deutsche "
