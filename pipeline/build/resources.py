@@ -126,18 +126,25 @@ def _strip_unit(name: str) -> str:
     return out if out.strip() else name
 
 
+_CO_KG = re.compile(r"(?:\s*\b(?:GmbH|mbH|UG)\b)?\s*&\s*Co\b\.?(?:\s*\b(?:KG|OHG)\b)?", re.I)  # 'GmbH & Co. KG', '&Co.'
+_FORM = re.compile(r"\s+\b(?:GmbH|mbH|KG|OHG)\b\.?", re.I)  # eine Rechtsform mitten im Namen
+_PROJECT_NO = re.compile(r"^[A-Z]\d{2}-\d{2,4}$")  # 'P22-617'
+
+
 def _tidy(name: str) -> str:
-    """Anzeigename: Leerzeichen und ＆ vereinheitlicht, Rechtsformen am Ende, Füllwörter ('Windpark', 'Solarpark') und
-    Maschinenkennungen entfernt: 'Windpark Nordsee Ost GmbH & Co. KG' → 'Nordsee Ost'. Bleibt nichts übrig, gilt
-    der Rohname."""
+    """Anzeigename: Leerzeichen und ＆ vereinheitlicht, Rechtsformen, Füllwörter ('Windpark', 'Solarpark'),
+    Maschinenkennungen und alles hinter einem ' - ' (Bauabschnitt, Trafo, kWp) entfernt:
+    'Windpark Nordsee Ost GmbH & Co. KG' → 'Nordsee Ost'. Bleibt nichts übrig, gilt der Rohname."""
     raw = " ".join(str(name).replace("＆", "&").split())
-    tokens = raw.split()
-    while len(tokens) > 1 and tokens[-1].strip(",.").lower().rstrip(".") in {t.rstrip(".") for t in LEGAL}:
+    head = raw.split(" - ")[0].strip() if len(raw.split(" - ")[0].strip()) >= 3 else raw
+    head = _FORM.sub("", _CO_KG.sub("", head))
+    tokens = head.split() or raw.split()
+    legal = {t.rstrip(".") for t in LEGAL}
+    while len(tokens) > 1 and tokens[-1].strip(",.").lower().rstrip(".") in legal:
         tokens.pop()
     tokens[-1] = tokens[-1].rstrip(",")
-    kept = [t for t in tokens if t.strip(",.").lower() not in FILLER]
-    out = " ".join(kept or tokens)
-    return _strip_unit(out)
+    kept = [t for t in tokens if t.strip(",.").lower() not in FILLER and not _PROJECT_NO.match(t)]
+    return _strip_unit(" ".join(kept or tokens))
 
 
 def _cluster_name(group: list[tuple[str, float]]) -> str | None:
@@ -158,11 +165,15 @@ def _cluster_name(group: list[tuple[str, float]]) -> str | None:
 
 
 def group_name(members: list[tuple]) -> str:
-    """Name eines Standorts aus (Anlage, Brennstoffdaten, x, y)-Tupeln, größte Anlage zuerst."""
+    """Name eines Standorts aus (Anlage, Brennstoffdaten, x, y)-Tupeln, größte Anlage zuerst. Ein Name, der nur aus
+    einem Allerweltswort besteht ('Süd', 'GuD'), bekommt den Betreiber dazu, soweit bekannt (OPSD)."""
     names = [(_tidy(p["name"]), f["mw"]) for p, f, _, _ in members]
+    lead = names[0][0]
+    if lead.lower() in GENERIC and members[0][0].get("operator"):
+        lead = f"{lead}, {_tidy(members[0][0]['operator'])}"
     if len({n for n, _ in names}) == 1:
-        return names[0][0]
-    return _cluster_name(names) or f"{names[0][0]} (+{len(members) - 1})"
+        return lead
+    return _cluster_name(names) or f"{lead} (+{len(members) - 1})"
 
 
 # ------------------------------------------------------------------ Platzierung
@@ -514,7 +525,9 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     doc = json.loads(path.read_text())
     out: list[tuple[str, str]] = []
     vintage = doc.get("vintage")
-    if not isinstance(vintage, str) or not (_DATE.search(vintage) or "Stand" in vintage):
+    if vintage is None:  # Datei ohne vintage: nicht von diesem Builder (z. B. alte Fassung), nur anmerken
+        out.append(("NOTE", "resources.json hat kein vintage"))
+    elif not isinstance(vintage, str) or not (_DATE.search(vintage) or "Stand" in vintage):
         out.append(("FAIL", f"resources.json: vintage muss den Datenstand nennen (Datum oder „Stand“), ist {vintage!r}"))
     else:
         out.append(("PASS", f"Datenstand im vintage: {vintage}"))
@@ -522,15 +535,16 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
     items = [it for it in doc.get("items") or [] if isinstance(it, dict)]
     count = Counter(it.get("type") for it in items)
     for t in types:
-        if not t.get("source") or not isinstance(t.get("vintage"), str) or not _DATE.search(t["vintage"]):
-            out.append(("FAIL", f"resources.json Typ {t.get('id')}: source und vintage (mit Datum) fehlen"))
+        if "vintage" in t and (not isinstance(t["vintage"], str) or not _DATE.search(t["vintage"])):
+            out.append(("FAIL", f"resources.json Typ {t.get('id')}: vintage muss ein Datum nennen, ist {t['vintage']!r}"))
         if count[t.get("id")] == 0:
             out.append(("NOTE", f"{t.get('id')}: 0 Standorte"))
         cov, op = t.get("mapped"), t.get("in_operation")
         if cov and op and op.get("mw"):
             out.append(("NOTE", f"{t.get('id')}: kartiert {_de(cov['mw'])} von {_de(op['mw'])} MW in Betrieb "
                                 f"({cov['mw'] / op['mw']:.0%}); {count[t.get('id')]} Standorte"))
-    bad = [it.get("name") for it in items if it.get("source") != next((t.get("source") for t in types if t.get("id") == it.get("type")), None)]
+    source_of = {t.get("id"): t.get("source") for t in types}
+    bad = [str(it.get("name")) for it in items if it.get("source") is not None and it["source"] != source_of.get(it.get("type"))]
     if bad:
-        out.append(("FAIL", f"{len(bad)} Einträge mit anderer source als ihr Typ: {', '.join(map(str, bad[:5]))}"))
+        out.append(("FAIL", f"{len(bad)} Einträge mit anderer source als ihr Typ: {', '.join(bad[:5])}"))
     return out

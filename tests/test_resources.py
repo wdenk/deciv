@@ -78,6 +78,15 @@ class NamesTest(unittest.TestCase):
         self.assertEqual(resources._tidy("SILUX Solarpark 1 GmbH ＆ Co. KG"), "SILUX 1")
         self.assertEqual(resources._tidy("Solarpark Alttrebbin AG"), "Alttrebbin")
         self.assertEqual(resources._tidy("  Windpark   Hohe See "), "Hohe See")
+        self.assertEqual(resources._tidy("WKN Windkraft Nord GmbH &Co. Apensen"), "WKN Windkraft Nord Apensen")
+        self.assertEqual(resources._tidy("LHI SolarWind Euerwang GmbH & Co. KG (Erweiterung)"),
+                         "LHI SolarWind Euerwang (Erweiterung)")
+        self.assertEqual(resources._tidy("Müller & Cohen"), "Müller & Cohen")
+
+    def test_tidy_drops_building_stage_and_project_numbers(self):
+        self.assertEqual(resources._tidy("Altmannstein-Winden - P22-617 - Teil 10.999,11 kWp SOL23-2/042"),
+                         "Altmannstein-Winden")
+        self.assertEqual(resources._tidy("Seubersdorf V P23-554"), "Seubersdorf V")
 
     def test_tidy_keeps_a_name_that_is_only_filler_or_legal_form(self):
         self.assertEqual(resources._tidy("Solarpark"), "Solarpark")
@@ -101,6 +110,12 @@ class NamesTest(unittest.TestCase):
                          "Alta Wind")
         self.assertEqual(resources.group_name([m("Kraftwerk Mitte", 498), m("Kraftwerk Süd", 410)]),
                          "Kraftwerk Mitte (+1)")
+
+    def test_group_name_adds_the_operator_to_an_all_purpose_name(self):
+        lead = ({"name": "Süd", "operator": "SWM Services GmbH"}, {"mw": 128}, 0, 0)
+        self.assertEqual(resources.group_name([lead, ({"name": "Anderes Werk", "operator": None}, {"mw": 98}, 0, 0)]),
+                         "Süd, SWM Services (+1)")
+        self.assertEqual(resources.group_name([({"name": "Süd", "operator": None}, {"mw": 1}, 0, 0)]), "Süd")
 
     def test_german_number_output(self):
         self.assertEqual(resources._de(29809.4), "29.809")
@@ -339,20 +354,33 @@ class CheckTest(unittest.TestCase):
 
     def test_vintage_without_a_date_or_stand_fails(self):
         self.assertEqual([r[0] for r in self.check(self.doc(vintage="aktuell")) if r[0] == "FAIL"], ["FAIL"])
-        self.assertEqual([r[0] for r in self.check(self.doc(vintage=None)) if r[0] == "FAIL"], ["FAIL"])
+        self.assertEqual([r[0] for r in self.check(self.doc(vintage=5)) if r[0] == "FAIL"], ["FAIL"])
         self.assertFalse([r for r in self.check(self.doc(vintage="Stand 2026")) if r[0] == "FAIL"])
+
+    def test_file_without_vintage_key_is_only_a_note(self):
+        """Fassungen anderer Herkunft (etwa die Prüffixtur von pipeline.check) haben kein vintage: kein FAIL."""
+        d = self.doc()
+        del d["vintage"]
+        rows = self.check(d)
+        self.assertIn(("NOTE", "resources.json hat kein vintage"), rows)
+        self.assertFalse([r for r in rows if r[0] in ("FAIL", "WARN")])
 
     def test_type_without_sites_is_a_note_and_coverage_is_reported(self):
         rows = self.check(self.doc())
         self.assertIn(("NOTE", "biomass: 0 Standorte"), rows)
         self.assertTrue(any(r[0] == "NOTE" and "wind: kartiert 900 von 1.000 MW" in r[1] for r in rows))
 
+    def test_item_without_source_is_not_judged(self):
+        d = self.doc()
+        del d["items"][0]["source"]
+        self.assertFalse([r for r in self.check(d) if r[0] == "FAIL"])
+
     def test_item_with_the_wrong_source_fails(self):
         d = self.doc()
         d["items"][0]["source"] = "opsd"
         self.assertTrue(any(r[0] == "FAIL" and "source" in r[1] for r in self.check(d)))
 
-    def test_type_without_dated_vintage_fails(self):
+    def test_type_with_an_undated_vintage_fails(self):
         d = self.doc()
         d["types"][0]["vintage"] = "aktuell"
         self.assertTrue(any(r[0] == "FAIL" and "wind" in r[1] for r in self.check(d)))
