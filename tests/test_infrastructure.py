@@ -4,8 +4,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from pipeline.build import infrastructure as infra
+from pipeline.core import profile
 from pipeline.core.hexgrid import HexGrid
 
 GRID = HexGrid(10.0, 12, 10)
@@ -57,44 +59,187 @@ class HexLineTest(unittest.TestCase):
 
 
 class RoadsTest(unittest.TestCase):
+    def test_route_names(self):
+        self.assertEqual([infra._route_name(n) for n in ("A7", "A 7", "BAB 7", "B1", "E45", None, "")],
+                         ["A 7", "A 7", "A 7", "B 1", None, None, None])
+        self.assertEqual(sorted(["B 1", "A 10", "A 7", "A 1"], key=infra._route_key), ["A 1", "A 7", "A 10", "B 1"])
+
+    def test_road_class_rule(self):
+        def f(**kw):
+            return {"type": "Road", "name": None, "expressway": 0, "scalerank": 9, **kw}
+
+        self.assertEqual(infra.road_class(f(expressway=1)), 0)
+        self.assertEqual(infra.road_class(f(name="A7")), 0, "Autobahnnummer ohne expressway-Flag")
+        self.assertEqual(infra.road_class(f(name="B3")), 1)
+        self.assertEqual(infra.road_class(f(type="Major Highway")), 1)
+        self.assertEqual(infra.road_class(f(scalerank=infra.MAJOR_MAX_SCALERANK)), 1)
+        self.assertIsNone(infra.road_class(f(scalerank=infra.MAJOR_MAX_SCALERANK + 1)))
+        self.assertIsNone(infra.road_class(f(scalerank=None)))
+
     def test_classes_names_and_land_rules(self):
         owner = [0] * GRID.size
         foreign = GRID.index(9, 5)
         owner[foreign] = -2
         y = centre(GRID.index(0, 5))[1]
         y2 = centre(GRID.index(0, 7))[1]
+        y1 = centre(GRID.index(0, 1))[1]
         ne = {"roads": [
-            {"level": "Interstate", "type": "Major Highway", "name": "80", "expressway": 1, "scalerank": 3,
-             "lines": [[(1.0, y), (190.0, y)]]},
-            {"level": "Federal", "type": "Major Highway", "name": "30", "expressway": 0, "scalerank": 5,
+            {"type": "Major Highway", "name": "A7", "expressway": 1, "scalerank": 3, "lines": [[(1.0, y), (190.0, y)]]},
+            {"type": "Secondary Highway", "name": "B1", "expressway": 0, "scalerank": 5,
              "lines": [[(1.0, y), (60.0, y)], [(1.0, y2), (100.0, y2)]]},
-            {"level": "State", "type": "Secondary Highway", "name": "9", "expressway": 0, "scalerank": 8,
-             "lines": [[(1.0, centre(GRID.index(0, 1))[1]), (150.0, centre(GRID.index(0, 1))[1])]]},
+            {"type": "Road", "name": None, "expressway": 0, "scalerank": 9, "lines": [[(1.0, y1), (150.0, y1)]]},
         ]}
         roads = infra.build_roads(GRID, IdentityProj(), owner, ne)
         pairs = [(a, b) for a, b, *_ in roads]
         self.assertEqual(len(pairs), len(set(pairs)))
+        self.assertEqual({r[2] for r in roads}, {0, 1})
         for a, b, cls, name in roads:
             self.assertLess(a, b)
             self.assertIn(b, GRID.neighbours(a))
-            self.assertNotIn(foreign, (a, b))
-            self.assertEqual(name, {0: "I-80", 1: "US 30"}[cls])
+            self.assertNotIn(foreign, (a, b), "kein Zellende im Ausland")
+            self.assertEqual(name, {0: "A 7", 1: "B 1"}[cls])
         row5 = [r for r in roads if GRID.col_row(r[0])[1] == 5 and GRID.col_row(r[1])[1] == 5]
-        self.assertTrue(row5 and all(r[2] == 0 for r in row5), "Interstate wins over the US route on shared links")
+        self.assertTrue(row5 and all(r[2] == 0 for r in row5), "Autobahn gewinnt gegen die Fernstraße auf geteilten Links")
         self.assertTrue(any(r[2] == 1 for r in roads))
-        self.assertFalse(any(GRID.col_row(r[0])[1] == 1 for r in roads), "low-rank secondary roads are left out")
+        self.assertFalse(any(GRID.col_row(r[0])[1] == 1 for r in roads), "Straßen niedrigen Ranges fehlen")
 
-    def test_route_name_order(self):
-        self.assertEqual(min(["I-295", "I-95", "I-5"], key=infra._route_key), "I-5")
-        self.assertEqual(infra._route_name("Interstate", "I-5"), "I-5")
-        self.assertIsNone(infra._route_name("State", None))
+    def test_rail_stops_at_foreign_land(self):
+        class Foreign:
+            def locate(self, x, _y):
+                return 0 if 80 < x < 110 else -1
+
+        owner = [0] * GRID.size
+        y = centre(GRID.index(0, 4))[1]
+        ne = {"rail": [{"scalerank": 4, "category": 2, "lines": [[(1.0, y), (180.0, y)]]},
+                       {"scalerank": infra.RAIL_MAX_SCALERANK + 1, "category": 2, "lines": [[(1.0, y), (60.0, y)]]}]}
+        rail = infra.build_rail(GRID, IdentityProj(), owner, ne, Foreign())
+        none = type("Nowhere", (), {"locate": lambda self, x, y: -1})()
+        unclipped = infra.build_rail(GRID, IdentityProj(), owner, ne, none)
+        self.assertTrue(rail)
+        self.assertEqual({t for _a, _b, t in rail}, {0}, "Rang 4 ist Stufe 0, Rang über dem Grenzwert fehlt")
+        inside = lambda r: [l for l in r if 85 < centre(l[0])[0] < 105 and 85 < centre(l[1])[0] < 105]
+        self.assertTrue(inside(unclipped))
+        self.assertEqual(inside(rail), [], "im Ausland keine Schiene")
+
+
+class SitesTest(unittest.TestCase):
+    def locator(self, owner=None, cities=None):
+        owner = owner if owner is not None else [0] * GRID.size
+        world = {"owner": owner, "county": [0] * GRID.size, "counties": ["DE111"], "state_abbr": ["BW"]}
+        cities = cities if cities is not None else [{"id": "DE007M", "counties": ["DE111"]}]
+        return infra.Locator(world, GRID, IdentityProj(), cities)
+
+    def test_airport_class(self):
+        cl = profile.DE.airport_classes
+        self.assertEqual([infra.airport_class(p, cl) for p in (60_000_000, 10_000_000, 3_000_000, 500_000, 50_000, 0, None)],
+                         ["L", "L", "M", "S", "N", None, None])
+
+    def test_hubs_match_the_profile_classes(self):
+        self.assertEqual(set(infra.HUBS), {cid for cid, _ in profile.DE.airport_classes})
+
+    def test_german_airport_names(self):
+        for src, want in [("Munich Airport", "Flughafen München"), ("Cologne Bonn Airport", "Flughafen Köln Bonn"),
+                          ("Nuremberg Airport", "Flughafen Nürnberg"), ("Memmingen Allgau Airport", "Flughafen Memmingen Allgäu"),
+                          ("Bodensee Airport Friedrichshafen", "Flughafen Bodensee Friedrichshafen"),
+                          ("Weeze (Niederrhein) Airport", "Flughafen Weeze (Niederrhein)"),
+                          ("Leipzig/Halle Airport", "Flughafen Leipzig/Halle"), ("Hannover", "Hannover")]:
+            self.assertEqual(infra.de_airport_name(src), want)
+        self.assertEqual([infra.de_city(c) for c in ("Köln (Cologne)", "Munich", "Nuremberg", "Greven", None)],
+                         ["Köln", "München", "Nürnberg", "Greven", None])
+
+    def test_ports_without_coordinate_are_listed_not_guessed(self):
+        x, y = centre(GRID.index(4, 4))
+        ports = {"year": 2025, "ports": [
+            {"id": "A", "name": "Groß", "tons": 9e7, "inward": 5e7, "outward": 4e7, "lon": x, "lat": y},
+            {"id": "B", "name": "Ohne Ort", "tons": 5e7, "inward": None, "outward": None, "lon": None, "lat": None},
+            {"id": "C", "name": "Klein", "tons": 0.0, "inward": 0.0, "outward": 0.0, "lon": x + 20, "lat": y},
+        ]}
+        out, unmapped = infra.build_ports(self.locator(), ports)
+        self.assertEqual([(p["id"], p["rank"], p["type"]) for p in out], [("A", 1, "see"), ("C", 3, "see")])
+        self.assertEqual(out[1]["tons"], 0.0, "0 t ist ein Wert, kein fehlender Wert")
+        self.assertEqual(out[0]["cbsa"], "DE007M")
+        self.assertEqual(out[0]["state"], "BW")
+        self.assertEqual(unmapped, [{"id": "B", "name": "Ohne Ort", "tons": 5e7, "rank": 2, "reason": "no_coordinate"}])
+
+    def test_port_on_water_moves_to_land_or_is_unmapped(self):
+        owner = [0] * GRID.size
+        sea = GRID.index(4, 4)
+        owner[sea] = -1
+        ports = {"year": 2025, "ports": [{"id": "A", "name": "Hafen", "tons": 1e6, "inward": None, "outward": None,
+                                          "lon": centre(sea)[0], "lat": centre(sea)[1]}]}
+        out, unmapped = infra.build_ports(self.locator(owner), ports)
+        self.assertEqual(len(out), 1)
+        self.assertGreaterEqual(owner[out[0]["cell"]], 0)
+        self.assertEqual(out[0]["x"], round(centre(sea)[0], 1), "x/y bleiben der wahre Ort")
+        far = [-1] * GRID.size
+        out, unmapped = infra.build_ports(self.locator(far), ports)
+        self.assertEqual((out, [u["reason"] for u in unmapped]), ([], ["no_land_cell"]))
+
+    def test_airports_keep_freight_only_fields_null(self):
+        x, y = centre(GRID.index(4, 4))
+        data = {"year": 2025, "airports": [
+            {"id": "EDDF", "iata": "FRA", "name": "Frankfurt Main Airport", "city": "Frankfurt am Main",
+             "passengers": 63_100_559, "passengers_prev": 61_475_563, "cargo_t": 2026695.1, "lon": x, "lat": y},
+            {"id": "EDXX", "iata": None, "name": "Fracht Airport", "city": None, "passengers": None,
+             "passengers_prev": None, "cargo_t": 12.0, "lon": x + 20, "lat": y},
+            {"id": "EDYY", "iata": None, "name": "Leer Airport", "city": None, "passengers": None,
+             "passengers_prev": None, "cargo_t": None, "lon": x + 40, "lat": y},
+        ]}
+        out, unplaced = infra.build_airports(self.locator(), data, profile.DE.airport_classes)
+        self.assertEqual([a["id"] for a in out], ["EDDF", "EDXX"], "ohne Fluggäste und ohne Fracht: kein Standort")
+        self.assertEqual((out[0]["hub"], out[0]["name"]), ("L", "Flughafen Frankfurt Main"))
+        self.assertEqual((out[1]["hub"], out[1]["passengers"], out[1]["cargo_t"]), (None, None, 12.0))
+        self.assertEqual(unplaced, [])
+
+
+class BuildTest(unittest.TestCase):
+    """build() mit Synthetikdaten: weder echte Interims noch echte web/data-Dateien (F10)."""
+
+    def test_build_writes_the_contract(self):
+        x, y = centre(GRID.index(4, 4))
+        owner = [0] * GRID.size
+        world = {"grid": GRID.to_dict(), "projection": {}, "owner": owner, "county": [0] * GRID.size,
+                 "counties": ["DE111"], "state_abbr": ["BW"]}
+        yy = centre(GRID.index(0, 5))[1]
+        payloads = {
+            "natural_earth_roads": {"vintage": "NE", "data": {"roads": [
+                {"type": "Major Highway", "name": "A7", "expressway": 1, "scalerank": 3, "lines": [[(1.0, yy), (150.0, yy)]]}],
+                "rail": [{"scalerank": 4, "category": 2, "lines": [[(1.0, yy), (150.0, yy)]]}]}},
+            "ports_eu": {"vintage": "P", "data": {"year": 2025, "ports": [
+                {"id": "A", "name": "Hafen", "tons": 1e6, "inward": 1.0, "outward": 2.0, "lon": x, "lat": y},
+                {"id": "B", "name": "Ohne", "tons": 2e6, "inward": None, "outward": None, "lon": None, "lat": None}]}},
+            "airports_eu": {"vintage": "F", "data": {"year": 2025, "airports": [
+                {"id": "EDDM", "iata": "MUC", "name": "Munich Airport", "city": "Munich", "passengers": 43_366_310,
+                 "passengers_prev": 41_535_931, "cargo_t": 340714.7, "lon": x + 20, "lat": y}]}},
+        }
+        written = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "cities.json").write_text(json.dumps([{"id": "DE007M", "counties": ["DE111"]}]))
+            with mock.patch.object(infra, "WEB_DATA", Path(tmp)), \
+                    mock.patch.object(infra, "MapProjection", lambda **_kw: IdentityProj()), \
+                    mock.patch.object(infra, "load_interim", lambda n: world if n == "_world" else
+                                      payloads[n]["data"] if n != "gisco_countries" else {"countries": []}), \
+                    mock.patch.object(infra, "load_interim_payload", lambda n: payloads[n]), \
+                    mock.patch.object(infra, "write_web", lambda name, doc: written.update({name: doc})):
+                infra.build()
+        doc = written["infrastructure.json"]
+        self.assertEqual(doc["sources"], ["natural_earth_roads", "ports_eu", "airports_eu"])
+        self.assertEqual([c["id"] for c in doc["road_classes"]], ["autobahn", "major"])
+        self.assertTrue(doc["roads"] and doc["rail"])
+        self.assertEqual([p["id"] for p in doc["ports"]], ["A"])
+        self.assertEqual(doc["ports"][0]["rank"], 2)
+        self.assertEqual([p["id"] for p in doc["ports_unmapped"]], ["B"])
+        self.assertEqual((doc["airports"][0]["hub"], doc["airports"][0]["name"], doc["airports"][0]["city"]),
+                         ("L", "Flughafen München", "München"))
+        for text in doc["rules"].values():
+            self.assertNotRegex(text, r"Interstate|USACE|FAA|short tons|enplanement")
 
 
 def write_world(web, owner=None):
     owner = owner if owner is not None else [0] * GRID.size
     (web / "world.json").write_text(json.dumps({
-        "grid": GRID.to_dict(), "owner": owner, "counties": [{"geoid": "01001", "name": "A"}]}))
-    (web / "cities.json").write_text(json.dumps([{"id": "10100"}]))
+        "grid": GRID.to_dict(), "owner": owner, "counties": [{"geoid": "DE111", "name": "A"}]}))
+    (web / "cities.json").write_text(json.dumps([{"id": "DE007M"}]))
 
 
 def good_doc():
@@ -103,11 +248,12 @@ def good_doc():
     x, y = centre(a)
     return {
         "version": 1, "vintage": {"roads": "v"}, "sources": ["natural_earth_roads"],
-        "road_classes": infra.ROAD_CLASSES, "rail_tiers": infra.RAIL_TIERS,
-        "roads": [[min(a, b), max(a, b), 0, "I-1"]], "rail": [[min(a, b), max(a, b), 1]],
-        "ports": [{"id": "1", "name": "P", "tons": 5, "domestic": None, "foreign": 0, "imports": None, "exports": None,
-                   "rank": 1, "x": x, "y": y, "cell": a, "county": "01001", "cbsa": "10100"}],
-        "airports": [{"id": "AAA", "hub": "L", "enplanements": 10, "enplanements_prev": None, "cargo_lbs": None,
+        "road_classes": infra.ROAD_CLASSES, "rail_tiers": infra.RAIL_TIERS, "hubs": infra.HUBS,
+        "roads": [[min(a, b), max(a, b), 0, "A 1"]], "rail": [[min(a, b), max(a, b), 1]],
+        "ports": [{"id": "1", "name": "P", "tons": 5, "inward": 3, "outward": None, "rank": 1,
+                   "x": x, "y": y, "cell": a, "county": "DE111", "cbsa": "DE007M"}],
+        "ports_unmapped": [{"id": "2", "name": "Lübeck", "tons": 15_817_000.0, "rank": 2, "reason": "no_coordinate"}],
+        "airports": [{"id": "AAA", "hub": "L", "passengers": 10, "passengers_prev": None, "cargo_t": None,
                       "x": x + 3, "y": y, "cell": a, "county": None, "cbsa": None}],
     }
 
@@ -149,13 +295,32 @@ class CheckTest(unittest.TestCase):
         def missing_key(d):
             del d["airports"]
 
+        def no_unmapped_list(d):
+            del d["ports_unmapped"]
+
+        def unknown_hub(d):
+            d["airports"][0]["hub"] = "X"
+
         owner = [0] * GRID.size
         owner[0] = -1
-        for change in (non_neighbour, dup, water_site, bad_cbsa, missing_key):
+        for change in (non_neighbour, dup, water_site, bad_cbsa, missing_key, no_unmapped_list, unknown_hub):
             doc = good_doc()
             change(doc)
             with self.subTest(change.__name__):
                 self.assertIn("FAIL", self.levels(self.run_check(doc, owner)))
+
+    def test_link_into_foreign_land_fails(self):
+        doc = good_doc()
+        owner = [0] * GRID.size
+        owner[doc["roads"][0][1]] = -2
+        self.assertIn("FAIL", self.levels(self.run_check(doc, owner)))
+
+    def test_unmapped_ports_are_reported_as_note(self):
+        lines = self.run_check(good_doc())
+        notes = [m for lv, m in lines if lv == "NOTE" and "not on the map" in m]
+        self.assertEqual(len(notes), 1, lines)
+        self.assertIn("1 of 2 sea ports", notes[0])
+        self.assertIn("Lübeck 15,8 Mio. t", notes[0])
 
 
 if __name__ == "__main__":

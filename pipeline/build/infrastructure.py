@@ -1,60 +1,83 @@
-"""Tile improvements: Interstates, major highways and railroads rasterised onto hex links, plus ports and airports.
+"""Kartenebenen: Autobahnen, Fernstraßen und Bahnstrecken als Hex-Verbindungen, dazu Seehäfen und Flughäfen.
 
-Lines are never shipped as polylines. Each Natural Earth 1:10m line is sampled every SAMPLE_KM along its length,
-each sample is mapped to its hex, repeats in a row are dropped, a cell whose neighbours on the line already touch is
-dropped (the line only clipped its corner; this keeps a road along a row boundary from zigzagging), and every step between two cells becomes a link
-between neighbouring cells (a step that skips cells is filled with a hex line walk). The browser draws a link as a
-road or rail segment from hex centre to hex centre.
+Linien werden nie als Polylinien ausgeliefert. Jede Natural-Earth-Linie (1:10m) wird alle SAMPLE_KM abgetastet, jede
+Probe auf ihr Hex abgebildet, Wiederholungen entfallen, eine Zelle, deren Vorgänger und Nachfolger schon Nachbarn sind,
+entfällt ebenfalls (die Linie streift nur die Ecke; so zackt eine Straße entlang einer Zeilengrenze nicht), und jeder
+Schritt zwischen zwei Zellen wird zu einer Verbindung zwischen Nachbarzellen (ein Sprung über mehrere Zellen wird mit
+einem Hex-Linienzug aufgefüllt). Der Browser zeichnet eine Verbindung als Straße oder Schiene von Hexmitte zu Hexmitte.
 
-Filtering keeps the map readable: all Interstates; other roads only at scale rank <= MAJOR_MAX_SCALERANK, or
-expressways Natural Earth types as a "Major Highway" or "Beltway"; rail at scale rank <= RAIL_MAX_SCALERANK
-(tier 0 "main line" at <= RAIL_MAIN_SCALERANK). A major-highway link that already carries an Interstate is dropped.
-Rail samples inside Canada or Mexico are dropped (the rail layer has no country field).
+Auswahl (Sichtung der Natural-Earth-Attribute auf deutschem Boden, Bericht P7): Klasse 0 `autobahn` = `expressway == 1`
+oder eine Routennummer „A <n>“; Klasse 1 `major` = übrige Straßen mit Maßstabsrang <= MAJOR_MAX_SCALERANK, Typ
+„Major Highway“ oder Bundesstraßennummer „B <n>“, soweit keine Autobahn dieselben Zellen verbindet. Bahn: Maßstabsrang
+<= RAIL_MAX_SCALERANK (Stufe 0 „Hauptstrecke“ bei <= RAIL_MAIN_SCALERANK). Die europäischen Straßen tragen kein
+Länderfeld; das Ausland scheidet über die Zellen (owner == -2) und bei der Bahn über die Länderflächen aus.
 
-Ports: the USACE principal ports (port-area centroid). Airports: every primary airport (FAA hub class L/M/S/N)
-plus every airport in FAA's all-cargo table. A site's `cell` is the US land cell at its point, or the nearest one
-up to SITE_RINGS hexes away (port areas on rivers and bays); x/y stay the true position.
+Häfen: Seehäfen aus Eurostat mar_go_aa mit Koordinate (UN/LOCODE, sonst Natural Earth); Häfen ohne Koordinate stehen
+mit Umschlag in `ports_unmapped`. Flughäfen: Eurostat-Flughäfen mit Fluggästen oder Fracht. Das `cell` eines Standorts
+ist die Landzelle an seinem Punkt, sonst die nächste bis SITE_RINGS Hexe weiter; x/y bleiben der wahre Ort.
 """
 
 from __future__ import annotations
 
 import json
 import math
+import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from ..core import profile
 from ..core.geo import MapProjection, Shape, ShapeIndex
 from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
+from .cities import city_of_county
 
-REQUIRES = ["_world", "natural_earth_roads", "natural_earth", "usace_ports", "faa_airports", "census_boundaries",
-            "cbsa_delineation", "cities.json"]
+REQUIRES = ["_world", "natural_earth_roads", "gisco_countries", "ports_eu", "airports_eu", "cities.json"]
 PRODUCES = ["infrastructure.json"]
 
 SAMPLE_KM = 4.0
 MAJOR_MAX_SCALERANK = 6
-MAJOR_TYPES = {"Major Highway", "Beltway"}
+MAJOR_TYPES = {"Major Highway"}
 RAIL_MAX_SCALERANK = 7
 RAIL_MAIN_SCALERANK = 5
 SITE_RINGS = 2
-ROAD_CLASSES = [{"id": "interstate", "name": "Interstate"}, {"id": "major", "name": "Major highway"}]
-RAIL_TIERS = [{"id": "main", "name": "Main line"}, {"id": "secondary", "name": "Secondary line"}]
-HUBS = {"L": "Large hub", "M": "Medium hub", "S": "Small hub", "N": "Nonhub primary"}
+ROAD_CLASSES = [{"id": "autobahn", "name": "Autobahn"}, {"id": "major", "name": "Fernstraße"}]
+RAIL_TIERS = [{"id": "main", "name": "Hauptstrecke"}, {"id": "secondary", "name": "Nebenstrecke"}]
+HUBS = {"L": "Großflughafen", "M": "Mittlerer Flughafen", "S": "Kleiner Flughafen", "N": "Regionalflughafen"}
+
+_AC = dict(profile.get().airport_classes)
+
+
+def _n(v: int) -> str:
+    """Deutsche Zahl mit Tausenderpunkten, bei Millionen „10 Mio.“."""
+    return f"{v // 1_000_000} Mio." if v >= 1_000_000 and v % 1_000_000 == 0 else f"{v:,}".replace(",", ".")
+
 
 RULES = {
-    "roads": "Natural Earth 1:10m roads in the US, sampled every 4 km and snapped to hex-centre links. Class 0: every "
-             "Interstate. Class 1: other roads at Natural Earth scale rank "
-             f"{MAJOR_MAX_SCALERANK} or less (its most prominent US and state highways) plus every expressway Natural "
-             "Earth marks as a major highway or beltway, where no Interstate already joins the same two hexes.",
-    "rail": "Natural Earth 1:10m railroads at scale rank 7 or less, sampled every 4 km and snapped to hex-centre links; "
-            f"tier 0 (main line) is scale rank {RAIL_MAIN_SCALERANK} or less. Lines in Canada and Mexico are clipped. "
-            "Natural Earth holds about half of the real US rail network and carries no owner or traffic data.",
-    "ports": "The USACE principal ports by total tonnage (short tons). Each is a port statistical area, placed at the "
-             "area's centroid, so long river ports are approximate.",
-    "airports": "Every primary airport (FAA hub class large, medium, small or nonhub: 10,000+ boardings a year) and "
-                "every airport in FAA's all-cargo table, placed by FAA location id with the NASR airport master.",
+    "roads": "Natural Earth 1:10m Straßen, alle 4 km abgetastet und auf Verbindungen zwischen Hexmittelpunkten "
+             "gelegt, nur auf deutschem Boden. Klasse 0 (Autobahn): alle Linien, die Natural Earth als Schnellstraße "
+             "(expressway) führt, und alle mit einer Autobahnnummer „A <n>“. Klasse 1 (Fernstraße): übrige Straßen "
+             f"vom Maßstabsrang {MAJOR_MAX_SCALERANK} oder niedriger, Hauptstraßen („Major Highway“) und Linien mit "
+             "einer Bundesstraßennummer „B <n>“, wo keine Autobahn dieselben zwei Hexe verbindet. Natural Earth "
+             "enthält nur einen kleinen Teil des Bundesstraßennetzes; die Ebene ist Kartenschmuck, keine Statistik.",
+    "rail": f"Natural Earth 1:10m Eisenbahnen vom Maßstabsrang {RAIL_MAX_SCALERANK} oder niedriger, alle 4 km "
+            f"abgetastet und auf Verbindungen zwischen Hexmittelpunkten gelegt; Stufe 0 (Hauptstrecke) ist Rang "
+            f"{RAIL_MAIN_SCALERANK} oder niedriger. Strecken im Ausland werden abgeschnitten. Die Daten enthalten "
+            "weder Betreiber noch Verkehrsleistung und sind verallgemeinert.",
+    "ports": "Nur Seehäfen aus der Eurostat-Tabelle mar_go_aa (Güterumschlag in metrischen Tonnen); Binnenhäfen wie "
+             "Duisburg fehlen in dieser Fassung. Der Ort stammt aus UN/LOCODE, ersatzweise aus Natural Earth; Häfen "
+             "ohne Koordinate stehen nicht auf der Karte (Liste in ports_unmapped). Der Rang zählt unter allen "
+             "Seehäfen der Tabelle.",
+    "airports": "Alle deutschen Flughäfen der Eurostat-Tabellen avia_paoa (Fluggäste) und avia_gooa (Fracht); der Ort "
+                "kommt von OurAirports über den ICAO-Code. Größenklassen nach Fluggästen im Jahr: "
+                f"Großflughafen ab {_n(_AC['L'])}, mittlerer ab {_n(_AC['M'])}, kleiner ab {_n(_AC['S'])}, "
+                "Regionalflughafen darunter. Die Namen sind aus den englischen Quellnamen übertragen "
+                "(„… Airport“ wird zu „Flughafen …“).",
 }
+
+# Eurostat/OurAirports führen einige deutsche Orte mit englischem Namen. Nur diese Wörter werden ersetzt.
+EXONYMS = {"Cologne": "Köln", "Munich": "München", "Nuremberg": "Nürnberg", "Allgau": "Allgäu"}
+CITY_FIXES = {"Köln (Cologne)": "Köln"}
 
 
 # ------------------------------------------------------------------ hex helpers
@@ -157,34 +180,44 @@ def links_of(grid: HexGrid, run: list[int]) -> list[tuple[int, int]]:
 
 # ------------------------------------------------------------------ roads and rail
 
+_ROUTE = re.compile(r"^(A|B|BAB)\s*(\d+)$", re.IGNORECASE)
 
-def _route_name(level: str | None, name: str | None) -> str | None:
+
+def _route_name(name: str | None) -> str | None:
+    """„A7“, „A 7“, „BAB 7“ → „A 7“; „B1“ → „B 1“; alles andere (auch E-Straßen) → None."""
     if not name:
         return None
-    name = name.strip()
-    if level == "Interstate":
-        return name if name.upper().startswith("I") else f"I-{name}"
-    if level == "Federal":
-        return name if name.upper().startswith("US") else f"US {name}"
-    return name
+    m = _ROUTE.match(name.strip())
+    if not m:
+        return None
+    return f"{'B' if m.group(1).upper() == 'B' else 'A'} {int(m.group(2))}"
 
 
 def _route_key(name: str) -> tuple:
-    digits = "".join(ch for ch in name if ch.isdigit())
-    return (len(digits) or 9, int(digits) if digits else 999, name)
+    """Sortierung der Routennamen: Autobahnen vor Bundesstraßen, dann nach Nummer."""
+    m = re.match(r"^([AB]) (\d+)$", name)
+    return (m.group(1), int(m.group(2)), name) if m else ("Z", 0, name)
+
+
+def road_class(f: dict) -> int | None:
+    """Klasse einer Natural-Earth-Straße: 0 Autobahn, 1 Fernstraße, None = nicht gezeigt."""
+    name = _route_name(f.get("name"))
+    if f.get("expressway") == 1 or (name and name.startswith("A ")):
+        return 0
+    sr = f["scalerank"] if f.get("scalerank") is not None else 99
+    if sr <= MAJOR_MAX_SCALERANK or f.get("type") in MAJOR_TYPES or (name and name.startswith("B ")):
+        return 1
+    return None
 
 
 def build_roads(grid, proj, owner, ne):
     cls_of = defaultdict(lambda: 9)
     names = defaultdict(Counter)
     for f in ne["roads"]:
-        inter = f["level"] == "Interstate"
-        sr = f["scalerank"] if f["scalerank"] is not None else 99
-        major = sr <= MAJOR_MAX_SCALERANK or (f["expressway"] and f["type"] in MAJOR_TYPES)
-        if not (inter or major):
+        cls = road_class(f)
+        if cls is None:
             continue
-        cls = 0 if inter else 1
-        name = _route_name(f["level"], f["name"])
+        name = _route_name(f.get("name"))
         for line in f["lines"]:
             pts = [proj(lon, lat) for lon, lat in line]
             for run in sample_cells(grid, pts):
@@ -192,7 +225,7 @@ def build_roads(grid, proj, owner, ne):
                     if owner[a] < 0 and owner[b] < 0:
                         continue
                     if owner[a] == -2 or owner[b] == -2:
-                        continue  # into Canada or Mexico
+                        continue  # ins Ausland
                     if cls < cls_of[(a, b)]:
                         cls_of[(a, b)] = cls
                         names[(a, b)].clear()
@@ -230,15 +263,13 @@ def build_rail(grid, proj, owner, ne, foreign_idx):
 
 
 class Locator:
-    def __init__(self, world, grid, proj):
+    """Ordnet einen Punkt (lon, lat) einer Landzelle, einem Kreis, einer Stadt (cbsa) und einem Land zu."""
+
+    def __init__(self, world, grid, proj, cities: list[dict]):
         self.grid, self.proj, self.world = grid, proj, world
         self.owner, self.county, self.geoids = world["owner"], world["county"], world["counties"]
-        bounds = load_interim("census_boundaries")["states"]
-        abbr_of = {s["fips"]: s["abbr"] for s in bounds}
-        self.abbrs = [abbr_of.get(f) for f in world["states"]]
-        city_ids = {c["id"] for c in json.loads((WEB_DATA / "cities.json").read_text())}
-        self.cbsa_of = {g: code for code, geoids in load_interim("cbsa_delineation")["counties"].items()
-                        if code in city_ids for g in geoids}
+        self.abbrs = world["state_abbr"]
+        self.cbsa_of = city_of_county(cities)
 
     def land_cell(self, x, y, rings=SITE_RINGS) -> int:
         grid, owner = self.grid, self.owner
@@ -271,31 +302,64 @@ class Locator:
                 "cbsa": self.cbsa_of.get(geoid) if geoid else None, "state": self.abbrs[self.owner[cell]]}
 
 
-def build_ports(loc: Locator, usace: dict) -> list[dict]:
-    out = []
-    for p in usace["ports"]:
-        at = loc.place(p["lon"], p["lat"])
+def build_ports(loc: Locator, ports_eu: dict) -> tuple[list[dict], list[dict]]:
+    """(kartierte Häfen nach Rang, nicht kartierte Häfen nach Umschlag). Der Rang zählt unter allen Seehäfen der
+    Quelle, sodass eine Lücke im Rang einen nicht kartierten Hafen anzeigt. Ein Hafen ohne Koordinate wird nie
+    geschätzt."""
+    ranked = sorted(ports_eu["ports"], key=lambda p: (-(p["tons"] or 0), p["name"]))
+    out, unmapped = [], []
+    for rank, p in enumerate(ranked, start=1):
+        at = loc.place(p.get("lon"), p.get("lat"))
         if at is None:
-            continue  # Alaska, Hawaii, Puerto Rico, Guam ...
-        out.append({"id": p["id"], "name": p["name"], "type": p["type"], "rank": p["rank"], "tons": p["tons"],
-                    "domestic": p["domestic"], "foreign": p["foreign"], "imports": p["imports"],
-                    "exports": p["exports"], "year": usace["year"], **at})
-    return out
+            reason = "no_coordinate" if p.get("lon") is None or p.get("lat") is None else "no_land_cell"
+            unmapped.append({"id": p["id"], "name": p["name"], "tons": p["tons"], "rank": rank, "reason": reason})
+            continue
+        out.append({"id": p["id"], "name": p["name"], "type": "see", "rank": rank, "tons": p["tons"],
+                    "inward": p.get("inward"), "outward": p.get("outward"), "year": ports_eu["year"], **at})
+    return out, unmapped
 
 
-def build_airports(loc: Locator, faa: dict) -> list[dict]:
-    out = []
-    for a in faa["airports"]:
-        if a["hub"] is None and a["cargo_lbs"] is None:
+def airport_class(passengers: int | None, classes: tuple) -> str | None:
+    """Größenklasse nach Fluggästen im Jahr (profile.airport_classes, absteigend); None ohne Fluggäste."""
+    if passengers is None:
+        return None
+    for cid, minimum in classes:
+        if passengers >= minimum:
+            return cid
+    return None
+
+
+def de_airport_name(name: str) -> str:
+    """„Munich Airport“ → „Flughafen München“; „Bodensee Airport Friedrichshafen“ → „Flughafen Bodensee
+    Friedrichshafen“. Nur die Wörter aus EXONYMS werden übersetzt, sonst bleibt der Quellname."""
+    words = [EXONYMS.get(w, w) for w in name.split()]
+    if "Airport" in words:
+        words.remove("Airport")
+        return " ".join(["Flughafen", *words])
+    return " ".join(words)
+
+
+def de_city(city: str | None) -> str | None:
+    if city is None:
+        return None
+    return CITY_FIXES.get(city) or EXONYMS.get(city, city)
+
+
+def build_airports(loc: Locator, airports_eu: dict, classes: tuple) -> tuple[list[dict], list[str]]:
+    out, unplaced = [], []
+    for a in airports_eu["airports"]:
+        if a["passengers"] is None and a["cargo_t"] is None:
             continue
         at = loc.place(a["lon"], a["lat"])
         if at is None:
+            unplaced.append(a["id"])
             continue
-        out.append({"id": a["id"], "name": a["name"], "city": a["city"], "hub": a["hub"],
-                    "enplanements": _int(a["enplanements"]), "enplanements_prev": _int(a["enplanements_prev"]),
-                    "cargo_lbs": _int(a["cargo_lbs"]), "year": faa["year"], **at})
-    out.sort(key=lambda a: -(a["enplanements"] or 0))
-    return out
+        out.append({"id": a["id"], "iata": a["iata"], "name": de_airport_name(a["name"]), "city": de_city(a["city"]),
+                    "hub": airport_class(a["passengers"], classes), "passengers": _int(a["passengers"]),
+                    "passengers_prev": _int(a["passengers_prev"]), "cargo_t": a["cargo_t"],
+                    "year": airports_eu["year"], **at})
+    out.sort(key=lambda a: (-(a["passengers"] or 0), a["id"]))
+    return out, unplaced
 
 
 def _int(v):
@@ -309,23 +373,25 @@ def build() -> None:
     world = load_interim("_world")
     grid, proj, owner = HexGrid(**world["grid"]), MapProjection(**world["projection"]), world["owner"]
     ne = load_interim("natural_earth_roads")
-    foreign = load_interim("natural_earth")["countries"]
+    foreign = load_interim("gisco_countries")["countries"]
     foreign_idx = ShapeIndex([Shape([[proj(lon, lat) for lon, lat in r] for r in c["rings"]]) for c in foreign],
                              cell_km=100)
     roads = build_roads(grid, proj, owner, ne)
     rail = build_rail(grid, proj, owner, ne, foreign_idx)
 
-    loc = Locator(world, grid, proj)
-    usace = load_interim_payload("usace_ports")
-    faa = load_interim_payload("faa_airports")
-    ports = build_ports(loc, usace["data"])
-    airports = build_airports(loc, faa["data"])
+    cities = json.loads((WEB_DATA / "cities.json").read_text())
+    loc = Locator(world, grid, proj, cities)
+    ports_eu = load_interim_payload("ports_eu")
+    airports_eu = load_interim_payload("airports_eu")
+    ports, unmapped = build_ports(loc, ports_eu["data"])
+    airports, unplaced = build_airports(loc, airports_eu["data"], profile.get().airport_classes)
 
     ne_vintage = load_interim_payload("natural_earth_roads")["vintage"]
     doc = {
         "version": 1,
-        "vintage": {"roads": ne_vintage, "rail": ne_vintage, "ports": usace["vintage"], "airports": faa["vintage"]},
-        "sources": ["natural_earth_roads", "usace_ports", "faa_airports"],
+        "vintage": {"roads": ne_vintage, "rail": ne_vintage, "ports": ports_eu["vintage"],
+                    "airports": airports_eu["vintage"]},
+        "sources": ["natural_earth_roads", "ports_eu", "airports_eu"],
         "rules": RULES,
         "road_classes": ROAD_CLASSES,
         "rail_tiers": RAIL_TIERS,
@@ -333,6 +399,7 @@ def build() -> None:
         "roads": roads,
         "rail": rail,
         "ports": ports,
+        "ports_unmapped": unmapped,
         "airports": airports,
     }
     write_web("infrastructure.json", doc)
@@ -340,8 +407,10 @@ def build() -> None:
     rail_cells = {c for a, b, _ in rail for c in (a, b) if owner[c] >= 0}
     land = sum(1 for o in owner if o >= 0)
     n0 = sum(1 for r in roads if r[2] == 0)
-    print(f"    roads: {n0} Interstate + {len(roads) - n0} major links on {len(road_cells)} of {land} land hexes; "
-          f"rail: {len(rail)} links on {len(rail_cells)} hexes; {len(ports)} ports, {len(airports)} airports")
+    print(f"    Straßen: {n0} Autobahn- und {len(roads) - n0} Fernstraßenverbindungen auf {len(road_cells)} von "
+          f"{land} Landhexen; Bahn: {len(rail)} Verbindungen auf {len(rail_cells)} Hexen")
+    print(f"    {len(ports)} Häfen kartiert, {len(unmapped)} nicht kartiert; {len(airports)} Flughäfen"
+          + (f" (nicht platziert: {', '.join(unplaced)})" if unplaced else ""))
 
 
 # ------------------------------------------------------------------ check
@@ -351,13 +420,17 @@ def _neighbours(grid_doc):
     return HexGrid(grid_doc["radius"], grid_doc["cols"], grid_doc["rows"])
 
 
+def _mio(t: float | None) -> str:
+    return "–" if t is None else f"{t / 1e6:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".") + " Mio. t"
+
+
 def check(web_dir: Path) -> list[tuple[str, str]]:
     path = Path(web_dir) / "infrastructure.json"
     if not path.exists():
         return [("NOTE", "infrastructure.json not built (optional; run: build infrastructure --deps)")]
     out = []
     doc = json.loads(path.read_text())
-    for k in ("version", "vintage", "sources", "road_classes", "roads", "rail", "ports", "airports"):
+    for k in ("version", "vintage", "sources", "road_classes", "roads", "rail", "ports", "ports_unmapped", "airports"):
         if k not in doc:
             out.append(("FAIL", f"infrastructure.json lacks '{k}'"))
     if any(lv == "FAIL" for lv, _ in out):
@@ -392,8 +465,10 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             return "order/range"
         if b not in grid.neighbours(a):
             return "not neighbours"
+        if len(owner) == n and (owner[a] == -2 or owner[b] == -2):
+            return "foreign land end"
         if len(owner) == n and owner[a] < 0 and owner[b] < 0:
-            return "no US land end"
+            return "no German land end"
         if not 0 <= c < ncls:
             return "class"
         return None
@@ -416,7 +491,7 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
         for s in doc[key]:
             c = s.get("cell")
             if not isinstance(c, int) or not 0 <= c < n or (len(owner) == n and owner[c] < 0):
-                probs.append(f"{s.get('id')}: cell {c!r} is not US land")
+                probs.append(f"{s.get('id')}: cell {c!r} is not German land")
                 continue
             if any(s.get(k) is not None and not isinstance(s.get(k), (int, float)) for k in num_keys):
                 probs.append(f"{s.get('id')}: non-numeric value")
@@ -433,17 +508,27 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             probs.append("duplicate ids")
         return probs
 
-    for key, nums in (("ports", ("tons", "domestic", "foreign", "imports", "exports", "rank")),
-                      ("airports", ("enplanements", "enplanements_prev", "cargo_lbs"))):
+    hub_ids = set(doc.get("hubs") or {})
+    for key, nums in (("ports", ("tons", "inward", "outward", "rank")),
+                      ("airports", ("passengers", "passengers_prev", "cargo_t"))):
         probs = check_sites(key, nums)
+        if key == "airports":
+            probs += [f"{a.get('id')}: unknown hub class {a.get('hub')!r}" for a in doc[key]
+                      if a.get("hub") is not None and a["hub"] not in hub_ids]
         if probs:
             out.append(("FAIL", f"infrastructure.json {key}: {len(probs)} problems, e.g. {probs[:3]}"))
         else:
             metro = sum(1 for s in doc[key] if s.get("cbsa"))
             out.append(("PASS", f"infrastructure.json {key}: {len(doc[key])} sites, {metro} in a mapped metro"))
     hubs = Counter(a.get("hub") for a in doc["airports"])
-    out.append(("NOTE", "infrastructure.json airports by hub: " + ", ".join(f"{k or 'cargo-only'} {v}" for k, v in
-                                                                         sorted(hubs.items(), key=lambda kv: str(kv[0])))))
+    out.append(("NOTE", "infrastructure.json airports by class: " + ", ".join(f"{k or 'none'} {v}" for k, v in
+                                                                            sorted(hubs.items(), key=lambda kv: str(kv[0])))))
+    unmapped = doc["ports_unmapped"]
+    if unmapped:
+        total = sum(p.get("tons") or 0 for p in unmapped)
+        names = ", ".join(f"{p['name']} {_mio(p.get('tons'))}" for p in sorted(unmapped, key=lambda p: -(p.get("tons") or 0)))
+        out.append(("NOTE", f"infrastructure.json ports: {len(unmapped)} of {len(unmapped) + len(doc['ports'])} sea ports "
+                            f"not on the map (no coordinate, {_mio(total)} together): {names}"))
     size = path.stat().st_size
     if size > 300_000:
         out.append(("WARN", f"infrastructure.json is {size / 1e3:.0f} kB (eager files should stay under ~300 kB)"))
