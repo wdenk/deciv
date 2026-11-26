@@ -674,10 +674,10 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             if l.get("resolution") == "raster_1km" and not isinstance(l.get("coverage"), dict)]
     bad += [f"Linse {l.get('id')}: year muss eine ganze Zahl oder null sein, nicht {l['year']!r}" for l in rows
             if "year" in l and l["year"] is not None and (isinstance(l["year"], bool) or not isinstance(l["year"], int))]
-    out += [("FAIL", m) for m in bad]
-    missing_year = [l.get("id") for l in rows if "year" not in l]
+    missing_year = [l.get("id") for l in rows if "year" not in l]  # Vertrag v3: Pflichtfeld (P10d: FAIL statt NOTE)
     if missing_year:
-        out.append(("NOTE", f"year fehlt (ganze Zahl oder null) bei: {', '.join(map(str, missing_year))}"))
+        bad.append(f"year fehlt (ganze Zahl oder null) bei: {', '.join(map(str, missing_year))}")
+    out += [("FAIL", m) for m in bad]
     if not bad:
         count = Counter(l["resolution"] for l in rows)
         out.append(("PASS", f"{len(rows)} Linsen mit resolution: " + ", ".join(f"{k} ×{n}" for k, n in sorted(count.items()))))

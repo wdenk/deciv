@@ -531,7 +531,7 @@ class BuildP6bTest(unittest.TestCase):
         self.assertEqual([m for lv, m in run({"year": None}) if lv == "FAIL"], [])
         for bad in ("2025", 2025.5, True):
             self.assertTrue(any("year" in m for lv, m in run({"year": bad}) if lv == "FAIL"), bad)
-        self.assertTrue(any("year fehlt" in m for lv, m in run({}) if lv == "NOTE"))
+        self.assertTrue(any("year fehlt" in m for lv, m in run({}) if lv == "FAIL"))  # P10d: Pflichtfeld, früher NOTE
 
 
 if __name__ == "__main__":

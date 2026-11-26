@@ -1017,7 +1017,20 @@ def quality_us_terms(r: Report, docs: dict[str, object]) -> None:
         r.ok(f"leftover US terms: none in the texts of {scanned} files")
 
 
+def _below_threshold_counties(lens: dict, ctx: dict) -> set[int] | None:
+    """County indices (world.json counties) whose value the lens leaves null on purpose: coverage.by_county under
+    coverage.threshold (they are coverage.counties_null). None when the lens has no such coverage."""
+    cov = lens.get("coverage")
+    if not isinstance(cov, dict) or not isinstance(cov.get("by_county"), dict) or not is_num(cov.get("threshold")):
+        return None
+    low = {g for g, v in cov["by_county"].items() if v is None or (is_num(v) and v < cov["threshold"])}
+    return {k for k, c in enumerate(ctx["counties"] or []) if isinstance(c, dict) and c.get("geoid") in low}
+
+
 def quality_lens_nulls(r: Report, ctx: dict, lenses: dict) -> None:
+    """Share of land cells with a null lens value. Nulls in a county below the lens's coverage threshold
+    (coverage.counties_null, by the cell's county in world.json) are intended: above LENS_NULL_WARN they are a NOTE
+    with the numbers; only the other nulls can WARN (P10d). A lens the build skipped has no values and no line."""
     if not ctx["owner"]:
         return
     land = [i for i, o in enumerate(ctx["owner"]) if o >= 0]
@@ -1025,8 +1038,23 @@ def quality_lens_nulls(r: Report, ctx: dict, lenses: dict) -> None:
         vals = lens.get("values") if isinstance(lens, dict) else None
         if not isinstance(vals, list) or len(vals) != ctx["n"] or not land:
             continue
-        share = sum(1 for i in land if vals[i] is None) / len(land)
-        (r.warn if share > LENS_NULL_WARN else r.ok)(f"lens {lens.get('id')}: {share:.1%} of {len(land)} land cells are null (warn above {LENS_NULL_WARN:.0%})")
+        nulls = [i for i in land if vals[i] is None]
+        share = len(nulls) / len(land)
+        head = f"lens {lens.get('id')}: {share:.1%} of {len(land)} land cells are null"
+        low = _below_threshold_counties(lens, ctx)
+        if low is None or ctx["county"] is None:
+            (r.warn if share > LENS_NULL_WARN else r.ok)(f"{head} (warn above {LENS_NULL_WARN:.0%})")
+            continue
+        other = [i for i in nulls if ctx["county"][i] not in low]
+        if len(other) / len(land) > LENS_NULL_WARN:
+            r.warn(f"{head}; {len(other)} of them ({len(other) / len(land):.1%}) not explained by the coverage threshold "
+                   f"(warn above {LENS_NULL_WARN:.0%})")
+        elif share > LENS_NULL_WARN:
+            r.note(f"{head}: " + (f"all {len(nulls)}" if not other else f"{len(nulls) - len(other)} of {len(nulls)}")
+                   + f" in counties below the coverage threshold ({len(low)} counties, coverage.counties_null), "
+                   f"intended; unexplained {len(other) / len(land):.1%} (warn above {LENS_NULL_WARN:.0%})")
+        else:
+            r.ok(f"{head} (warn above {LENS_NULL_WARN:.0%})")
 
 
 # ---------------------------------------------------------------- entry point

@@ -46,10 +46,11 @@ def dataset():
                   **{k: (None if v is None else 1) for k, v in YIELDS.items()}}
     cities = [
         {"id": "DE001MC", "name": "Big", "full": "Big, BW", "states": ["BW"], "metro": True, "capital": True,
-         "x": 1.0, "y": 1.0, "cell": 0, **ECON, "counties": ["DE111"], "footprint": [0, 1],
+         "x": 1.0, "y": 1.0, "cell": 0, "place_source": "geonames", **ECON, "counties": ["DE111"], "footprint": [0, 1],
          "pop_series": {"2020": 990, "2021": 995, "2025": 1020}, "ranks": city_ranks, "peers": ["DE112"]},
         {"id": "DE112", "name": "Small", "full": "Small, BW", "states": ["BW"], "metro": False, "capital": False,
-         "x": 40.0, "y": 40.0, "cell": 4, **ECON, "population": 10, "counties": ["DE112"], "footprint": [3, 4],
+         "x": 40.0, "y": 40.0, "cell": 4, "place_source": "geonames", **ECON, "population": 10, "counties": ["DE112"],
+         "footprint": [3, 4],
          "pop_series": None, "ranks": {k: (None if v is None else (1 if k == "gdp_per_capita" else 2))
                                        for k, v in city_ranks.items()}, "peers": ["DE001MC"]},
     ]
@@ -74,7 +75,7 @@ def dataset():
               "lenses": [{"id": "density", "group": "people", "name": "Bevölkerungsdichte", "icon": "l-people", "emoji": "*",
                           "unit": "Einw. / km²", "format": "float", "scale": "log", "domain": [1, 2000],
                           "ramp": ["#000000", "#ffffff"], "higher_is": "neutral", "source": "nuts_stats", "description": "d",
-                          "resolution": "nuts3", "values": [d0, d0, None, d1, d1, None]}]}
+                          "resolution": "nuts3", "year": 2025, "values": [d0, d0, None, d1, d1, None]}]}
     sources = [{"id": "nuts_stats", "title": "Eurostat", "publisher": "Eurostat", "homepage": "h", "license": "cc-by",
                 "description": "d", "used_for": ["lenses"], "vintage": "2025",
                 "files": [{"file": "a", "url": "u", "retrieved": "t", "sha256": "s", "bytes": 1}]}]
@@ -94,7 +95,8 @@ def dataset():
     county_fields[6].update(resolution="nuts2", note="Wert der NUTS-2-Region")
     counties = {"vintage": "Eurostat 2025", "fields": county_fields, "columns": [f["key"] for f in county_fields],
                 "rows": [["DE111", "Stuttgart, Stadtkreis", "BW", 1000, 100.0, 10.0, 0.12, "DE001MC"],
-                         ["DE112", "Böblingen", "BW", 2000, 50.0, 40.0, None, None]]}
+                         ["DE112", "Böblingen", "BW", 2000, 50.0, 40.0, None, None]],
+                "quality": {g: {"raster_ratio": None, "own_hex": True, "coverage": {}} for g in ("DE111", "DE112")}}
     interim = {
         "_world": {"data": {"counties": ["DE111", "DE112"], "county_samples": [[0] * 7, [0] * 7, [], [1] * 7, [1] * 7, []]}},
         "nuts_stats": {"data": {"nuts_version": 2024, "regions": {
@@ -429,6 +431,53 @@ class CheckTest(unittest.TestCase):
         warns = " | ".join(self.levels(rep, "WARN"))
         self.assertIn("non-land cells: 1", warns)
         self.assertIn("lens density: 25.0%", warns)
+
+    def test_missing_lens_year_fails(self):
+        # P10d: year ist Pflicht (Vertrag v3: ganze Zahl oder null), früher NOTE
+        web, interim = dataset()
+        del web["lenses.json"]["lenses"][0]["year"]
+        rep = self.run_check(web, interim)
+        self.assertTrue(any("year" in m and "density" in m for m in self.levels(rep, "FAIL")), self.levels(rep, "FAIL"))
+        web["lenses.json"]["lenses"][0]["year"] = None  # null ist erlaubt
+        self.assertFalse(self.run_check(web, interim).failed)
+
+    def test_missing_county_quality_fails(self):
+        # P10d: quality ist Pflicht (Vertrag v3), früher NOTE
+        web, interim = dataset()
+        del web["counties.json"]["quality"]
+        rep = self.run_check(web, interim)
+        self.assertTrue(any("quality fehlt" in m for m in self.levels(rep, "FAIL")), self.levels(rep, "FAIL"))
+
+    def test_clean_dataset_has_no_contract_notes(self):
+        rep = self.run_check(*dataset())
+        notes = " | ".join(self.levels(rep, "NOTE"))
+        for text in ("quality fehlt", "year fehlt", "ohne place_source"):
+            self.assertNotIn(text, notes)
+
+    def raster_lens(self, web, by_county, values):
+        lens = web["lenses.json"]["lenses"][0]
+        lens.update(resolution="raster_1km", note="n", values=values,
+                    coverage={"threshold": 0.5, "median": 0.7, "min": 0.2, "max": 0.9, "counties_with_value": 1,
+                              "counties_null": sum(1 for v in by_county.values() if v < 0.5), "by_county": by_county})
+
+    def test_lens_nulls_from_the_coverage_threshold_are_a_note(self):
+        # P10d: Nullen der Kreise unter der Abdeckungsschwelle (coverage.counties_null) sind gewollt: NOTE mit Zahl
+        web, interim = dataset()
+        self.raster_lens(web, {"DE111": 0.2, "DE112": 0.9}, [None, None, None, 5.0, 5.0, None])  # Zellen 0, 1: DE111
+        rep = self.run_check(web, interim)
+        self.assertFalse(any("lens density" in m for m in self.levels(rep, "WARN")), self.levels(rep, "WARN"))
+        notes = [m for m in self.levels(rep, "NOTE") if m.startswith("lens density")]
+        self.assertEqual(len(notes), 1, self.levels(rep, "NOTE"))
+        self.assertIn("50.0% of 4 land cells are null", notes[0])
+        self.assertIn("all 2 in counties below the coverage threshold", notes[0])
+
+    def test_lens_nulls_not_explained_by_the_threshold_warn(self):
+        web, interim = dataset()
+        self.raster_lens(web, {"DE111": 0.2, "DE112": 0.9}, [None, None, None, None, 5.0, None])  # Zelle 3: DE112
+        rep = self.run_check(web, interim)
+        warns = [m for m in self.levels(rep, "WARN") if m.startswith("lens density")]
+        self.assertEqual(len(warns), 1)
+        self.assertIn("1 of them (25.0%) not explained by the coverage threshold", warns[0])
 
     def test_partial_land_share(self):
         """Cells half covered by county samples count half their area."""

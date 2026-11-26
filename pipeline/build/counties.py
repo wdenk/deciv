@@ -253,7 +253,7 @@ def _num(v) -> bool:
 
 def check(web_dir) -> list[tuple[str, str]]:
     """`quality` von counties.json: jede Kennung genau einmal, raster_ratio null oder plausibel, coverage in 0..1 oder
-    null und gleich dem Wert in lenses.json, own_hex boolesch (FAIL); Kreise mit eigenem Hex, deren Zelle im
+    null und gleich dem Wert in lenses.json, own_hex boolesch, quality vorhanden (FAIL); Kreise mit eigenem Hex, deren Zelle im
     Nachbarkreis liegt, als NOTE."""
     from pathlib import Path
 
@@ -264,8 +264,8 @@ def check(web_dir) -> list[tuple[str, str]]:
     doc = json.loads(path.read_text(encoding="utf-8"))
     cols, rows, q = doc.get("columns") or [], doc.get("rows") or [], doc.get("quality")
     geoids = [r[cols.index("geoid")] for r in rows]
-    if q is None:  # Dateien anderer Pakete (Testdaten, ältere Stände) kennen quality nicht: kein Fehler, aber sichtbar
-        return [("NOTE", "counties.json: quality fehlt (Abdeckung, raster_ratio, own_hex je Kreis)")]
+    if q is None:  # Vertrag v3: Pflichtfeld (P10d: FAIL statt NOTE)
+        return [("FAIL", "counties.json: quality fehlt (Abdeckung, raster_ratio, own_hex je Kreis)")]
     if not isinstance(q, dict):
         return [("FAIL", "quality ist kein Objekt (Kennung → Kennzahlen)")]
     bad: list[str] = []

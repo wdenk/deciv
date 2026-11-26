@@ -222,11 +222,13 @@ class QualityCheckTest(unittest.TestCase):
         self.assertEqual(self.fails(out), [])
         self.assertTrue(any(lvl == "PASS" for lvl, _ in out))
 
-    def test_absent_quality_is_a_note_and_a_non_object_fails(self):
+    def test_absent_quality_and_a_non_object_fail(self):
+        # P10d: quality ist Pflicht (Vertrag v3), früher NOTE
         doc = good_doc()
         del doc["quality"]
         out = self.run_check(doc)
-        self.assertEqual((self.fails(out), [l for l, _ in out]), ([], ["NOTE"]))
+        self.assertEqual([l for l, _ in out], ["FAIL"])
+        self.assertIn("quality fehlt", out[0][1])
         doc["quality"] = [1]
         self.assertTrue(self.fails(self.run_check(doc)))
 
