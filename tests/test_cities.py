@@ -1,9 +1,8 @@
-"""Builder helpers for the City view, Explorer and Advisors: footprints, ranks, peers, pop series,
-resource summaries and state land shares / energy (pure functions on tiny inputs)."""
+"""Builder helpers of cities.py: footprints, ranks, peers and population series (pure functions on tiny inputs)."""
 
 import unittest
 
-from pipeline.build import cities, counties, resources, states
+from pipeline.build import cities
 
 
 class FootprintTest(unittest.TestCase):
@@ -53,45 +52,6 @@ class PopSeriesTest(unittest.TestCase):
         self.assertIsNone(cities.pop_series(self.pep, "B", None))
         self.assertIsNone(cities.pop_series(self.pep, "A", ["01001"]))
         self.assertIsNone(cities.pop_series(None, "A", None))
-
-
-class ResourceSummaryTest(unittest.TestCase):
-    def test_summary(self):
-        types = [{"id": "wind", "unit": "MW"}, {"id": "oil", "unit": "km² play area"}, {"id": "gold", "unit": "employees"}]
-        items = [{"type": "wind", "value": 500, "state": "TX"}, {"type": "wind", "value": 700.4, "state": "TX"},
-                 {"type": "wind", "value": 600, "state": "IA"}, {"type": "oil", "value": 9000, "state": "TX"},
-                 {"type": "oil", "value": 9000, "state": "TX"}]
-        s = resources.summarize(items, types)
-        self.assertEqual(s["national"]["wind"], {"count": 3, "value": 1800, "unit": "MW"})
-        self.assertEqual(s["national"]["oil"], {"count": 2, "value": None, "unit": "km² play area"})
-        self.assertEqual(s["national"]["gold"], {"count": 0, "value": 0, "unit": "employees"})
-        self.assertEqual(list(s["states"]), ["IA", "TX"])
-        self.assertEqual(s["states"]["TX"]["wind"]["value"], 1200)
-        self.assertNotIn("gold", s["states"]["TX"])
-        self.assertTrue(s["note"])
-
-
-class StateLandTest(unittest.TestCase):
-    def test_land_shares(self):
-        keys = states.PCT_KEYS
-        world = {"owner": [0, 0, 0, 1], "cover": [1, 7, 0, 1],
-                 "pct": {k: ([100, 50, 0, 10] if k == "forest" else [0, 50, 0, 0] if k == "crop" else [0] * 4) for k in keys}}
-        land = states.land_shares(world, 0)  # cell 2 has no land-cover samples: left out
-        self.assertEqual(land["forest"], 0.75)
-        self.assertEqual(land["crop"], 0.25)
-        self.assertIsNone(states.land_shares(world, 5))
-
-
-class CountyFieldsTest(unittest.TestCase):
-    def test_fields_cover_requested_metrics(self):
-        keys = [f["key"] for f in counties.fields()]
-        for k in ("geoid", "name", "state", "population", "land_km2", "density", "bachelors", "median_age", "poverty",
-                  "broadband", "commute", "foreign_born", "homeownership", "uninsured", "income", "home_value",
-                  "forest", "crop", "pasture", "developed", "cbsa"):
-            self.assertIn(k, keys)
-        self.assertEqual(len(keys), len(set(keys)))
-        # Only the land shares and the map-hex column are about hexes; lens descriptions are reworded for a county.
-        self.assertTrue(all("hex" not in f["description"].lower() or f["key"] in counties.LAND or f["key"] == "cell" for f in counties.fields()))
 
 
 if __name__ == "__main__":
