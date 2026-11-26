@@ -66,7 +66,7 @@ WorldCover-Kacheln (Spalten E000 und E018) in den privaten Cache.
 Bei 100 km und 160 km liegt das Raster bis auf 1,4 km bzw. 1,0 km so wie beim kalibrierten Rand 64 km.
 
 Screenshots (1440 × 900, Startansicht und maximal herausgezoomt): `docs/abnahme/a1/P10c-rand-<m>-start.png`,
-`P10c-rand-<m>-minzoom.png` für m = 8, 12, 12.5, 16, 20. Befund:
+`P10c-rand-<m>-minzoom.png` für m = 8, 12, 12.5, 16, 20 (seit der Korrekturwelle FIX nicht mehr im Arbeitsbaum, nur noch in der Git-Historie). Befund:
 
 - Bei jedem gemessenen Rand bleibt in der Startansicht links und rechts ein senkrechter Übergang von Gelände zu Nebel
   im Fenster. Er wandert mit dem Rand nach außen und wird breiter: bei 64 km etwa bei x ≈ 360 und 1080 px mit

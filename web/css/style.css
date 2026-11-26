@@ -63,9 +63,10 @@ svg.icon { display: inline-block; flex: none; }
 .yield.open { background: linear-gradient(180deg, rgba(90,74,36,.85), rgba(58,47,21,.85)); border-color: var(--gold-bright); }
 .yield.open .caret { opacity: 1; transform: rotate(180deg); border-top-color: var(--gold-bright); }
 .spacer { flex: 1; min-width: 0; }
-/* Der Datenstand ist kurz („Stand 2025“, voller Text im Tooltip) und darf schrumpfen: die Knöpfe rechts bleiben immer sichtbar. */
+/* Der Datenstand ist kurz (voller Text im Tooltip); die Knöpfe rechts bleiben immer sichtbar. */
 .turn { font-family: var(--serif); color: var(--ink-dim); font-size: 13px; white-space: nowrap; flex: none; cursor: help; }
 .turn b { color: var(--gold-bright); }
+.turn-s { display: none; }
 .tb-buttons { display: flex; gap: 6px; flex: none; }
 .btn {
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
@@ -265,6 +266,8 @@ button.chip:hover { background: rgba(201,164,92,.2); }
 .stat-row .sl { display: inline-flex; align-items: center; gap: 6px; }
 .stat-row .sl svg, .stat-row .sl .emoji { color: var(--ink-dim); width: 14px; }
 .stat-row > span:last-child { text-align: right; }
+.stat-row .sl .sl-text { display: flex; flex-direction: column; line-height: 1.25; }
+.stat-row .sl .sl-text .cmp { margin-left: 0; font-size: 10.5px; }
 .stat-row .cmp { font-size: 11px; color: var(--ink-dim); margin-left: 6px; white-space: nowrap; }
 .good { color: #9fd76a !important; } .bad { color: #f08a6a !important; }
 .city-list { display: flex; flex-direction: column; gap: 3px; }
@@ -453,9 +456,12 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 /* ---------- narrower desktops ---------- */
 #topbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 #topbar::-webkit-scrollbar { display: none; }
-/* „Stand 2025“ ist kurz und bleibt von 1001 bis 1440 px lesbar; darunter ist kein Platz mehr (Volltext im Almanach). */
+/* Der Datenstand („Bevölkerung 2025 · Wirtschaft 2023“, Volltext im Tooltip und im Almanach) bleibt von 1001 bis 1440 px
+   lesbar, ohne dass die Kopfzeile überläuft: bis 1440 px in der kurzen Schreibweise („Bev. 2025 · Wirtsch. 2023“), bis
+   1380 px zusätzlich ohne den Schriftzug „Deutschland“ neben dem Emblem; unter 1001 px ist kein Platz mehr. */
 @media (max-width: 1000px) { .turn { display: none; } }
-@media (max-width: 1380px) { .search { min-width: 128px; } }
+@media (max-width: 1440px) { .turn-l { display: none; } .turn-s { display: inline; } }
+@media (max-width: 1380px) { .search { min-width: 128px; } .brand-text { display: none; } }
 @media (max-width: 1200px) {
   #topbar { gap: 12px; }
   .yields { gap: 10px; }

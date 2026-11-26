@@ -1,0 +1,22 @@
+..........................................................................................................s.................................................s....s................................s...............................................................................................................................................s............................................................................................................................................................................................ss.........................................................................................................................................
+----------------------------------------------------------------------
+Ran 666 tests in 2.774s
+
+OK (skipped=7)
+    3 Flughäfen mit Werten 2024, 2 mit OurAirports-Treffer (67 %), ohne Treffer: EDXX
+    3 Häfen mit Umschlag 2024 (0 ohne Wert verworfen), 2 mit Koordinate, 1 ohne
+    2 Häfen mit Umschlag 2024 (1 ohne Wert verworfen), 1 mit Koordinate, 1 ohne
+    Zensus-Raster: 5 Zellen in 0.0 s den Kreisen zugeordnet; 0 Zellen in keinem Kreispolygon (0 Einwohner, 0.00 %)
+    breitband: 3 Kreise auf NUTS 3 abgebildet
+    vgrdl: 3 Kreise auf NUTS 3 abgebildet
+    Zensus-Raster: 5 Zellen in 0.0 s den Kreisen zugeordnet; 0 Zellen in keinem Kreispolygon (0 Einwohner, 0.00 %)
+    breitband: 3 Kreise auf NUTS 3 abgebildet
+    vgrdl: 3 Kreise auf NUTS 3 abgebildet
+    → web/data/states.json (3 kB)
+    2 Länder
+    resources.json nicht gebaut: energy bleibt null
+    → web/data/states.json (2 kB)
+    2 Länder
+    resources.json nicht gebaut: energy bleibt null
+    → web/data/states.json (2 kB)
+    2 Länder

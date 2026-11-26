@@ -126,15 +126,25 @@ def helper_files(module_file: Path, seen: set[Path] | None = None) -> set[Path]:
     return seen
 
 
+CORE_DIR = Path(__file__).parent / "core"
+
+
+def core_files() -> set[Path]:
+    """pipeline/core/*.py. Every builder depends on them (profile thresholds, projection, hex grid, NUTS tables), but they
+    are imported as `from ..core import x`, which the relative-import scan of helper_files does not follow."""
+    return set(CORE_DIR.glob("*.py"))
+
+
 def is_stale(mod: ModuleType) -> bool:
-    """True unless every PRODUCES output exists and is newer than all REQUIRES interims and the code."""
+    """True unless every PRODUCES output exists and is newer than all REQUIRES interims and the code
+    (the builder, its sibling helpers, and pipeline/core/*.py)."""
     outs = [output_path(p) for p in mod.PRODUCES]
     if not outs or not all(p.exists() for p in outs):
         return True
     inputs = [output_path(r) for r in getattr(mod, "REQUIRES", [])]
     if not all(p.exists() for p in inputs):
         return True  # let build() fail with its own clear message
-    inputs += helper_files(Path(mod.__file__))
+    inputs += helper_files(Path(mod.__file__)) | core_files()
     return max((p.stat().st_mtime for p in inputs), default=0) >= min(p.stat().st_mtime for p in outs)
 
 

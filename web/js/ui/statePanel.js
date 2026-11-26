@@ -12,21 +12,26 @@ export function powerText(mw) {
 }
 
 // Kraftwerke aus states.json `energy`: die Anlagen mit veröffentlichter Koordinate im Land (resources.json
-// mapped.by_state; Korrekturrunde 1, nicht mehr nur die Symbole), Kohle/Gas/Öl Stand 2020, Windparks auf See gehören zu
-// keinem Land. Das ist nicht der Kraftwerksbestand des Landes; Überschrift und Hinweis sagen das. Null: kein Abschnitt.
+// mapped.by_state; Korrekturrunde 1, nicht mehr nur die Symbole), Windparks auf See gehören zu keinem Land. Das ist
+// nicht der Kraftwerksbestand des Landes; Überschrift und Hinweis sagen das. Null: kein Abschnitt.
+// Keine Summenzeile: Kohle, Gas und Öl (OPSD) und die übrigen Typen (MaStR) haben verschiedene Stände, ihre Summe wäre
+// eine Zahl ohne Stand (Schlussreview I4). Jede Typzeile nennt stattdessen den Stand ihrer Quelle, gelesen aus dem Typ in
+// resources.json (mapped.vintage, sonst vintage); fehlt er dort, steht keine Angabe.
 export function energyHtml(energy, resources) {
   if (!energy || typeof energy !== "object" || !energy.by_type) return "";
   const rows = Object.entries(energy.by_type).filter(([, v]) => Number.isFinite(v) && v > 0).sort((a, b) => b[1] - a[1]);
   const typeOf = (id) => resources?.typeById?.get(id);
   const body = rows.length
-    ? `<div class="stat-row"><span class="sl">${icon(null, "⚡", { size: 14 })}${esc(t("state.energy.total"))}</span><span><b>${powerText(energy.total)}</b></span></div>${rows
+    ? rows
         .map(([id, v]) => {
           const ty = typeOf(id);
           const n = energy.plants?.[id];
-          return `<div class="stat-row"><span class="sl">${ty ? glyph(ty, 14) : icon(null, "⚡", { size: 14 })}${esc(ty?.name || id)}</span><span><b>${powerText(v)}</b>${
+          const stand = ty?.mapped?.vintage ?? ty?.vintage ?? "";
+          return `<div class="stat-row"><span class="sl">${ty ? glyph(ty, 14) : icon(null, "⚡", { size: 14 })}<span class="sl-text">${esc(ty?.name || id)}${
+            stand ? `<span class="cmp">${esc(stand)}</span>` : ""}</span></span><span><b>${powerText(v)}</b>${
             Number.isFinite(n) ? `<span class="cmp">${esc(t(n === 1 ? "state.energy.plant1" : "state.energy.plants", { n }))}</span>` : ""}</span></div>`;
         })
-        .join("")}`
+        .join("")
     : `<p class="muted">${esc(t("state.energy.none"))}</p>`;
   return `${body}<p class="muted">${esc(t("state.energy.hint"))}</p>`;
 }

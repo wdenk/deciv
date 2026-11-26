@@ -1,6 +1,6 @@
 import { esc, int, popShort, compact } from "../format.js";
 import { t } from "../i18n.js";
-import { formatLensValue } from "./lenses.js";
+import { formatLensValue, resolutionName } from "./lenses.js";
 import { glyph } from "./icon.js";
 import { FOREIGN } from "../world.js";
 
@@ -26,6 +26,17 @@ export const capitalText = (city) =>
 // eines Musters in der Beschreibung; ohne Typ oder vintage "" (der Tooltip nennt dann keine Quelle).
 export const resourceSource = (ty) => ty?.vintage ?? "";
 
+// Linsenzeile im Hex-Tooltip. Bei Linsen, deren Wert nicht für das Feld selbst gilt (NUTS-2-Region, 1-km-Raster auf
+// Kreise gemittelt), steht darunter die Auflösung aus `lens.resolution`: sonst läse sich der Wert der Region wie der des
+// Kreises (Schlussreview I2). Hex- und Kreislinsen tragen keine Zusatzzeile (der Wert gehört zum Feld bzw. zum Kreis davor).
+export function lensTipHtml(lens, value) {
+  let html = `${glyph(lens, 13)} ${esc(lens.name)}: <b>${esc(formatLensValue(lens, value))}</b>`;
+  const key = `tip.lens.${lens.resolution}`;
+  const res = resolutionName(lens);
+  if (res && t(key) !== key) html += `<br><span class="muted">${esc(t(key, { name: res }))}</span>`;
+  return html;
+}
+
 export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   const raw = w.raw;
   const lines = [];
@@ -46,7 +57,7 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   if (o >= 0) {
     const countyName = raw.county[i] >= 0 ? raw.counties[raw.county[i]]?.name : null;
     lines.push(`${countyName ? `${esc(countyName)}, ` : ""}${esc(raw.states[o].name)}`);
-    if (lens) lines.push(`${glyph(lens, 13)} ${esc(lens.name)}: <b>${esc(formatLensValue(lens, lens.values[i]))}</b>`);
+    if (lens) lines.push(lensTipHtml(lens, lens.values[i]));
   } else if (o === FOREIGN) {
     lines.push(`<span class="muted">${esc(t("tip.foreign"))}</span>`);
   }

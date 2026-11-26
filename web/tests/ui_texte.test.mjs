@@ -5,11 +5,12 @@ import core from "../js/i18n/de.js";
 import ui from "../js/i18n/de_ui.js";
 import { t, setTerms } from "../js/i18n.js";
 import { money, yieldValue } from "../js/format.js";
-import { fmtStat, statDefs, buildReport, count3 } from "../js/ui/yieldReport.js";
+import { fmtStat, statDefs, buildReport, count3, economyYears } from "../js/ui/yieldReport.js";
 import { formatLensValue, formatLensTick, lensTexts, resolutionName } from "../js/ui/lenses.js";
-import { cityTipLine, resourceSource } from "../js/ui/tooltip.js";
+import { cityTipLine, resourceSource, lensTipHtml } from "../js/ui/tooltip.js";
 import { powerText, energyHtml } from "../js/ui/statePanel.js";
 import { lensScaleText } from "../js/ui/pedia.js";
+import { standText } from "../js/ui/topbar.js";
 import { svgIcon, hasIcon } from "../js/icons.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, signedPct, cityKind, kindLabel } from "../js/ui/infoPanel.js";
 
@@ -105,7 +106,7 @@ test("Panels: Nullfelder erscheinen als „–“, nie als NaN, $ oder leer", ()
   const city = cities.find((c) => c.id === "DE001MC");
   const html = [
     yieldGrid(nation, city.yields, city.ranks, cities.length, "tip"),
-    amenities(city, nation.nation),
+    amenities({ ...city, unemployment: 0.045 }, nation.nation), // ein Wert da: die vier fehlenden erscheinen als „–“
     industries(city, nation),
     gdpRow(city),
     popLine(city, growthSpan(city, nation.nation)),
@@ -259,29 +260,57 @@ test("Kein sichtbares Dollarzeichen: Wörterbücher, Icon, Ersatz-Emoji", () => 
   }
 });
 
-test("Länderpanel: Energiezeile ehrlich beschriftet, null zeigt nichts", () => {
+test("Länderpanel: Energiezeilen mit Stand ihrer Quelle, keine Summe über gemischte Stände (Schlussreview I4)", () => {
   assert.equal(energyHtml(null, null), "");
   assert.equal(energyHtml(undefined, null), "");
   assert.equal(n(powerText(12345)), "12,3 GW");
   assert.equal(n(powerText(850)), "850 MW");
   assert.equal(powerText(null), "–");
-  const types = new Map([["wind", { name: "Windpark", icon: "r-wind", emoji: "🌬️" }]]);
-  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 0 }, plants: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
-  assert.match(html, /12|3,2 GW/);
+  const types = new Map([
+    ["wind", { name: "Windpark", icon: "r-wind", emoji: "🌬️", vintage: "MaStR, Stand 2026-11-26", mapped: { vintage: "MaStR, Stand 2026-11-26" } }],
+    ["coal_plant", { name: "Kohlekraftwerk", icon: "r-coal_plant", emoji: "🏭", vintage: "OPSD, Stand 2020-10-01", mapped: { vintage: "OPSD, Stand 2020-10-01" } }],
+    ["solar", { name: "Solarenergie", icon: "r-solar", emoji: "☀️" }], // ohne Stand: nichts erfinden
+  ]);
+  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 14400, gas_plant: 0 }, plants: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
   assert.match(html, /Windpark/);
   assert.match(html, /1 Anlage(?!n)/); // Singular bei einer Anlage (Korrekturrunde 1: Anlagen mit Koordinate)
   assert.match(html, /4 Anlagen/);
-  assert.ok(!/coal_plant/.test(html), "Typen mit 0 MW entfallen");
+  assert.ok(!/gas_plant/.test(html), "Typen mit 0 MW entfallen");
+  assert.ok(!/Leistung zusammen/.test(html) && !/3,2 GW|17,6 GW/.test(html), "keine Summenzeile über Stände 2020 und 2026");
+  // Stand je Zeile aus dem Typ (resources.json), nicht aus dem Text
+  const rowOf = (name) => rowOf2(html, name);
+  assert.match(rowOf("Kohlekraftwerk"), /OPSD, Stand 2020-10-01/);
+  assert.ok(!/MaStR/.test(rowOf("Kohlekraftwerk")));
+  assert.match(rowOf("Windpark"), /MaStR, Stand 2026-11-26/);
+  assert.ok(!/Stand/.test(rowOf("Solarenergie")), "Typ ohne Stand: keine erfundene Angabe");
   assert.match(html, /nicht der Kraftwerksbestand des Landes/);
   assert.match(html, /ohne veröffentlichte Koordinate fehlen/);
   assert.match(html, /Windparks auf See gehören zu keinem Land/);
-  assert.match(html, /Stand 2020/);
   assert.ok(!/als Symbol auf der Karte/.test(html), "nicht mehr an die Symbolschwelle gebunden");
+  assert.ok(!/\b20[12]\d\b/.test(t("state.energy.hint")), "kein festes Jahr im Hinweistext");
   assert.equal(t("state.energy.title"), "Kraftwerke mit veröffentlichtem Standort");
   assert.match(n(energyHtml({ unit: "MW", total: 0, by_type: { wind: 0 }, plants: {} }, null)), /Keine Anlage/);
   // echte Daten: Bremen und Baden-Württemberg haben Leistung, auch wo kein Symbol steht
   for (const abbr of ["HB", "BW"]) assert.ok(states.find((x) => x.abbr === abbr).energy.total > 0, abbr);
+  // echte Daten: jede Zeile jedes Landes trägt den Stand ihres Typs aus resources.json
+  const res = json("resources");
+  const typeById = new Map(res.types.map((x) => [x.id, x]));
+  for (const st of states) {
+    if (!st.energy) continue;
+    const h = n(energyHtml(st.energy, { typeById }));
+    assert.ok(!/Leistung zusammen/.test(h), st.abbr);
+    for (const [id, v] of Object.entries(st.energy.by_type)) {
+      if (!(v > 0)) continue;
+      const ty = typeById.get(id);
+      assert.match(rowOf2(h, ty.name), new RegExp(ty.mapped.vintage.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${st.abbr} ${id}`);
+    }
+  }
 });
+
+function rowOf2(h, name) {
+  const r = h.split('<div class="stat-row">').find((x) => x.includes(name)) ?? "";
+  return r.split("</div>")[0];
+}
 
 test("Almanach: Einheit der Skala steht nur einmal", () => {
   const by = Object.fromEntries(lensFile.lenses.map((l) => [l.id, l]));
@@ -300,4 +329,81 @@ test("Jeder Ressourcentyp hat ein eigenes Icon (P10d: Biomasse, Windkraft auf Se
   assert.equal(by.biomass.icon, "r-biomass");
   assert.equal(by.wind_offshore.icon, "r-wind_offshore");
   assert.notEqual(svgIcon("r-wind_offshore"), svgIcon("r-wind"));
+});
+
+test("Kopfzeile: Bevölkerungsjahr und Wirtschaftsjahr stehen beide da, wenn sie sich unterscheiden (Schlussreview I1)", () => {
+  const s = standText(nation);
+  assert.equal(nation.year, 2025);
+  assert.equal(nation.nation.employment_year, 2023);
+  assert.equal(nation.nation.gdp_year, 2023);
+  assert.equal(n(s.short), "Bevölkerung 2025 · Wirtschaft 2023");
+  assert.ok(s.full.includes(nation.vintage), "voller Text nennt den Datenstand aus nation.json");
+  // gleiche Jahre: kurz wie bisher, ein Jahr
+  const gleich = { ...nation, year: 2023 };
+  assert.equal(n(standText(gleich).short), "Stand 2023");
+  // zwei Wirtschaftsjahre (Erwerbstätige, BIP) erscheinen beide
+  const zwei = { ...nation, nation: { ...nation.nation, gdp_year: 2024 } };
+  assert.equal(n(standText(zwei).short), "Bevölkerung 2025 · Wirtschaft 2023/2024");
+  // Jahre fehlen: nichts erfinden
+  const leer = { ...nation, year: null, nation: { ...nation.nation, employment_year: null, gdp_year: null } };
+  assert.equal(standText(leer).short, "");
+  // kurze Schreibweisen (CSS bis 1380 px) und deren Schlüssel; dynamisch gebildet, daher hier geprüft
+  const dict = { ...core, ...ui };
+  for (const k of ["topbar.stand", "topbar.stand.pop", "topbar.stand.econ"]) assert.ok(k in dict && `${k}.short` in dict, k);
+  assert.match(standText(nation).html, /turn-l.*turn-s/);
+});
+
+test("Linsen-Tooltip: NUTS-2- und Raster-Linsen nennen ihre Auflösung unter dem Wert, Hex- und Kreislinsen nicht (Schlussreview I2)", () => {
+  const by = Object.fromEntries(lensFile.lenses.map((l) => [l.id, l]));
+  const plain = (h) => n(h.replace(/<br>/g, " | ").replace(/<[^>]+>/g, ""));
+  assert.match(plain(lensTipHtml(by.unemployment, 0.031)), /Arbeitslosenquote: 3,1 % \| Wert der NUTS-2-Region$/);
+  assert.match(plain(lensTipHtml(by.rent, 7.2)), /\| 1-km-Raster, auf Kreise gemittelt$/);
+  assert.ok(!plain(lensTipHtml(by.density, 123)).includes("|"), "Kreislinse: keine Zusatzzeile");
+  assert.ok(!plain(lensTipHtml(by.forest, 0.4)).includes("|"), "Hex-Linse: keine Zusatzzeile");
+  // jede der 22 Linsen: Zusatzzeile genau dann, wenn die Auflösung nuts2 oder raster_1km ist; auch bei fehlendem Wert
+  for (const l of lensFile.lenses) {
+    const h = lensTipHtml(l, null);
+    assert.equal(h.includes("<br>"), l.resolution === "nuts2" || l.resolution === "raster_1km", l.id);
+    assert.ok(plain(h).includes("keine Daten"), l.id);
+  }
+  const dict = { ...core, ...ui };
+  for (const k of ["nuts2", "raster_1km"]) assert.ok(`tip.lens.${k}` in dict, k);
+});
+
+test("Vorläufige Eurostat-Werte: Ertragsberichte sagen es, Jahr aus nation.json (Schlussreview I5)", () => {
+  const data = { nation, states, cities, lenses: lensFile.lenses };
+  assert.equal(economyYears(nation), "2023");
+  for (const key of ["gold", "food", "production", "science", "culture"]) {
+    const rep = buildReport(key, data);
+    const hit = rep.context.filter((c) => /vorläufig/.test(c));
+    assert.equal(hit.length, 1, key);
+    assert.match(hit[0], /2023/);
+    assert.match(hit[0], /nicht je Wert/);
+  }
+  // Einwohner sind nicht betroffen (Bevölkerung 1.1.2025 ist endgültig)
+  assert.ok(!buildReport("population", data).context.some((c) => /vorläufig/.test(c)));
+  // Jahr kommt aus den Daten, nicht aus dem Text
+  const anders = structuredClone(nation);
+  anders.nation.gdp_year = 2024;
+  assert.match(buildReport("gold", { ...data, nation: anders }).context.join("|"), /2023\/2024/);
+  assert.ok(!/20[12]\d/.test(t("rep.provisional")) && !/20[12]\d/.test(t("pedia.yields.flags")));
+  // Almanach: eigener Absatz zu vorläufigen und unsicheren Werten, auch zu den Arbeitslosenquoten
+  assert.match(t("pedia.yields.flags", { y: "2023" }), /vorläufig/);
+  assert.match(t("pedia.yields.flags", { y: "2023" }), /wenig zuverlässig/);
+  assert.match(t("pedia.lenses.flags"), /wenig zuverlässig/);
+});
+
+test("Panels: ohne Wohlstandswerte keine Leerzeilen „–“, nur der Satz; mit einem Wert alle fünf Zeilen (Schlussreview M1)", () => {
+  const city = cities.find((c) => c.id === "DE001MC");
+  const leer = amenities(city, nation.nation);
+  assert.ok(!leer.includes("stat-row"), "keine fünf Zeilen mit „–“");
+  assert.match(n(leer), /keine Quelle/);
+  // jedes echte Stadt- und Länderpanel: dieselbe Antwort
+  for (const o of [...cities, ...states]) assert.ok(!amenities(o, nation.nation).includes("stat-row"), o.id || o.abbr);
+  // mit einem gefüllten Wert (spätere Quelle) erscheinen die Zeilen; die übrigen fehlenden bleiben „–“, nie 0
+  const mit = n(amenities({ ...city, unemployment: 0.045 }, nation.nation));
+  assert.equal((mit.match(/class="stat-row"/g) || []).length, 5);
+  assert.match(mit, /4,5 %/);
+  assert.ok(!/keine Quelle/.test(mit));
+  assert.equal((mit.match(/<b>–<\/b>/g) || []).length, 4);
 });

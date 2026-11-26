@@ -1,7 +1,7 @@
 import { esc } from "../format.js";
 import { t } from "../i18n.js";
 import { icon, glyph } from "./icon.js";
-import { statDefs, fmtStat } from "./yieldReport.js";
+import { statDefs, fmtStat, economyYears } from "./yieldReport.js";
 
 // Die Bundeswerte sind Knöpfe: jeder öffnet seinen Bericht (ui/yieldReport.js, in main.js verdrahtet).
 export function renderTopbar(nation) {
@@ -21,13 +21,31 @@ export function renderTopbar(nation) {
   if (typeof ResizeObserver === "function") new ResizeObserver(check).observe(el);
   check();
   watchBarOverflow(document.getElementById("topbar"));
-  // Kurz („Stand 2025“): der volle Datenstand steht im Tooltip und im Almanach, damit die Knöpfe rechts nie verdrängt werden.
+  // Kurz („Bevölkerung 2025 · Wirtschaft 2023“): der volle Datenstand steht im Tooltip und im Almanach.
   const turn = document.getElementById("turn");
-  const full = [nation.vintage, nation.gdp_vintage ? t("panel.source.gdp", { v: nation.gdp_vintage }) : ""].filter(Boolean).join("; ");
-  turn.innerHTML = `${esc(t("topbar.stand"))} <b>${esc(nation.year ?? "")}</b>`;
-  turn.title = full;
+  const st = standText(nation);
+  turn.innerHTML = st.html;
+  turn.title = st.full;
   turn.setAttribute("role", "note");
-  turn.setAttribute("aria-label", `${t("topbar.stand.aria")}: ${full}`);
+  turn.setAttribute("aria-label", `${t("topbar.stand.aria")}: ${st.full}`);
+}
+
+// Datenstand der Kopfzeile aus nation.json: Bevölkerung (year) und Wirtschaft (Erwerbstätige und BIP, employment_year
+// und gdp_year) haben bei Eurostat verschiedene Jahre. Ein „Stand 2025“ neben Erträgen von 2023 wäre falsch
+// (Schlussreview I1); sind die Jahre verschieden, stehen beide da. Fehlt ein Jahr, wird keines erfunden.
+export function standText(nation) {
+  const popY = nation.year ?? null;
+  const econY = economyYears(nation);
+  const full = [nation.vintage, nation.gdp_vintage ? t("panel.source.gdp", { v: nation.gdp_vintage }) : ""].filter(Boolean).join("; ");
+  // Je Teil eine lange und eine kurze Schreibweise (CSS wählt nach Breite: .turn-l / .turn-s); die Jahre sind dieselben.
+  const part = (key, y) => ({
+    text: `${t(key)} ${y}`,
+    html: `<span class="turn-l">${esc(t(key))} <b>${esc(y)}</b></span><span class="turn-s">${esc(t(`${key}.short`))} <b>${esc(y)}</b></span>`,
+  });
+  let parts = [];
+  if (popY != null && econY && econY !== String(popY)) parts = [part("topbar.stand.pop", popY), part("topbar.stand.econ", econY)];
+  else if (popY != null || econY) parts = [part("topbar.stand", popY ?? econY)];
+  return { short: parts.map((p) => p.text).join(" · "), html: parts.map((p) => p.html).join(" · "), full };
 }
 
 // Handys scrollen die ganze Leiste seitlich. Die Enden mit mehr Inhalt bekommen .more-l / .more-r, damit CSS sie

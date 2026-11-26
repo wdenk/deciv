@@ -5,6 +5,7 @@ import { fix, nf, t, term } from "../i18n.js";
 import { parseHex, luminance } from "../color.js";
 import { icon, glyph } from "./icon.js";
 import { formatLensValue, lensTexts, resolutionName } from "./lenses.js";
+import { economyYears } from "./yieldReport.js";
 
 // Die Einheit steht nur einmal: bei int/float hängt formatLensValue sie an jeden Wert (dann ohne Einheit formatieren und
 // sie einmal danach nennen), bei eur/years trägt der Wert sie schon (nur der Zusatz wie „je Einwohner“ bleibt).
@@ -63,6 +64,8 @@ export function initPedia(data) {
       <p>${t("pedia.yields.workplace")}</p>
       <h4>${esc(t("pedia.yields.stateonly.title"))}</h4>
       <p>${t("pedia.yields.stateonly", { l1s: esc(term("l1s")) })}</p>
+      <h4>${esc(t("pedia.yields.flags.title"))}</h4>
+      <p>${t("pedia.yields.flags", { y: esc(economyYears(data.nation)) })}</p>
       <h4>${esc(t("pedia.yields.missing.title"))}</h4>
       <p>${t("pedia.yields.missing")}</p>`,
     states: () => `
@@ -97,6 +100,7 @@ export function initPedia(data) {
       <p>${t("pedia.lenses.intro", { vintage: esc(data.lenses.vintage || "") })}</p>
       <p>${t("pedia.lenses.res", { l3s: esc(term("l3s")) })}</p>
       <p>${t("pedia.lenses.legend")}</p>
+      <p>${t("pedia.lenses.flags")}</p>
       ${(data.lenses.groups || [{ id: null, name: "" }]).map((g) => {
         const ls = data.lenses.lenses.filter((l) => !g.id || l.group === g.id);
         if (!ls.length) return "";
