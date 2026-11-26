@@ -783,7 +783,7 @@ async function main() {
     renderMap: renderShareMap,
     lens: state.lens,
     formatValue: (lens, t) => formatLensValue(lens, lensValueAt(lens, t)),
-    selection: state.selectedCity ? { kind: "city", name: state.selectedCity.name }
+    selection: state.selectedCity ? { kind: "city", name: state.selectedCity.name, city: state.selectedCity }
       : state.selectedState != null ? { kind: "state", name: stateName(state.selectedState) } : null,
   });
   const slug = (s) => String(s).toLowerCase().replace(/ß/g, "ss").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");

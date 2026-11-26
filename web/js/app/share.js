@@ -2,6 +2,7 @@
 import { drawIcon, hasIcon } from "../icons.js";
 import { icon } from "../ui/icon.js";
 import { t, term } from "../i18n.js";
+import { kindLabel } from "../ui/infoPanel.js";
 
 // The address printed on shared images. Set it to the published site (e.g. "example.com/euciv"); when left
 // empty, the page's own host and path are used, except on a local dev server, where SITE_FALLBACK is printed.
@@ -55,9 +56,19 @@ function spaced(ctx, px) {
 }
 
 /**
+ * The small caption over the selected place's name: its kind (Metropolregion, Landkreis, Kreisfreie Stadt, the same
+ * words as the panel, ui/infoPanel.js kindLabel), or the word for a state. `sel.city` is the banner's cities.json row;
+ * without it (a place without data) the neutral "Stadt" stands.
+ */
+export function selectionLabel(sel) {
+  if (sel.kind === "state") return term("l1");
+  return sel.city ? kindLabel(sel.city) : t("share.city");
+}
+
+/**
  * Compose the share image.
  * info: {renderMap(canvas, w, h) → bool, lens (lens object or null), formatValue(lens, t) → string,
- *        selection: {kind, name, sub} | null}
+ *        selection: {kind: "city" | "state", name, city?: the banner's cities.json row} | null}
  */
 export function composeImage(info, { height = IMG_H } = {}) {
   const imgH = Math.max(CAPTION_H + 100, Math.round(height)); // a shorter frame serves 1.91:1 social cards
@@ -162,7 +173,7 @@ export function composeImage(info, { height = IMG_H } = {}) {
     ctx.font = `13px ${SANS}`;
     ctx.fillStyle = "#b9ab88";
     spaced(ctx, 2);
-    ctx.fillText((sel.kind === "state" ? term("l1") : t("share.city")).toUpperCase(), rx, cy - 30);
+    ctx.fillText(selectionLabel(sel).toUpperCase(), rx, cy - 30);
     spaced(ctx, 0);
     ctx.font = `bold 24px ${SERIF}`;
     ctx.fillStyle = "#f3e6c4";
