@@ -1,6 +1,6 @@
 # euciv: Deutschland als Strategiekarte (Entwurf, Abschnitt A1)
 
-Stand 2026-11-26. Status: **Entwurf, vom Auftraggeber noch nicht freigegeben.** Arbeitsname „euciv“ (umbenennbar).
+Stand 2026-11-26. Status: **vom Auftraggeber freigegeben am 2026-11-26**; die offenen Fragen aus §12 sind beantwortet. Umsetzungsplan: [`docs/superpowers/plans/2026-11-26-a1/00-uebersicht.md`](../plans/2026-11-26-a1/00-uebersicht.md). Arbeitsname „euciv“ (umbenennbar).
 
 **Kennzeichnung im ganzen Dokument**
 
@@ -667,3 +667,8 @@ Diese Fragen kamen aus dem Builder-Check vom 2026-11-26. Nur der Auftraggeber ka
    - Der Vorschlag ist die BA-Beschäftigtenstatistik. Sie zählt sozialversicherungspflichtig Beschäftigte, also ohne Selbständige und Beamte.
    - Ist diese Basis für die zwei Erträge akzeptabel? Oder sollen Science und Culture für Städte und Kreise in A1 leer bleiben (Länder und Bund aus Eurostat)?
 2. **Kraftwerke ohne Windkraft:** Scheitert der MaStR-Export, enthält der Rückfall (OPSD 2020 + WRI) für Deutschland praktisch keine Windkraft. Soll A1 dann trotzdem mit dieser Kraftwerksebene und offenem Hinweis abgenommen werden, oder wartet A1 auf eine Quelle mit Windkraft?
+
+**Antworten des Auftraggebers, beantwortet am 2026-11-26 [AG]**
+
+1. **Science und Culture:** Die Beschäftigtenstatistik der Bundesagentur für Arbeit wird versucht (M3). Im Almanach und in den Ertragsbeschreibungen wird gekennzeichnet, dass sie nur sozialversicherungspflichtig Beschäftigte zählt. Scheitert der Abruf (Abbruchkriterium M3, §7), bleiben Science und Culture für Städte und Kreise in A1 null; Länder und Bund zeigen dann die Eurostat-Werte nach §6.5 („Rückfall“).
+2. **Kraftwerke:** Scheitert der MaStR-Export (M2), wird A1 trotzdem mit der älteren Kraftwerksebene (OPSD/WRI) abgenommen, mit offenem Hinweis auf die fehlende Windkraft im `vintage` und im `description` des Typs `wind`. Die Windkraft wird nach A1 nachgezogen.
