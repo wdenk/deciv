@@ -16,12 +16,136 @@ from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
 from .cities import nearest_land
-from .lenses import COUNTY_LENSES
 
 REQUIRES = ["_world", "census_gazetteer", "acs_5yr", "cbsa_delineation", "cities.json"]
 PRODUCES = ["counties.json"]
 
-# Output key → lens id (lenses.COUNTY_LENSES); the lens supplies the formula and metadata.
+# Die ACS-Formeln der alten US-Linsen, unverändert aus lenses.py hierher verschoben, weil counties.py sie noch
+# braucht. Bis P6c: dann leitet counties.py seine Spalten aus lenses.LENS_DEFS ab und dieser Block entfällt.
+
+
+def ratio(rec: dict, num: list[str], den: str) -> float | None:
+    """sum(rec[num]) / rec[den], or None if anything is missing or the denominator is 0."""
+    d = rec.get(den)
+    vals = [rec.get(k) for k in num]
+    if not d or any(v is None for v in vals):
+        return None
+    return sum(vals) / d
+
+
+# County lenses: id → (how to compute the county value from ACS 5-year, lens metadata).
+_COUNTY_LENSES = {
+    "income": (
+        lambda r: r.get("B19013_001"),
+        {
+            "group": "prosperity", "name": "Income", "icon": "l-income", "emoji": "💵",
+            "unit": "median household income, $", "format": "usd", "scale": "linear",
+            "higher_is": "good",
+            "ramp": ["#3a1c0b", "#7a4413", "#b8781f", "#e3b23c", "#f6e27f", "#fffbe0"],
+            "description": "Median household income of the counties in each hex, weighted by population "
+            "(ACS B19013, inflation-adjusted to the last survey year).",
+        },
+    ),
+    "home": (
+        lambda r: r.get("B25077_001"),
+        {
+            "group": "prosperity", "name": "Home value", "icon": "l-home", "emoji": "🏠",
+            "unit": "median home value, $", "format": "usd", "scale": "log",
+            "higher_is": "neutral",
+            "ramp": ["#0b2a2e", "#165a5c", "#2f8f83", "#7cc29a", "#d4ecb0", "#ffffe0"],
+            "description": "Median value of owner-occupied homes, weighted by population (ACS B25077).",
+        },
+    ),
+    "poverty": (
+        lambda r: ratio(r, ["B17001_002"], "B17001_001"),
+        {
+            "group": "prosperity", "name": "Poverty", "icon": "l-poverty", "emoji": "🥣",
+            "unit": "share of people below the poverty line", "format": "pct", "scale": "linear",
+            "higher_is": "bad",
+            "ramp": ["#03051a", "#4c1d4b", "#a11a5b", "#e83f3f", "#f69c73", "#faebdd"],
+            "description": "Share of people whose family income in the past 12 months was below the official "
+            "poverty threshold (ACS B17001 line 2 ÷ line 1; universe: people for whom poverty status is "
+            "determined, which excludes e.g. people in dorms and institutions).",
+        },
+    ),
+    "age": (
+        lambda r: r.get("B01002_001"),
+        {
+            "group": "people", "name": "Median age", "icon": "l-age", "emoji": "🎂",
+            "unit": "years", "format": "years", "scale": "linear",
+            "higher_is": "neutral",
+            "ramp": ["#00224e", "#35456c", "#666970", "#948e77", "#c8b866", "#fee838"],
+            "description": "Median age of residents (ACS B01002). A hex mixing several counties shows the "
+            "population-weighted mean of their medians, an approximation of the true median.",
+        },
+    ),
+    "foreign_born": (
+        lambda r: ratio(r, ["B05012_003"], "B05012_001"),
+        {
+            "group": "people", "name": "Born abroad", "icon": "l-foreign-born", "emoji": "🌍",
+            "unit": "share of residents born outside the U.S.", "format": "pct", "scale": "linear",
+            "higher_is": "neutral",
+            "ramp": ["#0b0405", "#382a54", "#395d9c", "#3497a9", "#60ceac", "#def5e5"],
+            "description": "Share of residents who are foreign-born (ACS B05012 line 3 ÷ line 1).",
+        },
+    ),
+    "bachelors": (
+        lambda r: ratio(r, ["B15003_022", "B15003_023", "B15003_024", "B15003_025"], "B15003_001"),
+        {
+            "group": "knowledge", "name": "Degrees", "icon": "l-degrees", "emoji": "🎓",
+            "unit": "adults 25+ with a bachelor's degree or higher", "format": "pct", "scale": "linear",
+            "higher_is": "good",
+            "ramp": ["#08203e", "#0f4c81", "#2a7fc1", "#5fa8e0", "#a6d1f2", "#eaf5ff"],
+            "description": "Share of adults aged 25 and over whose highest degree is a bachelor's, master's, "
+            "professional or doctorate (ACS B15003 lines 22–25 ÷ line 1).",
+        },
+    ),
+    "broadband": (
+        lambda r: ratio(r, ["B28002_004"], "B28002_001"),
+        {
+            "group": "knowledge", "name": "Broadband", "icon": "l-broadband", "emoji": "📡",
+            "unit": "households with a broadband subscription", "format": "pct", "scale": "linear",
+            "higher_is": "good",
+            "ramp": ["#1a0a2e", "#3f1d6b", "#6a3fa0", "#9a72c9", "#c9a9e6", "#f3e8ff"],
+            "description": "Share of households with a broadband internet subscription of any type, "
+            "including cellular data plans (ACS B28002 line 4 ÷ line 1).",
+        },
+    ),
+    "commute": (
+        lambda r: ratio(r, ["B08013_001"], "B08303_001"),
+        {
+            "group": "life", "name": "Commute", "icon": "l-commute", "emoji": "🚗",
+            "unit": "mean minutes to work, one way", "format": "minutes", "scale": "linear",
+            "higher_is": "bad",
+            "ramp": ["#2b0b1e", "#5e1742", "#93275f", "#c84f7c", "#ea8fa8", "#fbd9e1"],
+            "description": "Mean one-way travel time to work of workers 16+ who do not work from home "
+            "(ACS B08013 aggregate minutes ÷ B08303 workers).",
+        },
+    ),
+    "homeownership": (
+        lambda r: ratio(r, ["B25003_002"], "B25003_001"),
+        {
+            "group": "life", "name": "Homeowners", "icon": "l-homeownership", "emoji": "🔑",
+            "unit": "occupied homes lived in by their owner", "format": "pct", "scale": "linear",
+            "higher_is": "neutral",
+            "ramp": ["#1c1a05", "#45410f", "#76701d", "#a8a033", "#d4ce62", "#f8f6c4"],
+            "description": "Homeownership rate: owner-occupied ÷ all occupied housing units (ACS B25003).",
+        },
+    ),
+    "uninsured": (
+        lambda r: ratio(r, ["B27010_017", "B27010_033", "B27010_050", "B27010_066"], "B27010_001"),
+        {
+            "group": "life", "name": "Uninsured", "icon": "l-uninsured", "emoji": "🩺",
+            "unit": "share of people without health insurance", "format": "pct", "scale": "linear",
+            "higher_is": "bad",
+            "ramp": ["#1a0505", "#4a0f0f", "#80201a", "#b8452b", "#e07b54", "#f9c9a8"],
+            "description": "Share of the civilian noninstitutionalized population with no health insurance "
+            "coverage (ACS B27010, the four 'no coverage' lines across age groups ÷ line 1).",
+        },
+    ),
+}
+
+# Output key → lens id (_COUNTY_LENSES); the lens supplies the formula and metadata.
 METRICS = {
     "income": "income", "home_value": "home", "poverty": "poverty", "median_age": "age",
     "foreign_born": "foreign_born", "bachelors": "bachelors", "broadband": "broadband",
@@ -59,7 +183,7 @@ def fields() -> list[dict]:
                "Residents per km² of land: ACS population ÷ Gazetteer land area."),
     ]
     for key, lid in METRICS.items():
-        meta = COUNTY_LENSES[lid][1]
+        meta = _COUNTY_LENSES[lid][1]
         out.append(_field(key, meta["name"], meta["format"], meta["unit"], meta["higher_is"], "acs_5yr",
                           _county_text(meta["description"])))
     for key, (_, label, desc) in LAND.items():
@@ -130,7 +254,7 @@ def build() -> None:
             "population": round(pop) if pop is not None else None,
             "land_km2": round(area, 1) if area else None,
             "density": round(pop / area, 1) if pop is not None and area else None,
-            **{key: _round(COUNTY_LENSES[lid][0](rec), fmt[key]) if pop is not None else None for key, lid in METRICS.items()},
+            **{key: _round(_COUNTY_LENSES[lid][0](rec), fmt[key]) if pop is not None else None for key, lid in METRICS.items()},
             **{key: (round(land_sum[k][key] / land_n[k] / 100, 4) if land_n[k] else None) for key in LAND},
             "cbsa": cbsa_of.get(geoid),
             "cell": rep_cell(geoid, g),

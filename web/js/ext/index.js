@@ -3,9 +3,18 @@
 // console.info and skipped, so an extension can be left out without breaking the app. A failing install() is logged
 // as an error and does not stop the others. Modules are fetched in parallel and installed in list order.
 // layers/: static map layers (roads, rail, ports, forts, wonders, trade routes) and their toggles.
+// A module named in world.json `profile.disabled` is not even requested (folder name = module name).
+import { isDisabled } from "../world.js";
+
 const MODULES = ["./cityView/index.js", "./advisors/index.js", "./layers/index.js"];
 
+/** The specs whose module the profile has not switched off. */
+export function activeModules(list, w) {
+  return list.filter((spec) => !isDisabled(w, /^\.\/([^/]+)\//.exec(spec)?.[1]));
+}
+
 export async function installExtensions(app, list = MODULES) {
+  list = activeModules(list, app.w);
   const loads = list.map((spec) => import(spec).then((m) => ({ m }), (err) => ({ err })));
   const installed = [];
   for (let k = 0; k < list.length; k++) {
