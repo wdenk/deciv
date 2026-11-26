@@ -73,6 +73,11 @@ EXPECTED_CODES: dict[str, str] = {
     "2403": "Geothermie",
     "1537": "Pumpspeicher",
     "524": "Batterie",
+    "2407": "Steinkohle",
+    "2408": "Braunkohle",
+    "2409": "Mineralölprodukte",
+    "2410": "Erdgas",
+    "2494": "Kernenergie",
 }
 IN_OPERATION = "35"
 GERMANY = "84"
@@ -88,7 +93,22 @@ GROUPS = (
     "EinheitenStromSpeicher",
     "EinheitenGeothermieGrubengasDruckentspannung",
 )
+# Nur für die Statistik `stats.in_operation` gelesen, nie als Anlagen: Kohle, Gas und Öl haben im Export ab 50 MW
+# keine Koordinaten (Anlagen dafür: Quelle `opsd`), Kernkraft hat keine Einheit in Betrieb.
+STATS_ONLY_GROUPS = ("EinheitenVerbrennung", "EinheitenKernkraft")
+STATS_ONLY_CARRIER: dict[str, str] = {
+    "2407": "coal_hard", "2408": "coal_lignite", "2410": "gas", "2411": "gas", "2409": "oil",
+    "2494": "nuclear", "2412": "other", "2413": "other", "3030": "other",  # Abfall, Wärme, Wasserstoff
+}
+NOT_MAPPED_STATS_ONLY = "nicht kartiert (Koordinaten fehlen im Export, Anlagen siehe Quelle opsd)"
 CATALOG_FILE = "Katalogwerte.xml"
+
+COVERAGE_NOTE = (
+    "Die Karte zeigt nur Anlagen mit veröffentlichter Koordinate und ab 1 MW je Lokation; die Summen der kartierten "
+    "Anlagen (Anlagenliste, stats.mw_by_category, stats.mapped) sind nicht die installierte Gesamtleistung. Die "
+    "Bundessummen aller Einheiten in Betrieb stehen in stats.in_operation, der nicht kartierte Rest mit Gründen in "
+    "stats.not_mapped."
+)
 
 MIN_PLANT_MW = 1.0
 # Plausibles Fenster für Deutschland samt Ausschließlicher Wirtschaftszone (Nord- und Ostsee).
@@ -214,7 +234,9 @@ class Mastr(Source):
         "(Lokationen) zusammengefasst, mit Nettonennleistung je Energieträger. Datenstand ist das Datum des "
         "geladenen Exports (Erstlauf: 2026-11-26). Kohle, Gas und Öl fehlen hier: der Export führt für Anlagen "
         "ab 50 MW keine Koordinaten (siehe Quelle OPSD). Kernkraft: keine Einheit in Betrieb. Kleinanlagen "
-        "ohne Koordinate und Lokationen unter 1 MW sind nicht enthalten; Betreibernamen werden nicht gelesen.",
+        "ohne Koordinate und Lokationen unter 1 MW sind nicht enthalten. " + COVERAGE_NOTE + " Das Feld operator "
+        "ist bei dieser Quelle immer leer: Betreiberangaben sind bei Kleinanlagen Namen von Privatpersonen und "
+        "werden deshalb nicht gelesen.",
         used_for=["Kraftwerke auf der Karte: Wind (an Land und auf See), Solar, Wasser, Pumpspeicher, Batterie, "
                   "Biomasse, Geothermie"],
     )
@@ -265,7 +287,7 @@ class Mastr(Source):
         zip_path = exports[-1]
         stand = export_stand(zip_path.name)
         locs: dict[str, dict] = {}
-        stats = {"units_read": 0, "dropped": {}, "brutto_fallback_units": 0, "units_kept": {}}
+        stats = {"units_read": 0, "dropped": {}, "brutto_fallback_units": 0, "in_operation": {}, "not_mapped": {}}
         drop = stats["dropped"]
 
         def dropped(reason: str) -> None:
@@ -274,7 +296,7 @@ class Mastr(Source):
         with zipfile.ZipFile(zip_path) as z:
             self._check_catalog(z)
             names = z.namelist()
-            for group in GROUPS:
+            for group in GROUPS + STATS_ONLY_GROUPS:
                 members = group_members(names, group)
                 if not members:
                     raise ValueError(f"{zip_path.name}: keine Datei der Gruppe {group} (Export umgebaut?)")
@@ -282,27 +304,31 @@ class Mastr(Source):
                     with z.open(member) as f:
                         for u in iter_records(f):
                             stats["units_read"] += 1
-                            self._add_unit(u, locs, stats, dropped)
+                            self._add_unit(u, locs, stats, dropped, group in STATS_ONLY_GROUPS)
 
         plants = []
-        mw_by_cat: dict[str, float] = {}
-        plants_by_cat: dict[str, int] = {}
+        mapped: dict[str, dict] = {}
         for loc, a in locs.items():
             total = sum(v["mw"] for v in a["fuels"].values())
             if total < MIN_PLANT_MW:
                 dropped("Lokationen unter 1 MW (Anzahl Lokationen)")
+                for cat, v in a["fuels"].items():
+                    _reject(stats, cat, "Lokation unter 1 MW", v["mw"], v["units"], locations=1)
                 continue
+            for cat, v in a["fuels"].items():
+                m = mapped.setdefault(cat, {"units": 0, "mw": 0.0, "plants": 0})
+                m["units"] += v["units"]
+                m["mw"] += v["mw"]
+                m["plants"] += 1
             fuels = {
                 cat: {"mw": round(v["mw"], 3), "units": v["units"],
                       "years": [v["y0"], v["y1"]] if v["y0"] is not None else None}
                 for cat, v in sorted(a["fuels"].items(), key=lambda kv: (-kv[1]["mw"], kv[0]))
             }
-            for cat, v in fuels.items():
-                mw_by_cat[cat] = mw_by_cat.get(cat, 0.0) + v["mw"]
-                plants_by_cat[cat] = plants_by_cat.get(cat, 0) + 1
             plants.append({
                 "id": loc,
                 "name": a["name"],
+                # Immer null: Betreiberangaben sind bei Kleinanlagen Namen von Privatpersonen (Quelle liest sie nicht).
                 "operator": None,
                 "lon": round(a["lon"] / a["n"], 6),
                 "lat": round(a["lat"] / a["n"], 6),
@@ -311,13 +337,27 @@ class Mastr(Source):
                 "source": "mastr",
             })
         plants.sort(key=lambda p: (-sum(v["mw"] for v in p["fuels"].values()), p["id"]))
+
+        # Abdeckung: je Kategorie in_operation = kartiert + not_mapped (Selbstprüfung vor dem Runden)
+        for cat, inop in stats["in_operation"].items():
+            nm = stats["not_mapped"].get(cat, {"units": 0, "mw": 0.0})
+            mp = mapped.get(cat, {"units": 0, "mw": 0.0})
+            if inop["units"] != mp["units"] + nm["units"] or abs(inop["mw"] - mp["mw"] - nm["mw"]) > 1e-6 * max(1.0, inop["mw"]):
+                raise ValueError(f"Abdeckung {cat}: in Betrieb {inop} != kartiert {mp} + nicht kartiert {nm}")
+        for cat in mapped:
+            if cat not in stats["in_operation"]:
+                raise ValueError(f"Abdeckung {cat}: kartiert, aber nicht in Betrieb gezählt")
+        stats["in_operation"] = _rounded(stats["in_operation"])
+        stats["not_mapped"] = _rounded(stats["not_mapped"])
+        stats["mapped"] = _rounded(mapped)
         stats["plants"] = len(plants)
-        stats["plants_by_category"] = dict(sorted(plants_by_cat.items()))
-        stats["mw_by_category"] = {c: round(v, 1) for c, v in sorted(mw_by_cat.items())}
+        stats["plants_by_category"] = {c: m["plants"] for c, m in sorted(mapped.items())}
+        stats["mw_by_category"] = {c: round(m["mw"], 1) for c, m in sorted(mapped.items())}
         return {
             "stand": stand,
             "mw_basis": "netto",
             "source": "mastr",
+            "coverage_note": COVERAGE_NOTE,
             "plants": plants,
             "stats": stats,
             "vintage": f"MaStR-Gesamtdatenexport, Stand {stand}; Kohle, Gas und Öl nicht enthalten (siehe OPSD)",
@@ -325,37 +365,54 @@ class Mastr(Source):
         }
 
     @staticmethod
-    def _add_unit(u: dict, locs: dict, stats: dict, dropped) -> None:
+    def _add_unit(u: dict, locs: dict, stats: dict, dropped, stats_only: bool = False) -> None:
         if u.get("EinheitBetriebsstatus") != IN_OPERATION:
             return  # in Planung, vorübergehend oder endgültig stillgelegt: keine Zählung, kein Verwerfen
         if u.get("Land") != GERMANY:
             dropped("Ausland")
             return
+        code = u.get("Energietraeger", "")
+        carrier = None if stats_only else ENERGIETRAEGER.get(code)
+        if stats_only:
+            cat = STATS_ONLY_CARRIER.get(code, "other")
+        elif carrier is None:
+            cat = "other"
+        else:
+            cat = STORAGE_TECHNOLOGIE.get(u.get("Technologie", ""), "other") if carrier == "storage" else carrier
+        kw = dot_number(u.get("Nettonennleistung"))
+        fallback = False
+        if kw is None:
+            kw = dot_number(u.get("Bruttoleistung"))
+            fallback = kw is not None
+        mw = kw / 1000.0 if kw is not None and kw > 0 else 0.0  # der Export führt kW
+        _tally(stats["in_operation"], cat, mw)  # Bundessumme: unabhängig von Koordinate und Mindestgröße
+        if stats_only:
+            _reject(stats, cat, NOT_MAPPED_STATS_ONLY, mw)
+            return
+        if carrier is None:
+            dropped("Energieträger nicht abgebildet")
+            _reject(stats, cat, "Energieträger nicht abgebildet", mw)
+            return
+        if mw <= 0:
+            dropped("ohne Leistung")
+            _reject(stats, cat, "ohne Leistung", mw)
+            return
         lon, lat = dot_number(u.get("Laengengrad")), dot_number(u.get("Breitengrad"))
         if lon is None or lat is None:
             dropped("ohne Koordinate")
+            _reject(stats, cat, "ohne Koordinate", mw)
             return
         if not (LON_RANGE[0] <= lon <= LON_RANGE[1] and LAT_RANGE[0] <= lat <= LAT_RANGE[1]):
             dropped("Koordinate außerhalb Deutschlands")
+            _reject(stats, cat, "fehlerhafte Koordinate (außerhalb Deutschlands)", mw)
             return
-        carrier = ENERGIETRAEGER.get(u.get("Energietraeger", ""))
-        if carrier is None:
-            dropped("Energieträger nicht abgebildet")
-            return
-        cat = STORAGE_TECHNOLOGIE.get(u.get("Technologie", ""), "other") if carrier == "storage" else carrier
-        kw = dot_number(u.get("Nettonennleistung"))
-        if kw is None:
-            kw = dot_number(u.get("Bruttoleistung"))
-            if kw is not None:
-                stats["brutto_fallback_units"] += 1
-        if kw is None or kw <= 0:
-            dropped("ohne Leistung")
-            return
-        mw = kw / 1000.0  # der Export führt kW
         key = u.get("LokationMaStRNummer") or u.get("EinheitMastrNummer")
         if not key:
             dropped("ohne Lokation und Nummer")
+            _reject(stats, cat, "ohne Lokation und Nummer", mw)
             return
+        if fallback:
+            stats["brutto_fallback_units"] += 1
         a = locs.get(key)
         if a is None:
             a = locs[key] = {"lon": 0.0, "lat": 0.0, "n": 0, "fuels": {}, "offshore": False, "best": -1.0, "name": ""}
@@ -373,7 +430,31 @@ class Mastr(Source):
         if y is not None:
             f["y0"] = y if f["y0"] is None else min(f["y0"], y)
             f["y1"] = y if f["y1"] is None else max(f["y1"], y)
-        stats["units_kept"][cat] = stats["units_kept"].get(cat, 0) + 1
         if mw > a["best"]:  # Name der größten Einheit der Lokation
             a["best"] = mw
             a["name"] = u.get("NameWindpark") or u.get("NameStromerzeugungseinheit") or u.get("Ort") or ""
+
+
+def _tally(table: dict, cat: str, mw: float, units: int = 1) -> None:
+    t = table.setdefault(cat, {"units": 0, "mw": 0.0})
+    t["units"] += units
+    t["mw"] += mw
+
+
+def _reject(stats: dict, cat: str, reason: str, mw: float, units: int = 1, locations: int = 0) -> None:
+    """Einheiten in Betrieb, die nicht im Interim stehen: je Kategorie und Grund (Einheiten und MW)."""
+    table = stats["not_mapped"]
+    _tally(table, cat, mw, units)
+    r = table[cat].setdefault("reason", {}).setdefault(reason, {"units": 0, "mw": 0.0})
+    r["units"] += units
+    r["mw"] += mw
+    if locations:
+        r["locations"] = r.get("locations", 0) + locations
+
+
+def _rounded(table: dict) -> dict:
+    """Tabelle mit mw auf 3 Stellen gerundet, Kategorien sortiert (rekursiv über „reason“)."""
+    def fix(v):
+        out = {k: (round(x, 3) if k == "mw" else (fix(x) if isinstance(x, dict) else x)) for k, x in v.items()}
+        return out
+    return {cat: fix(v) for cat, v in sorted(table.items())}

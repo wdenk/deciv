@@ -11,6 +11,7 @@ import unittest
 import zipfile
 from pathlib import Path
 from unittest import mock
+from xml.parsers.expat import ExpatError
 
 from pipeline.core.fetch import OfflineError, UnexpectedContentError
 from pipeline.core.source import Source
@@ -129,13 +130,13 @@ class MastrTest(unittest.TestCase):
 
     def test_dropped_units_and_reasons(self):
         dropped = self.d["stats"]["dropped"]
-        self.assertEqual(dropped["Ausland"], 3)  # Österreich (Wind, Speicher), Schweiz (Wasser)
+        self.assertEqual(dropped["Ausland"], 4)  # Österreich (Wind, Speicher, Gas), Schweiz (Wasser)
         self.assertEqual(dropped["ohne Koordinate"], 3)  # Wind D01, Solar Dach, Heimspeicher
         self.assertEqual(dropped["Koordinate außerhalb Deutschlands"], 1)  # vertauschte Breite/Länge
         self.assertEqual(dropped["Lokationen unter 1 MW (Anzahl Lokationen)"], 2)  # Kleinstanlage 0,4 MW, Freifläche 30 kW
         for gone in ("C01", "D01", "E01", "F01", "G01", "I01", "T01", "U01", "R01", "X01", "Y01"):
             self.assertNotIn(f"SEL000000000{gone}", self.by_id)  # stillgelegt, in Planung, Ausland, zu klein, ohne Koordinate
-        self.assertEqual(self.d["stats"]["units_read"], 24)
+        self.assertEqual(self.d["stats"]["units_read"], 31)  # 24 kartierbare + 6 Verbrennung + 1 Kernkraft
 
     def test_no_coal_gas_oil_and_no_nuclear(self):
         # Verbrennung (Braunkohleblock mit Koordinate) und Kernkraft (synthetisch „in Betrieb“) werden nicht gelesen
@@ -158,6 +159,54 @@ class MastrTest(unittest.TestCase):
         self.assertEqual(s["plants"], 10)
         self.assertEqual(s["mw_by_category"]["pumped_storage"], 120.0)
         self.assertEqual(s["plants_by_category"]["wind"], 3)  # A01, B01, H01
+
+    def test_coverage_in_operation_equals_mapped_plus_not_mapped(self):
+        s = self.d["stats"]
+        self.assertEqual(set(s["mapped"]) - set(s["in_operation"]), set())
+        self.assertEqual(self.d["coverage_note"], mastr_mod.COVERAGE_NOTE)
+        for cat, inop in s["in_operation"].items():
+            mp = s["mapped"].get(cat, {"units": 0, "mw": 0.0})
+            nm = s["not_mapped"].get(cat, {"units": 0, "mw": 0.0, "reason": {}})
+            self.assertEqual(inop["units"], mp["units"] + nm["units"], cat)
+            self.assertAlmostEqual(inop["mw"], mp["mw"] + nm["mw"], places=2, msg=cat)
+            self.assertEqual(sum(r["units"] for r in nm.get("reason", {}).values()), nm["units"], cat)
+            self.assertAlmostEqual(sum(r["mw"] for r in nm.get("reason", {}).values()), nm["mw"], places=2, msg=cat)
+
+    def test_in_operation_is_the_national_sum_regardless_of_coordinates(self):
+        inop = self.d["stats"]["in_operation"]
+        self.assertEqual(inop["wind"], {"units": 7, "mw": 27.4})  # Stillgelegt, in Planung und Ausland zählen nicht
+        self.assertEqual(inop["solar"], {"units": 4, "mw": 1.289})  # auch Dachanlage ohne Koordinate und Kleinfläche
+        self.assertEqual(inop["battery"], {"units": 3, "mw": 22.008})
+        self.assertEqual(inop["hydro"], {"units": 1, "mw": 12.0})  # Schweizer Anlage zählt nicht
+        # nicht kartierte Kategorien (Quelle opsd): getrennt nach Stein- und Braunkohle, nur Statistik
+        self.assertEqual(inop["coal_lignite"], {"units": 1, "mw": 294.0})
+        self.assertEqual(inop["coal_hard"], {"units": 1, "mw": 500.0})  # nur Bruttoleistung vorhanden
+        self.assertEqual(inop["gas"], {"units": 1, "mw": 2.0})  # Wien und stillgelegte Einheit zählen nicht
+        self.assertEqual(inop["oil"], {"units": 1, "mw": 0.8})
+        self.assertEqual(inop["nuclear"], {"units": 1, "mw": 1360.0})  # synthetisch „in Betrieb“; echt 0
+        for cat in ("coal_lignite", "coal_hard", "gas", "oil", "nuclear"):
+            self.assertNotIn(cat, self.d["stats"]["mapped"])
+            self.assertIn(cat, self.d["stats"]["not_mapped"])
+
+    def test_not_mapped_reasons_split_units_mw_and_locations(self):
+        nm = self.d["stats"]["not_mapped"]
+        self.assertEqual(nm["wind"], {"units": 3, "mw": 6.4, "reason": {
+            "ohne Koordinate": {"units": 1, "mw": 3.0},
+            "fehlerhafte Koordinate (außerhalb Deutschlands)": {"units": 1, "mw": 3.0},
+            "Lokation unter 1 MW": {"units": 1, "mw": 0.4, "locations": 1}}})
+        self.assertEqual(nm["solar"]["reason"], {
+            "ohne Koordinate": {"units": 1, "mw": 0.009},
+            "Lokation unter 1 MW": {"units": 1, "mw": 0.03, "locations": 1}})
+        self.assertEqual(nm["battery"], {"units": 1, "mw": 0.008, "reason": {"ohne Koordinate": {"units": 1, "mw": 0.008}}})
+        self.assertNotIn("hydro", nm)  # alles kartiert
+        self.assertEqual(self.d["stats"]["mapped"]["wind"], {"units": 4, "mw": 21.0, "plants": 3})
+
+    def test_description_carries_coverage_and_operator_note(self):
+        desc = BY_ID["mastr"].info.description
+        self.assertIn(mastr_mod.COVERAGE_NOTE, desc)
+        self.assertIn("nicht die installierte Gesamtleistung", desc)
+        self.assertIn("operator", desc)
+        self.assertIn("Privatpersonen", desc)
 
     def test_changed_catalog_aborts(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -217,7 +266,7 @@ class MastrParsingTest(unittest.TestCase):
 
     def test_truncated_xml_is_an_error(self):
         raw = utf16("<?xml version='1.0' encoding='UTF-16'?><Einheiten><Einheit><Ort>Hameln</Ort>")
-        with self.assertRaises(Exception):
+        with self.assertRaises(ExpatError):
             list(iter_records(io.BytesIO(raw)))
 
     def test_numbers_use_dot_decimals_and_reject_comma(self):
