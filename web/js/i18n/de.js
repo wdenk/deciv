@@ -59,10 +59,11 @@ export default {
   "share.status.saved": "Gespeichert: {file}",
   "share.status.fail": "Das Bild konnte in diesem Browser nicht erstellt werden.",
   "share.credit": "Daten: Eurostat, GISCO, Destatis, BNetzA, ESA, NOAA, Natural Earth – Einzelnachweise im Almanach",
-  "share.lens.suffix": "LINSE",
+  "share.lens.suffix": "Linse",
+  "share.subtitle": "Ein Strategiekarten-Atlas der realen Wirtschaft",
+  "share.city": "Stadt",
   "share.terrain": "Gelände",
   "share.tagline": "Landbedeckung, Relief, Flüsse und Ressourcen",
-  "share.file.prefix": "deutschland",
 
   // Hilfe (help.js)
   "help.title": "Steuerung",

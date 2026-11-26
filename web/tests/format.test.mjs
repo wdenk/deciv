@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { t, setTerms, term, fix } from "../js/i18n.js";
 import { compact, money, dollars, int, pct, yieldValue, popShort } from "../js/format.js";
+import { norm } from "../js/app/search.js";
 
 // Intl setzt vor % und € ein geschütztes Leerzeichen (U+00A0); für den Vergleich normalisieren.
 const n = (s) => s.replace(/[  ]/g, " ");
@@ -53,4 +54,13 @@ test("dollars/int/pct/popShort", () => {
   assert.equal(n(popShort(12.3e6)), "12 Mio.");
   assert.equal(n(popShort(999600)), "1,0 Mio.");
   assert.equal(n(yieldValue({ unit: "t" }, 1500)), "1,5 Tsd.");
+});
+
+test("search norm", () => {
+  assert.equal(norm("Gießen"), "giessen");
+  assert.equal(norm("Giessen"), "giessen");
+  assert.equal(norm("Köln"), "koln");
+  assert.equal(norm("Koln"), "koln");
+  assert.equal(norm("Halle (Saale)"), "halle saale");
+  assert.equal(norm(null), "");
 });
