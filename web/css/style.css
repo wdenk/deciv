@@ -280,7 +280,8 @@ button.chip:hover { background: rgba(201,164,92,.2); }
 .cp-foot a { color: var(--gold); cursor: pointer; }
 
 /* ---------- lenses ---------- */
-/* left: 266px keeps the area clear of the 252px-wide minimap; it never overlaps it. */
+/* left: 266px keeps the area clear of the minimap (at most 230px wide + 2 x 5px padding + 12px margin = 252px; its height
+   is capped at 252px in ui/minimap.js, so a portrait map is narrower, never wider); it never overlaps it. */
 #lens-area {
   position: fixed; left: calc(266px + var(--dock-left, 0px)); right: calc(12px + var(--dock-right, 0px)); bottom: 12px; z-index: 11; pointer-events: none;
   display: flex; flex-direction: column; align-items: flex-end; gap: 8px;

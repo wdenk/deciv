@@ -1,13 +1,22 @@
 // Minimap: a pre-rendered thumbnail of the current colours + the camera's view box.
+const MAX_W = 230; // css px; style.css keeps the lens dock (left: 266px) clear of this width plus padding and margin
+const MAX_H = 252; // css px; a portrait map (Germany: 767 x 995 km) is narrower instead of taller than this
+
+/** Thumbnail size for a map of `width` x `height` km: the largest that fits MAX_W x MAX_H. k = css px per km. */
+export function minimapSize({ width, height }) {
+  const k = Math.min(MAX_W / width, MAX_H / height);
+  return { k, cssW: Math.round(width * k), cssH: Math.round(height * k) };
+}
+
 export class Minimap {
   constructor(canvas, world, camera, onJump) {
     this.canvas = canvas;
     this.w = world;
     this.cam = camera;
-    const W = 230;
-    this.k = W / world.raw.width;
-    this.cssW = W;
-    this.cssH = Math.round(world.raw.height * this.k);
+    const { k, cssW, cssH } = minimapSize(world.raw);
+    this.k = k;
+    this.cssW = cssW;
+    this.cssH = cssH;
     const dpr = window.devicePixelRatio || 1;
     canvas.width = this.cssW * dpr;
     canvas.height = this.cssH * dpr;

@@ -207,7 +207,7 @@ export function drawStatic(ctx, vp, w, opts) {
 
   // 7. Sea mist around the edges of the known world.
   upTo(Z.FOG);
-  if (opts.edgeFog !== false) drawEdgeFog(ctx, vp, W, H);
+  if (opts.edgeFog !== false) drawEdgeFog(ctx, vp, W, H, w.raw.margin ?? 0);
   lap("fog");
 
   // 8. Screen-space bits: resources, then the big state names.
@@ -293,21 +293,26 @@ export function warmSprites(ctx, vp, w, opts = {}) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
-function drawEdgeFog(ctx, vp, W, H) {
-  const band = 260;
+// The mist band is the world's own margin (world.json `margin`, 8 R): the land of the area ends where it starts to
+// fade, and the neighbouring countries inside the margin fade out into the sea. At the rectangle's edge the mist is
+// opaque on both sides, so no seam is left between the faded map and the flat sea beyond.
+function drawEdgeFog(ctx, vp, W, H, margin) {
+  const band = Math.max(1, margin);
   const v = vp;
   if (v.x0 > band && v.y0 > band && v.x1 < W - band && v.y1 < H - band) return;
   // Beyond the map: misty deep ocean (not grey), so tall/portrait screens read as open sea.
   const fog = (a) => `rgba(24,48,74,${a})`;
   // Outside the rectangle: solid sea mist.
-  ctx.fillStyle = fog(0.92);
+  ctx.fillStyle = fog(1);
   const big = 1e5;
-  ctx.fillRect(-big, -big, 2 * big + W, big); ctx.fillRect(-big, H, 2 * big + W, big);
-  ctx.fillRect(-big, 0, big, H); ctx.fillRect(W, 0, big, H);
+  // The rectangles reach 2 px into the map (where the mist is opaque anyway) so no hairline of map shows at the seam.
+  const ov = 2 / vp.s;
+  ctx.fillRect(-big, -big, 2 * big + W, big + ov); ctx.fillRect(-big, H - ov, 2 * big + W, big + ov);
+  ctx.fillRect(-big, 0, big + ov, H); ctx.fillRect(W - ov, 0, big + ov, H);
   // Soft gradient bands along each edge.
   const edge = (x0, y0, x1, y1, rx, ry, rw, rh) => {
     const g = ctx.createLinearGradient(x0, y0, x1, y1);
-    g.addColorStop(0, fog(0.92)); g.addColorStop(0.3, fog(0.3)); g.addColorStop(1, fog(0));
+    g.addColorStop(0, fog(1)); g.addColorStop(0.2, fog(0.9)); g.addColorStop(0.5, fog(0.5)); g.addColorStop(0.8, fog(0.12)); g.addColorStop(1, fog(0));
     ctx.fillStyle = g;
     ctx.fillRect(rx, ry, rw, rh);
   };
