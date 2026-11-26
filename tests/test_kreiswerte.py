@@ -327,6 +327,10 @@ class BuildP6bTest(unittest.TestCase):
         self.assertEqual((foreign["coverage"]["counties_with_value"], foreign["coverage"]["counties_null"]), (2, 1))
         self.assertEqual(foreign["coverage"]["by_county"]["DE112"], 0.25)
         self.assertEqual(foreign["coverage"]["by_county"]["DE111"], 1.0)
+        self.assertIn("1 Kreis liegt unter der Schwelle von 50 % und zeigt keinen Wert.", foreign["description"])
+        many = lenses.coverage_sentence({"median": 0.7344, "min": 0.34, "max": 0.99, "threshold": 0.5, "counties_null": 29})
+        self.assertIn("73 % der Einwohner", many)
+        self.assertIn("29 Kreise liegen unter der Schwelle von 50 % und zeigen keinen Wert.", many)
 
     def test_zensus_lenses_carry_the_caveat_the_coverage_and_the_year(self):
         self.build()

@@ -382,9 +382,10 @@ def coverage_sentence(cov: dict) -> str:
     text = (f" Abdeckung: Im Median der Kreise leben {pct(cov['median'])} der Einwohner in Zellen mit Wert "
             f"(Spannweite {pct(cov['min'])} bis {pct(cov['max'])}).")
     n = cov["counties_null"]
-    if n:
-        text += (f" {n} Kreis{'e' if n != 1 else ''} liegt{'en' if n != 1 else ''} unter der Schwelle von "
-                 f"{pct(cov['threshold'])} und zeig{'en' if n != 1 else 't'} keinen Wert.")
+    if n == 1:
+        text += f" 1 Kreis liegt unter der Schwelle von {pct(cov['threshold'])} und zeigt keinen Wert."
+    elif n:
+        text += f" {n} Kreise liegen unter der Schwelle von {pct(cov['threshold'])} und zeigen keinen Wert."
     return text
 
 

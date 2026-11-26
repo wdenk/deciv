@@ -318,10 +318,31 @@ Produced by `pipeline/build/lenses.py`.
     "source": "nuts_stats", "description": "...",
     "resolution": "nuts3",          // required: "hex" | "raster_1km" | "nuts3" | "nuts2" (where the value really comes from)
     "values": [number|null],        // per cell; null on cells outside the area
-    "note": "..."                   // required for nuts2 and raster_1km (non-empty); optional otherwise: a short caveat
-  }]                                // the legend always shows
-}
+    "year": 2025,                   // int | null: reference year of the data (see below); the text prefix "Datenstand …" in description stays
+    "note": "...",                  // required for nuts2 and raster_1km (non-empty); optional otherwise: a short caveat;
+                                    // the legend always shows it
+    "coverage": {                   // only on raster_1km lenses (P6b), required there
+      "threshold": 0.5,             // counties below this coverage have no value (named constant kreiswerte.COVERAGE_MIN)
+      "median": 0.9861, "min": 0.7558, "max": 1.0,   // over the counties, fractions 0..1
+      "counties_with_value": 400, "counties_null": 0,
+      "by_county": {"DE111": 0.9993}   // NUTS-3 code → share of the county's inhabitants (from the raster itself) who live in
+    }                                  // cells with a value; also for counties below the threshold (their value is null)
+  }],
+  "skipped": {"vacancy": "reason"}     // optional, only when a raster lens was not built because most counties are below the
+}                                      // threshold (MIN_COUNTIES_WITH_VALUE in lenses.py); lenses.check() reports a NOTE
 ```
+
+* **`year`** (every lens, int or null): the reference year of the data as a number. Eurostat lenses: the year of the
+  `nuts_stats` group (`years`); when a lens mixes two years (e.g. `tourism`: nights and population) the year of the main
+  statistic counts (first group of `YEAR_GROUPS` in `lenses.py`); `age`, `foreign`, `religion`, `homeownership`, `rent`,
+  `vacancy`: 2022 (census date 15.05.2022); `broadband`: year of the Breitbandatlas stand (06/2026 → 2026); `income`: year of
+  the VGR table; land lenses: 2021 (WorldCover). `null` is allowed where a source names no year.
+* **`coverage`** (raster lenses): the census grid hides cells for confidentiality (`KLAMMERN`, `–`), 70 % of the cells for
+  the foreigner share, 80 % for vacancy, 37 % for ownership, 5 % for rent, 40 % for religion (a cell with even one secret
+  category is dropped whole); these are mostly small cells. County values are therefore weighted means over the open cells
+  (population of the cell as the weight; rent: number of rented dwellings), and `coverage.by_county` says for each county
+  what share of its raster inhabitants live in cells with a value. Below `threshold` the county value is null. The
+  description names the median and range of the coverage; the note holds the caveat (secrecy, weights, cut-off, census date).
 
 * **`resolution`**: `nuts3` = one value per county, spread to hexes with the population weights of the original
   (`lenses.py` county spreading); `nuts2` = a value of the NUTS 2 region inherited by all its counties, with the note
