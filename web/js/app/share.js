@@ -117,11 +117,7 @@ export function composeImage(info, { height = IMG_H } = {}) {
   ctx.arc(ex, cy, 28, 0, Math.PI * 2);
   ctx.fillStyle = "#c9a45c";
   ctx.fill();
-  ctx.beginPath();
-  ctx.arc(ex, cy, 24.5, 0, Math.PI * 2);
-  ctx.fillStyle = "#2a4d8f";
-  ctx.fill();
-  star(ctx, ex, cy + 1, 14, 6, "#f8f0d8");
+  flagDisc(ctx, ex, cy, 24.5);
 
   ctx.textBaseline = "alphabetic";
   ctx.fillStyle = "#ecd08e";
@@ -203,16 +199,17 @@ function fit(ctx, text, maxW) {
   return t + "…";
 }
 
-function star(ctx, x, y, R, r, color) {
+// Schwarz-Rot-Gold, auf eine Kreisscheibe beschnitten (das Emblem der Kopfleiste).
+function flagDisc(ctx, x, y, r) {
+  ctx.save();
   ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const rr = i % 2 ? r : R;
-    ctx[i ? "lineTo" : "moveTo"](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-  }
-  ctx.closePath();
-  ctx.fillStyle = color;
-  ctx.fill();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.clip();
+  ["#000", "#d00", "#ffce00"].forEach((c, i) => {
+    ctx.fillStyle = c;
+    ctx.fillRect(x - r, y - r + (i * 2 * r) / 3, 2 * r, (2 * r) / 3 + 1);
+  });
+  ctx.restore();
 }
 
 /**
