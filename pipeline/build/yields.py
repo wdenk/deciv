@@ -1,327 +1,190 @@
-"""The game-concept → real-data mapping, in one place.
+"""Die Abbildung Spielbegriff → echte Zahl, an einer Stelle (Entwurf §6.5).
 
-Each yield is defined once here and exported to the browser, so the UI and the
-Almanac always describe exactly what was computed. Gold is GDP (BEA); the
-other yields count workers by industry where they live (ACS C24030).
+Ein Ertrag ist ein Name für eine echte Zahl, nie eine geschätzte Aufteilung. Quelle ist das Interim `nuts_stats`
+(Eurostat, Erwerbstätige am Arbeitsort nach NACE-Gruppen, BIP in Euro). Fehlt eine Gruppe, wird sie nur über die
+exakte Identität TOTAL = A + B-E + F + G-J + K-N + O-U ergänzt, und nur wenn genau ein Glied fehlt; sonst bleibt sie
+null. Eurostat rundet die Erwerbstätigen auf 10 Personen, daher gilt die Identität nur bis auf die Rundung (höchstens
+10 Personen je Summand); die Differenz wird nicht umverteilt.
 """
 
 from __future__ import annotations
 
-import re
-
-# C24030 (Sex by Industry): line numbers in the "Male" block; the "Female"
-# block repeats them 27 lines later.
-INDUSTRY_LINES = {
-    "agriculture": (4, "Agriculture, forestry, fishing & hunting"),
-    "mining": (5, "Mining, quarrying, oil & gas"),
-    "construction": (6, "Construction"),
-    "manufacturing": (7, "Manufacturing"),
-    "wholesale": (8, "Wholesale trade"),
-    "retail": (9, "Retail trade"),
-    "transportation": (11, "Transportation & warehousing"),
-    "utilities": (12, "Utilities"),
-    "information": (13, "Information"),
-    "finance": (15, "Finance & insurance"),
-    "real_estate": (16, "Real estate"),
-    "professional": (18, "Professional, scientific & technical"),
-    "management": (19, "Management of companies"),
-    "admin": (20, "Administrative & waste services"),
-    "education": (22, "Educational services"),
-    "health": (23, "Health care & social assistance"),
-    "arts": (25, "Arts, entertainment & recreation"),
-    "accommodation": (26, "Accommodation & food services"),
-    "other": (27, "Other services"),
-    "public_admin": (28, "Public administration"),
-}
-FEMALE_OFFSET = 27
-
-# BEA CAGDP2 line codes for the same industries (NAICS sectors). ACS "public
-# administration" has no GDP twin: BEA's "government" line also covers public
-# schools, hospitals and utilities run by governments, so it gets its own key.
-GDP_LINES = {
-    "agriculture": "3",
-    "mining": "6",
-    "construction": "11",
-    "manufacturing": "12",
-    "wholesale": "34",
-    "retail": "35",
-    "transportation": "36",
-    "utilities": "10",
-    "information": "45",
-    "finance": "51",
-    "real_estate": "56",
-    "professional": "60",
-    "management": "64",
-    "admin": "65",
-    "education": "69",
-    "health": "70",
-    "arts": "76",
-    "accommodation": "79",
-    "other": "82",
-    "government": "83",
-}
-GDP_INDUSTRIES = {k: INDUSTRY_LINES[k][1] for k in GDP_LINES if k in INDUSTRY_LINES} | {
-    "government": "Government & government enterprises (federal, state & local, incl. public schools & hospitals)"
+# Die sechs NACE-Gruppen, deren Summe TOTAL ist (exakte Identität bis auf die Rundung von Eurostat).
+NACE_PARTS = ["A", "B-E", "F", "G-J", "K-N", "O-U"]
+# jobs-Partition (00 §5.9): Schlüssel → NACE-Gruppe; "B-E−C" ist der Rest des Produzierenden Gewerbes ohne C.
+JOB_KEYS = {"agriculture": "A", "manufacturing": "C", "industry_other": "B-E−C", "construction": "F",
+            "trade_transport_ict": "G-J", "finance_business": "K-N", "public_other": "O-U"}
+INDUSTRIES = {
+    "agriculture": "Land- und Forstwirtschaft, Fischerei",
+    "manufacturing": "Verarbeitendes Gewerbe",
+    "industry_other": "Bergbau, Energie- und Wasserversorgung, Entsorgung",
+    "construction": "Baugewerbe",
+    "trade_transport_ict": "Handel, Verkehr, Gastgewerbe, Information und Kommunikation",
+    "finance_business": "Finanzen, Versicherungen, Grundstücke, Unternehmensdienstleister",
+    "public_other": "Öffentliche und sonstige Dienstleister, Erziehung, Gesundheit",
 }
 
-YIELDS = [
-    {
-        "key": "food",
-        "icon": "y-food",
-        "emoji": "🌾",
-        "label": "Food",
-        "color": "#7fbf3f",
-        "unit": "workers",
-        "industries": ["agriculture"],
-        "description": "Workers in agriculture, forestry, fishing & hunting, counted where they live (ACS C24030).",
-    },
-    {
-        "key": "production",
-        "icon": "y-production",
-        "emoji": "⚙️",
-        "label": "Production",
-        "color": "#d9823b",
-        "unit": "workers",
-        "industries": ["manufacturing", "construction", "mining"],
-        "description": "Workers in manufacturing, construction and mining, counted where they live (ACS C24030).",
-    },
-    {
-        "key": "gold",
-        "icon": "y-gold",
-        "emoji": "💰",
-        "label": "Gold",
-        "color": "#f2c94c",
-        "unit": "usd",
-        "industries": [],
-        "description": "Gross domestic product per year in current dollars, counted where the work is done (BEA "
-        "CAGDP2, all industries). Metro GDP is the sum of the metro's counties (OMB 2023 delineations); for "
-        "Virginia's combined county + independent city areas BEA reports one figure, split here by population "
-        "only where the parts fall in different metros.",
-    },
-    {
-        "key": "science",
-        "icon": "y-science",
-        "emoji": "🔬",
-        "label": "Science",
-        "color": "#4fa3e0",
-        "unit": "workers",
-        "industries": ["professional", "information"],
-        "description": "Workers in professional, scientific & technical services and the information sector, counted "
-        "where they live (ACS C24030).",
-    },
-    {
-        "key": "culture",
-        "icon": "y-culture",
-        "emoji": "🎭",
-        "label": "Culture",
-        "color": "#b07ce0",
-        "unit": "workers",
-        "industries": ["arts"],
-        "description": "Workers in arts, entertainment & recreation, counted where they live (ACS C24030).",
-    },
-]
+
+def fill_jobs(jobs: dict[str, int | None]) -> tuple[dict[str, int | None], list[str]]:
+    """(Zeile mit ergänzten Gruppen, ergänzte Gruppen). Nur TOTAL = Σ NACE_PARTS mit genau einem unbekannten Glied;
+    ein negativer Rest (inkonsistente Zeile) bleibt null. Die Eingabe wird nicht verändert."""
+    out = dict(jobs)
+    unknown = [t for t in ("TOTAL", *NACE_PARTS) if out.get(t) is None]
+    if len(unknown) != 1:
+        return out, []
+    u = unknown[0]
+    known = sum(out[p] for p in NACE_PARTS if p != u)
+    value = known if u == "TOTAL" else out["TOTAL"] - known
+    if value < 0:
+        return out, []
+    out[u] = value
+    return out, [u]
 
 
-def industries(rec: dict) -> dict[str, int | None]:
-    """Workers per industry; None when the table is missing for this geography."""
-    out = {}
-    for key, (line, _) in INDUSTRY_LINES.items():
-        m = rec.get(f"C24030_{line:03d}")
-        f = rec.get(f"C24030_{line + FEMALE_OFFSET:03d}")
-        out[key] = None if m is None and f is None else int((m or 0) + (f or 0))
+def job_partition(jobs: dict[str, int | None]) -> dict[str, int | None]:
+    """Die sieben jobs-Schlüssel (Personen). industry_other = B-E − C; null, wenn ein Glied fehlt oder der Rest
+    negativ wäre. Die Summe ist TOTAL bis auf die Rundung von Eurostat."""
+    out: dict[str, int | None] = {}
+    for key, group in JOB_KEYS.items():
+        if key == "industry_other":
+            be, c = jobs.get("B-E"), jobs.get("C")
+            out[key] = be - c if be is not None and c is not None and be >= c else None
+        else:
+            out[key] = jobs.get(group)
     return out
 
 
-def economy(rec: dict, gdp: dict | None = None) -> dict:
-    """Yields + economic profile for one ACS geography record, plus optional GDP.
+# Ergänzte NACE-Gruppe → jobs-Schlüssel, den sie verändert (für `derived`; C wird nie ergänzt, TOTAL ist kein
+# jobs-Schlüssel und steckt in `employed`).
+_DERIVED_KEY = {"A": "agriculture", "B-E": "industry_other", "F": "construction", "G-J": "trade_transport_ict",
+                "K-N": "finance_business", "O-U": "public_other"}
+# Felder eines nuts_stats-Datensatzes, die sich über Kreise summieren lassen; die übrigen sind Raten oder Anteile.
+_ADDITIVE = ["population", "pop_65plus", "area_km2", "gdp", "employed", "nights"]
+_NOT_ADDITIVE = ["pop_change", "tertiary", "unemployment", "poverty", "rd", "life_expectancy"]
+_JOB_GROUPS = ["TOTAL", "A", "B-E", "C", "F", "G-J", "J", "K-N", "M_N", "O-U", "R-U"]
+SV_KEYS = ["total", "J", "M", "R"]
 
-    `gdp` is {"total": usd|None, "year": int, "by_industry": {key: usd|None}}.
-    """
-    jobs = industries(rec)
-    gdp = gdp or {}
-    yields = {}
-    for y in YIELDS:
-        if y["key"] == "gold":
-            yields["gold"] = gdp.get("total")
-        else:
-            vals = [jobs[k] for k in y["industries"]]
-            yields[y["key"]] = None if any(v is None for v in vals) else sum(vals)
-    labor = rec.get("B23025_003")
-    unemployed = rec.get("B23025_005")
-    income = rec.get("B19013_001")
-    rent = rec.get("B25064_001")
+
+def _sum(values: list) -> int | float | None:
+    """Exakte Summe; null, sobald ein Glied fehlt (eine Stadt ist null, wenn ein Mitgliedskreis null ist)."""
+    if not values or any(v is None for v in values):
+        return None
+    return sum(values)
+
+
+def sum_regions(codes: list[str], regions: dict[str, dict]) -> dict:
+    """Summe der nuts_stats-Datensätze `codes` als Datensatz der Ebene 3 (für Städte). Jeder Kreis wird zuerst über
+    fill_jobs ergänzt; die dabei ergänzten Gruppen stehen in "derived". Fehlt ein Kreis oder einer seiner Werte, ist
+    der summierte Wert null. Raten und Anteile werden nicht summiert (null), BIP je Einwohner neu berechnet."""
+    recs = [regions.get(c) for c in codes]
+    present = [r for r in recs if r is not None]
+    complete = bool(recs) and len(present) == len(recs)
+    out: dict = {"level": 3, "name": None}
+    for k in _ADDITIVE:
+        out[k] = _sum([r.get(k) for r in present]) if complete else None
+    if out["gdp"] is not None:
+        out["gdp"] = float(round(out["gdp"]))  # BIP in ganzen Euro; Rundung gegen Gleitkommareste (F6)
+    for k in _NOT_ADDITIVE:
+        out[k] = None
+    pop, gdp = out["population"], out["gdp"]
+    out["gdp_per_capita"] = gdp / pop if gdp is not None and pop else None
+    filled = [fill_jobs(r.get("jobs") or {}) for r in present]
+    out["jobs"] = {k: (_sum([j.get(k) for j, _ in filled]) if complete else None) for k in _JOB_GROUPS}
+    done = {g for _, d in filled for g in d}
+    out["derived"] = [g for g in ("TOTAL", *NACE_PARTS) if g in done]
+    return out
+
+
+def sum_sv(codes: list[str], sv: dict[str, dict]) -> dict | None:
+    """Summe der BA-Datensätze {"total", "J", "M", "R"} über `codes`; null, wenn ein Kreis fehlt, je Schlüssel null,
+    wenn ein Kreis dort null ist."""
+    recs = [sv.get(c) for c in codes]
+    if not recs or any(r is None for r in recs):
+        return None
+    return {k: _sum([r.get(k) for r in recs]) for k in SV_KEYS}
+
+
+def economy(rec: dict, sv: dict | None, years: dict, sv_year: int | None) -> dict:
+    """Wirtschaftsprofil (00 §5.10.2, Vertrag v3) eines nuts_stats-Datensatzes (Kreis, Stadt-Summe, Land, Bund).
+
+    `sv` = BA-Beschäftigte {"total", "J", "M", "R"} oder None (in A1 immer None, es gibt keine BA-Quelle). Mit `sv`
+    sind Science = J + M und Culture = R auf jeder Ebene; ohne `sv` nur für Länder und Bund (Ebene 0/1) J + M_N bzw.
+    R-U aus Eurostat, für Kreise und Städte null – auch für Berlin und Hamburg, deren Kreiszeilen J, M_N, R-U führen
+    (Vertrag v3: null für jeden Kreis und jede Stadt)."""
+    jobs, derived = fill_jobs(rec.get("jobs") or {})
+    done = set(derived) | set(rec.get("derived") or [])
+    partition = job_partition(jobs)
+    # nur Gruppen mit Wert: in Stadtsummen kann eine im Kreis ergänzte Gruppe durch einen anderen Kreis null sein
+    derived_keys = [_DERIVED_KEY[g] for g in NACE_PARTS if g in done and partition[_DERIVED_KEY[g]] is not None]
+    if sv is not None:
+        science, culture = _sum([sv.get("J"), sv.get("M")]), sv.get("R")
+    elif rec.get("level") in (0, 1):
+        science, culture = _sum([jobs.get("J"), jobs.get("M_N")]), jobs.get("R-U")
+    else:
+        science = culture = None
+    total = jobs.get("TOTAL")
     return {
-        "population": rec.get("B01003_001"),
-        "yields": yields,
-        "jobs": jobs,
-        "employed": rec.get("C24030_001"),
-        "median_income": income,
-        "median_rent": rent,
-        "home_value": rec.get("B25077_001"),
-        "unemployment": round(unemployed / labor, 4) if labor and unemployed is not None else None,
-        "rent_burden": round(rent * 12 / income, 4) if rent and income else None,
-        "gdp": gdp.get("total"),
-        "gdp_year": gdp.get("year"),
-        "gdp_by_industry": gdp.get("by_industry"),
-        "gdp_undisclosed": gdp.get("undisclosed"),
-        "gdp_estimated": gdp.get("estimated"),
+        "population": rec.get("population"),
+        "employed": total if total is not None else rec.get("employed"),
+        "employment_year": years["employment"],
+        "sv_employed": sv.get("total") if sv is not None else None,
+        "sv_year": sv_year if sv is not None else None,
+        "sv_jobs": {k: sv.get(k) for k in ("J", "M", "R")} if sv is not None else None,
+        "derived": derived_keys or None,
+        "yields": {"food": jobs.get("A"), "production": _sum([jobs.get("B-E"), jobs.get("F")]),
+                   "gold": rec.get("gdp"), "science": science, "culture": culture},
+        "jobs": partition,
+        "median_income": None, "median_rent": None, "home_value": None, "unemployment": None, "rent_burden": None,
+        "gdp": rec.get("gdp"),
+        "gdp_year": years["gdp"],
+        "gdp_by_industry": None, "gdp_undisclosed": None, "gdp_estimated": None,
+        "growth": None, "growth_years": None,
+        "pop_series": None,
     }
 
 
-# CAGDP2 lines that are the sum of other lines. BEA withholds (D) a county's line to protect one business, but the
-# parent and the siblings are often published, so the withheld value follows by subtraction.
-GDP_IDENTITIES = [
-    ("1", ["2", "83"]),
-    ("2", ["91", "92"]),
-    ("91", ["87", "11", "12"]),
-    ("92", ["10", "88", "36", "45", "50", "59", "68", "75", "82"]),
-    ("87", ["3", "6"]),
-    ("88", ["34", "35"]),
-    ("89", ["36", "10"]),
-    ("90", ["12", "45"]),
-    ("12", ["13", "25"]),
-    ("50", ["51", "56"]),
-    ("59", ["60", "64", "65"]),
-    ("68", ["69", "70"]),
-    ("75", ["76", "79"]),
-]
+# Hinweise für die Ertragsbeschreibungen (Almanach, Ertragsbericht).
+WORKPLACE_NOTE = ("Gezählt am Arbeitsort, nicht am Wohnort: kreisfreie Städte zählen auch die Einpendler, ihr "
+                  "Umland zählt sie nicht.")
+ROUNDING_NOTE = ("Eurostat veröffentlicht die Erwerbstätigen auf 10 Personen gerundet; Summen über Branchen oder "
+                 "Kreise weichen deshalb um einige zehn Personen von der Gesamtzahl ab.")
+DERIVED_NOTE = ("Fehlt eine Branchengruppe, wird sie nur ergänzt, wenn sie sich aus der Gesamtzahl und allen anderen "
+                "Gruppen ergibt („abgeleitet“); sonst bleibt der Wert leer, geschätzt wird nichts. Ein abgeleiteter "
+                "Wert trägt allerdings die gesamte Rundungsdifferenz der gerundeten Eurostat-Werte und ist daher "
+                "ungenauer als ein veröffentlichter, bei kleinen Gruppen auch deutlich.")
+SV_NOTE = ("Gezählt werden nur sozialversicherungspflichtig Beschäftigte am Arbeitsort (Bundesagentur für Arbeit), "
+           "ohne Selbständige und Beamte; Anteile beziehen sich auf alle sozialversicherungspflichtig Beschäftigten.")
+STATE_ONLY_NOTE = ("Diesen Ertrag gibt es nur für Länder und Bund: Eurostat veröffentlicht diese Gruppen für deutsche "
+                   "Kreise nicht, daher bleibt er für Städte und Kreise leer.")
 
 
-# Apportioning order: the finest groups first, so a sector's remainder is split among as few lines as possible.
-APPORTION_ORDER = ["87", "88", "89", "90", "12", "50", "59", "68", "75", "91", "92", "2", "1"]
-
-
-def _exact(out: dict) -> bool:
-    changed = False
-    for parent, kids in GDP_IDENTITIES:
-        terms = [parent, *kids]
-        if any(t not in out for t in terms):
-            continue
-        unknown = [t for t in terms if out[t] is None]
-        if len(unknown) != 1:
-            continue
-        u = unknown[0]
-        known = sum(out[k] for k in kids if k != u)
-        out[u] = round(out[parent] - known) if u != parent else round(known)
-        changed = True
-    return changed
-
-
-def fill_suppressed(lines: dict, ref: dict | None = None, estimated: set | None = None) -> dict:
-    """{line: usd|None} with withheld lines recovered.
-
-    First exactly: an identity (parent = sum of its lines) with one unknown term gives it by subtraction. BEA
-    suppresses complementary cells, so a county often has two or more unknown lines under a known parent; with
-    `ref` (a fully disclosed row set, e.g. the nation) that remainder is then split among them in proportion to
-    `ref`, and those lines are added to `estimated`.
-    """
-    out = dict(lines)
-    while _exact(out):
-        pass
-    if ref is None:
-        return out
-    idents = dict(GDP_IDENTITIES)
-    progress = True
-    while progress:
-        progress = False
-        for parent in APPORTION_ORDER:
-            kids = idents[parent]
-            if out.get(parent) is None or any(k not in out for k in kids):
-                continue
-            unknown = [k for k in kids if out[k] is None]
-            if len(unknown) < 2:
-                continue
-            rest = max(0.0, out[parent] - sum(out[k] for k in kids if out[k] is not None))
-            weights = [max(0.0, ref.get(k) or 0.0) for k in unknown]
-            tw = sum(weights)
-            for k, wgt in zip(unknown, weights):
-                out[k] = round(rest * (wgt / tw if tw > 0 else 1 / len(unknown)))
-                if estimated is not None:
-                    estimated.add(k)
-            while _exact(out):
-                pass
-            progress = True
-    return out
-
-
-def gdp_profile(lines: dict | None, year: int, estimated: set | None = None) -> dict:
-    """A BEA row set {line: usd|None} → the `gdp` argument of economy(). Withheld lines are recovered from their
-    parent and sibling lines where possible; what stays withheld is reported as `undisclosed` (the total minus the
-    disclosed industries), so shares can be taken of the real total."""
-    if not lines:
-        return {"total": None, "year": year, "by_industry": None, "undisclosed": None, "estimated": None}
-    lines = fill_suppressed(lines)
-    by = {k: lines.get(line) for k, line in GDP_LINES.items()}
-    est = sorted(k for k, line in GDP_LINES.items() if estimated and line in estimated and by.get(k) is not None)
-    total = lines.get("1")
-    undisclosed = None
-    if total is not None and any(v is None for v in by.values()):
-        undisclosed = max(0, round(total - sum(v for v in by.values() if v is not None)))
-    return {"total": total, "year": year, "by_industry": by, "undisclosed": undisclosed, "estimated": est or None}
-
-
-def bea_combos(bea: dict, gaz_counties: dict) -> dict[str, list[str]]:
-    """BEA combination areas → component county FIPS, by matching names to the Gazetteer.
-
-    Virginia: 'Fairfax, Fairfax City + Falls Church, VA*' = Fairfax County + Fairfax city + Falls Church city.
-    Hawaii: 'Maui + Kalawao, HI*' = Maui County + Kalawao County.
-    """
-    by_name = {(g["usps"], g["name"].lower()): geoid for geoid, g in gaz_counties.items()}
-    out = {}
-    for fips, name in bea["county_names"].items():
-        if " + " not in name:
-            continue
-        body, _, st = name.rpartition(", ")
-        st = st.rstrip("*")
-        parts = re.split(r", | \+ ", body)
-        names = [f"{parts[0]} County"] + [
-            re.sub(r" City$", "", p) + (" city" if st == "VA" else " County") for p in parts[1:]
-        ]
-        comps = [by_name.get((st, n.lower())) for n in names]
-        if None in comps:
-            raise RuntimeError(f"cannot resolve BEA area {fips} {name!r} → {names}")
-        out[fips] = comps
-    return out
-
-
-def sum_counties(fips_list: list[str], bea: dict, combos: dict, pop: dict, estimated: set | None = None) -> tuple[dict, bool]:
-    """Add up BEA lines over counties. Returns ({line: usd|None}, split_used). Lines that needed an apportioned
-    county value are added to `estimated`.
-
-    Withheld county lines are first recovered from their parent and sibling lines (fill_suppressed: exactly where
-    possible, else the parent's remainder split in the nation's proportions); a line is None if any county's value
-    is still unknown. A combination area counts in full
-    when all its parts are in the list, otherwise by the parts' share of population.
-    """
-    wanted = set(fips_list)
-    part_of = {c: (combo, comps) for combo, comps in combos.items() for c in comps}
-    shares: dict[str, float] = {}
-    split = False
-    for f in wanted:
-        if f in bea["counties"]:
-            shares[f] = 1.0
-        elif f in part_of:
-            combo, comps = part_of[f]
-            if combo in shares:
-                continue
-            inside = [c for c in comps if c in wanted]
-            if len(inside) == len(comps):
-                shares[combo] = 1.0
-            else:
-                total = sum(pop.get(c) or 0 for c in comps)
-                shares[combo] = sum(pop.get(c) or 0 for c in inside) / total if total else None
-                split = True
-        else:
-            shares[f] = None  # not in BEA at all
-    filled = {f: fill_suppressed(bea["counties"].get(f, {}), bea.get("nation"), estimated) for f in shares}
-    out: dict[str, float | None] = {}
-    for line in bea["lines"]:
-        acc = 0.0
-        for f, share in shares.items():
-            v = filled[f].get(line)
-            if v is None or share is None:
-                acc = None
-                break
-            acc += v * share
-        out[line] = round(acc) if acc is not None else None
-    return out, split
+def yield_defs(sv_source: bool) -> list[dict]:
+    """Die fünf Ertragsdefinitionen für nation.json "yields". `sv_source`: BA-Beschäftigte liegen vor (in A1 nie)."""
+    eurostat = f"(Eurostat nama_10r_3empers). {WORKPLACE_NOTE} {ROUNDING_NOTE}"
+    if sv_source:
+        science = ("Beschäftigte in Information und Kommunikation (J) sowie in freiberuflichen, wissenschaftlichen "
+                   f"und technischen Dienstleistungen (M). {SV_NOTE}")
+        culture = f"Beschäftigte in Kunst, Unterhaltung und Erholung (R). {SV_NOTE}"
+    else:
+        science = ("Erwerbstätige in Information und Kommunikation (J) sowie in freiberuflichen, wissenschaftlichen, "
+                   f"technischen und sonstigen wirtschaftlichen Dienstleistungen (M_N), nur für Länder und Bund "
+                   f"{eurostat} {STATE_ONLY_NOTE}")
+        culture = ("Erwerbstätige in Kunst, Unterhaltung und Erholung, sonstigen Dienstleistungen und privaten "
+                   f"Haushalten (R-U), nur für Länder und Bund {eurostat} {STATE_ONLY_NOTE}")
+    return [
+        {"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Nahrung", "color": "#7fbf3f", "unit": "workers",
+         "industries": ["agriculture"],
+         "description": f"Erwerbstätige in Land- und Forstwirtschaft, Fischerei (A) {eurostat} {DERIVED_NOTE}"},
+        {"key": "production", "icon": "y-production", "emoji": "⚙️", "label": "Produktion", "color": "#d9823b",
+         "unit": "workers", "industries": ["industry_other", "manufacturing", "construction"],
+         "description": "Erwerbstätige im Produzierenden Gewerbe: Bergbau, Verarbeitendes Gewerbe, Energie- und "
+         f"Wasserversorgung, Entsorgung (B-E) und Baugewerbe (F) {eurostat} {DERIVED_NOTE}"},
+        {"key": "gold", "icon": "y-gold", "emoji": "💰", "label": "Gold", "color": "#f2c94c", "unit": "eur",
+         "industries": [],
+         "description": "Bruttoinlandsprodukt zu Marktpreisen in Euro je Jahr, am Ort der Wertschöpfung (Eurostat "
+         "nama_10r_3gdp, Mio. € × 10⁶). Eine Stadt ist die Summe ihrer Kreise."},
+        {"key": "science", "icon": "y-science", "emoji": "🔬", "label": "Wissenschaft", "color": "#4fa3e0",
+         "unit": "workers", "industries": [], "description": science},
+        {"key": "culture", "icon": "y-culture", "emoji": "🎭", "label": "Kultur", "color": "#b07ce0",
+         "unit": "workers", "industries": [], "description": culture},
+    ]
