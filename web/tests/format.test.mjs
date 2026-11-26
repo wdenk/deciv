@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { t, setTerms, term, fix } from "../js/i18n.js";
+import { compact, money, dollars, int, pct, yieldValue, popShort } from "../js/format.js";
+
+// Intl setzt vor % und € ein geschütztes Leerzeichen (U+00A0); für den Vergleich normalisieren.
+const n = (s) => s.replace(/[  ]/g, " ");
 
 test("t", () => {
   assert.equal(t("nope.key"), "nope.key");
@@ -14,3 +18,39 @@ test("terms default and set", () => {
   assert.equal(term("l1"), "Bundesland");
 });
 test("fix", () => { assert.equal(fix(3.14159, 2), "3,14"); });
+
+test("format de", () => {
+  assert.equal(n(compact(1234567)), "1,2 Mio.");
+  assert.equal(n(compact(3.4e9)), "3,4 Mrd.");
+  assert.equal(n(money(3.4e9)), "3,4 Mrd. €");
+  assert.equal(int(1234567), "1.234.567");
+  assert.equal(n(pct(0.123)), "12,3 %");
+  assert.equal(n(yieldValue({ unit: "eur" }, 3.4e9)), "3,4 Mrd. €");
+  assert.equal(compact(null), "–");
+  assert.equal(compact(NaN), "–");
+  assert.equal(n(popShort(1234567)), "1,2 Mio.");
+});
+
+test("compact: kleine, negative und Randwerte", () => {
+  assert.equal(compact(0), "0");
+  assert.equal(compact(999), "999");
+  assert.equal(compact(12.4), "12");
+  assert.equal(n(compact(1500)), "1,5 Tsd.");
+  assert.equal(n(compact(-1234567)), "-1,2 Mio.");
+  assert.equal(compact(-5), "-5");
+  assert.equal(n(compact(999600)), "1,0 Mio.");
+  assert.equal(n(compact(123456)), "123 Tsd.");
+  assert.equal(n(compact(2.5e12)), "2,50 Bio.");
+});
+
+test("dollars/int/pct/popShort", () => {
+  assert.equal(n(dollars(1234.4)), "1.234 €");
+  assert.equal(dollars(null), "–");
+  assert.equal(int(null), "–");
+  assert.equal(pct(null), "–");
+  assert.equal(n(pct(0.5, 0)), "50 %");
+  assert.equal(n(popShort(85000)), "85 Tsd.");
+  assert.equal(n(popShort(12.3e6)), "12 Mio.");
+  assert.equal(n(popShort(999600)), "1,0 Mio.");
+  assert.equal(n(yieldValue({ unit: "t" }, 1500)), "1,5 Tsd.");
+});
