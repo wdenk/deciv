@@ -150,6 +150,29 @@ class DerivedTest(unittest.TestCase):
         self.assertIsInstance(w["disabled"], list)
         json.dumps(w)  # muss serialisierbar sein
 
+    def test_web_city_and_banner(self):
+        # P10b: Schwellen für Stadtkacheln und Banner (docs/DATA_CONTRACTS.md, world.json profile.web)
+        web = profile.DE.web_dict()["web"]
+        city, banner = web["city"], web["banner"]
+        self.assertEqual(set(city), {"dot", "tile_visible", "class_min", "spill_min_pop", "spill_div", "landkreis_weight"})
+        self.assertEqual(set(banner), {"pop_floor", "yields_rpx", "compact_rpx", "budget"})
+        self.assertEqual(set(city["class_min"]), {"town", "city", "metropolis", "megalopolis"})
+        mins = [city["class_min"][k] for k in ("town", "city", "metropolis", "megalopolis")]
+        self.assertEqual(mins, sorted(mins))
+        self.assertTrue(0 < city["landkreis_weight"] <= 1)
+        self.assertGreater(city["spill_div"], 0)
+        self.assertGreater(city["spill_min_pop"], 0)
+        self.assertEqual(set(banner["budget"]), {"min", "per_area"})
+        self.assertGreater(banner["budget"]["min"], 0)
+        self.assertGreater(banner["budget"]["per_area"], 0)
+        for key, steps, null_ok in (("dot", city["dot"], True), ("tile_visible", city["tile_visible"], False),
+                                    ("pop_floor", banner["pop_floor"], False)):
+            rpx = [s[0] for s in steps]
+            self.assertTrue(steps and rpx == sorted(set(rpx)) and rpx[0] > 0, key)
+            for _, pop in steps:
+                self.assertTrue((pop is None and null_ok) or (isinstance(pop, int) and pop > 0), key)
+        json.dumps(web)
+
     def test_start_values(self):
         p = profile.DE
         self.assertEqual((p.projection, p.projection_epsg, p.nuts_version, p.capital), ("laea", 3035, 2024, "DE001MC"))

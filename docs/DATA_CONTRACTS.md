@@ -97,7 +97,12 @@ reconciles the document with the built files.
                         "metros": "Metropolregionen", "nation": "Deutschland", "code": "NUTS"},
               "art": {"us_regions": false},
               "web": {"max_rpx": 150, "portrait_zoom": 1.3, "focus_city_min_rpx": 20, "focus_state_max_rpx": 55,
-                      "port_tiers_t": [50000000, 10000000]}},   // = Profile.web_dict(); P10b adds web.city and web.banner
+                      "port_tiers_t": [50000000, 10000000],
+                      "city": {"dot": [[9, null], [18, 200000], [26, 50000]], "tile_visible": [[6, 1000000], [9, 150000]],
+                               "class_min": {"town": 30000, "city": 400000, "metropolis": 1500000, "megalopolis": 5000000},
+                               "spill_min_pop": 1000000, "spill_div": 6, "landkreis_weight": 0.2},
+                      "banner": {"pop_floor": [[8, 240000], [14, 100000], [24, 45000]], "yields_rpx": 24, "compact_rpx": 8,
+                                 "budget": {"min": 6, "per_area": 0.38}}}},   // = Profile.web_dict(); web.city/banner: see below
   "owner":  [int],   // -1 water, -2 foreign land (neighbouring countries, gisco_countries), >=0 index into states
   "county": [int],   // index into counties, -1 if none
   "elev":   [int],   // metres. Land: mean of land samples only. Water: mean of the hex's ETOPO samples below sea
@@ -123,6 +128,25 @@ reconciles the document with the built files.
 ```
 
 (The numbers in `grid`, `width`, `height` and `projection` above only show the shape.)
+
+**`profile.web.city` and `profile.web.banner`** (P10b; read by `web/js/render/art/city.js` and `render/banners.js`;
+`world.js requireProfile` checks every key and its type, a missing key stops the app). Zoom is `Rpx`, the hex radius in
+css px; a *step list* `[[Rpx, pop], ...]` has strictly rising `Rpx > 0`, and the first step whose `Rpx` is above the
+current zoom applies (past the last step: none). Populations compare with a city's **rank population** `rankPop` =
+`population`, times `landkreis_weight` for a county banner of a Landkreis (`county_kind` `"landkreis"`).
+
+| Key | Type, range | Meaning |
+|---|---|---|
+| `city.dot` | step list, pop > 0 or `null` | under `Rpx` a city whose rank population is under `pop` (`null`: every city) is a dot, not a tile; the first step's `Rpx` is also the national view (bigger dots) |
+| `city.tile_visible` | step list, pop > 0 | under `Rpx` a city whose rank population is under `pop` is not drawn |
+| `city.class_min` | object `town`, `city`, `metropolis`, `megalopolis`: number > 0 | smallest population of each tile class (below `town`: village); a Landkreis banner is always a village |
+| `city.spill_min_pop` | number > 0 | a city whose rank population reaches it spreads tiles into the urban hexes of its `footprint` |
+| `city.spill_div` | number > 0 | the k-th spill hex (from 0) is drawn as a town of `population / (spill_div · (k + 1))` |
+| `city.landkreis_weight` | number in (0, 1] | rank weight of a Landkreis banner (an area, not a town), so a kreisfreie Stadt ranks before the Landkreis around it |
+| `banner.pop_floor` | step list, pop > 0 | under `Rpx` only cities whose rank population reaches `pop` get a banner |
+| `banner.yields_rpx` | number > 0 | above it, banners carry the yield row |
+| `banner.compact_rpx` | number > 0 | under it, banners use the compact plate |
+| `banner.budget.min`, `banner.budget.per_area` | numbers > 0 | banners per view = `round(min + per_area · land / plate)`: `land` = css px² of the map's own land hexes (owner ≥ 0) with their centre on screen, `plate` = 170×50 (compact) or 200×62 css px². Cities are taken in rank order; one that does not fit is skipped; the choice ends at the budget |
 
 Cover ids (fixed, unchanged from v2): 0 none · 1 forest_deciduous · 2 forest_evergreen · 3 forest_mixed · 4 scrub ·
 5 grassland · 6 pasture · 7 cropland · 8 wetland · 9 urban · 10 barren · 11 ice. Every entry with `id > 0` lists its

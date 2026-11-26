@@ -13,11 +13,11 @@ import { toggleSpec, layersFor } from "../js/ext/layers/index.js";
 const PROFILE_CITY = {
   dot: [[9, null], [18, 250000], [26, 100000]], tile_visible: [[6, 1000000], [9, 250000]],
   class_min: { town: 150000, city: 400000, metropolis: 1500000, megalopolis: 5000000 },
-  spill_min_pop: 1500000, landkreis_weight: 1,
+  spill_min_pop: 1500000, spill_div: 6, landkreis_weight: 1,
 };
 const PROFILE_BANNER = {
   pop_floor: [[5, 2000000], [8, 700000], [14, 250000], [24, 150000], [40, 100000], [70, 40000]],
-  yields_rpx: 24, compact_rpx: 8, budget: 0.3,
+  yields_rpx: 24, compact_rpx: 8, budget: { min: 6, per_area: 0.38 },
 };
 const WEB = {
   max_rpx: 150, portrait_zoom: 1.3, focus_city_min_rpx: 20, focus_state_max_rpx: 55, port_tiers_t: [50e6, 10e6],
@@ -59,8 +59,9 @@ test("requireProfile prüft jeden Schlüssel, den das Web liest, und nennt ihn",
   };
   for (const key of ["disabled", "terms", "art", "art.us_regions", "web", "web.max_rpx", "web.portrait_zoom", "web.focus_city_min_rpx", "web.focus_state_max_rpx",
     "web.city", "web.city.dot", "web.city.tile_visible", "web.city.class_min", "web.city.class_min.town", "web.city.class_min.city",
-    "web.city.class_min.metropolis", "web.city.class_min.megalopolis", "web.city.spill_min_pop", "web.city.landkreis_weight",
-    "web.banner", "web.banner.pop_floor", "web.banner.yields_rpx", "web.banner.compact_rpx", "web.banner.budget"]) {
+    "web.city.class_min.metropolis", "web.city.class_min.megalopolis", "web.city.spill_min_pop", "web.city.spill_div", "web.city.landkreis_weight",
+    "web.banner", "web.banner.pop_floor", "web.banner.yields_rpx", "web.banner.compact_rpx", "web.banner.budget",
+    "web.banner.budget.min", "web.banner.budget.per_area"]) {
     assert.throws(() => requireProfile(without(key)), (e) => e.message.includes(`„${key}“`), `Schlüssel ${key}`);
   }
   // falscher Typ: Zahl als Text, NaN, 0, Text statt Wahrheitswert, Liste mit Nicht-Text
@@ -253,7 +254,20 @@ test("Spill folgt dem Footprint: nur urbane Footprint-Hexe ohne eigene Stadt, ab
   assert.deepEqual([...s.keys()].sort(), [2, 3, 4]);
   assert.equal(s.get(2).population, 5.1e6 / 6);
   assert.equal(s.get(4).population, 5.1e6 / 12);
+  // spill_div aus dem Profil
+  assert.equal(metroSpill(mk([ruhr], cover), { ...PROFILE_CITY, spill_div: 3 }).get(2).population, 5.1e6 / 3);
   assert.equal(s.get(3).of, ruhr);
   // Düsseldorf liegt unter spill_min_pop (1,5 Mio.), der ländliche Kreis hat keine urbane Zelle
   assert.ok(!s.has(8) && !s.has(7) && !s.has(9));
+});
+
+test("Spill prüft den Rang (rankPop), nicht die nackte Einwohnerzahl", () => {
+  const U = COVER.URBAN;
+  const w = {
+    grid: { size: 3 }, water: [0, 0, 0], cover: [U, U, U], pct: null,
+    cityByCell: new Map([[0, { id: "LK", cell: 0, population: 2e6, county_kind: "landkreis", footprint: [0, 1, 2] }]]),
+  };
+  assert.equal(metroSpill(w, { ...PROFILE_CITY, landkreis_weight: 0.2 }).size, 0);
+  const w2 = { ...w, cityByCell: new Map([[0, { id: "M", cell: 0, population: 2e6, county_kind: null, footprint: [0, 1, 2] }]]) };
+  assert.equal(metroSpill(w2, PROFILE_CITY).size, 2);
 });

@@ -34,7 +34,8 @@ export function yieldValue(y, v) {
 
 export function popShort(n) {
   if (missing(n)) return "–";
-  // 999,96 Mio. als "1.000 Mio." wäre falsch: ab da Milliarden.
+  // 999,96 Mio. als "1.000 Mio." wäre falsch: ab da Milliarden, ebenso ab 999,5 Mrd. Billionen.
+  if (Math.round(n / 1e9) >= 1000) return fix(n / 1e12, 1) + NB + "Bio.";
   if (Math.round(n / 1e6) >= 1000) return fix(n / 1e9, n >= 9.995e9 ? 0 : 1) + NB + "Mrd.";
   if (n >= 1e7) return fix(Math.round(n / 1e6), 0) + NB + "Mio.";
   if (n >= 1e6 || Math.round(n / 1e3) >= 1000) return fix(n / 1e6, 1) + NB + "Mio.";

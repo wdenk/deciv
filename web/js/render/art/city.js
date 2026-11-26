@@ -80,10 +80,11 @@ export function cityIsDot(city, Rpx, cfg = cityProfile()) {
 const spills = new WeakMap(); // world → Map(cell → pseudo-city)
 /**
  * Urban hexes of a big city's footprint drawn as smaller city tiles, so a skyline spreads over the settled area the
- * map really has. A city of profile city.spill_min_pop or more spills into its footprint cells (cities.json
- * `footprint`) whose cover is urban and that hold no city of their own, most developed first; the k-th (from 0)
- * gets a pseudo-city of population / (6 (k + 1)), so its tiles step down from the core (Berlin 5.4M: 900k, 450k,
- * 300k). A rural county banner (no urban cell in its footprint) gets none.
+ * map really has. A city whose rankPop reaches profile city.spill_min_pop spills into its footprint cells
+ * (cities.json `footprint`) whose cover is urban and that hold no city of their own, most developed first; the k-th
+ * (from 0) gets a pseudo-city of population / (city.spill_div · (k + 1)), so its tiles step down from the core
+ * (Berlin 5.4M with spill_div 6: 900k, 450k, 300k). A rural county banner (no urban cell in its footprint) gets
+ * none.
  */
 export function metroSpill(w, cfg = cityProfile()) {
   let out = spills.get(w);
@@ -91,7 +92,7 @@ export function metroSpill(w, cfg = cityProfile()) {
   out = new Map();
   const dev = w.pct?.developed;
   for (const [cell, city] of w.cityByCell) {
-    if (!(city.population >= cfg.spill_min_pop) || !Array.isArray(city.footprint)) continue;
+    if (!(rankPop(city, cfg) >= cfg.spill_min_pop) || !Array.isArray(city.footprint)) continue;
     const cand = [];
     for (const j of city.footprint) {
       if (j === cell || !(j >= 0 && j < w.grid.size) || w.water[j] || w.cityByCell.has(j) || out.has(j)) continue;
@@ -100,7 +101,7 @@ export function metroSpill(w, cfg = cityProfile()) {
     }
     cand.sort((a, b) => b[1] - a[1] || a[0] - b[0]);
     cand.forEach(([j], k) => {
-      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: city.population / (6 * (k + 1)) });
+      out.set(j, { id: `spill-${j}`, name: city.name, capital: false, of: city, population: city.population / (cfg.spill_div * (k + 1)) });
     });
   }
   spills.set(w, out);
@@ -1596,7 +1597,8 @@ export function drawCityTile(ctx, city, x, y, R, opts = {}) {
   const col = stateColor;
   if (cityIsDot(city, Rpx)) {
     const big = CITY_CLASSES.indexOf(classOf(city)) >= CITY_CLASSES.findIndex((k) => k.id === "metropolis");
-    drawCityDot(ctx, x, y, R, { Rpx, s, stateColor: col, capital: isCapital(city), big });
+    const far = Rpx < cityProfile().dot[0][0]; // the zoom below which every city is a dot
+    drawCityDot(ctx, x, y, R, { Rpx, s, stateColor: col, capital: isCapital(city), big, far });
     return;
   }
   const lod = opts.lod ?? lodFor(Rpx);
@@ -1640,9 +1642,10 @@ export function drawCityTile(ctx, city, x, y, R, opts = {}) {
 }
 
 /** The marker used for a city at small zoom: a neutral cream-and-bronze disc on a dark rim (so dots never read as
- *  state-coloured confetti or as resources), ringed for big cities (`big`: metropolis class or more); a gold star for the capital. */
-export function drawCityDot(ctx, x, y, R, { Rpx, s, capital = false, big = false }) {
-  const r = Math.max((big ? 2.8 : 2.1) / s, R * (Rpx < 9 ? (big ? 0.34 : 0.27) : 0.19));
+ *  state-coloured confetti or as resources), ringed for big cities (`big`: metropolis class or more), bigger in the national view (`far`); a gold star for the
+ *  capital. */
+export function drawCityDot(ctx, x, y, R, { s, capital = false, big = false, far = false }) {
+  const r = Math.max((big ? 2.8 : 2.1) / s, R * (far ? (big ? 0.34 : 0.27) : 0.19));
   ctx.beginPath();
   ctx.arc(x + 0.6 / s, y + 0.9 / s, r * 1.1, 0, Math.PI * 2);
   ctx.fillStyle = "rgba(0,0,0,.38)";

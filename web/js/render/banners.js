@@ -13,9 +13,11 @@
 //
 // De-cluttering: the selected and hovered cities go first, then cities by rank (population; a Landkreis banner
 // counts with profile city.landkreis_weight, so a kreisfreie Stadt beats the Landkreis around it), down to a rank
-// floor that falls with zoom and a count budget that scales with the screen area (both from world.json
-// profile.web.banner). A plate stands above its city, slid sideways or below it when that spot is taken; one plate in
-// the way may move to another spot of its own. Only the biggest few cities in view (plus the selected and hovered
+// floor that falls with zoom, until the count budget is used up: budget.min plus budget.per_area plates per
+// plate-sized patch of the map's own land on screen (both from world.json profile.web.banner), so a phone gets a few
+// plates and a big screen more, and the budget, not the room left between plates, decides how many there are. A
+// plate that does not fit is skipped (the next city in rank takes its slot). A plate stands above its city, slid
+// sideways or below it when that spot is taken; one plate in the way may move to another spot of its own. Only the biggest few cities in view (plus the selected and hovered
 // ones) get the yield tier. Plates keep a margin from each other, so they never sit edge to edge. state.bannerFocus
 // fades every other banner (see drawBanners).
 //
@@ -594,6 +596,38 @@ export function bannerOrder(cities, cityCfg = cityProfile()) {
 const SPOTS = ["up", "upR", "upL", "down", "downR", "downL"];
 const SLIDE = 14; // px from the plate's end to the pointer of a slid plate
 
+// Screen area of one plate with its share of room around it (css px²): compact plates, full (one-line) plates.
+const PLATE_AREA = { compact: 170 * 50, full: 200 * 62 };
+
+/**
+ * How many plates a view gets: profile budget.min, plus budget.per_area plates per plate area (PLATE_AREA) of the
+ * map's own land on screen (`landPx`, css px²). The budget grows with the visible land, not with the window, so a
+ * phone that shows all of Germany small gets a few plates and a zoomed-in view more.
+ */
+export function bannerBudget(landPx, compact, cfg = bannerProfile()) {
+  return Math.round(cfg.budget.min + (landPx / PLATE_AREA[compact ? "compact" : "full"]) * cfg.budget.per_area);
+}
+
+const landCache = { key: "", px: 0 };
+/** Css px² of the map's own land (owner >= 0) between x0 and x1 on screen: land hexes whose centre is in view. */
+export function landAreaPx(w, cam, x0 = 0, x1 = cam.w) {
+  const { grid } = w;
+  const owner = w.raw?.owner;
+  if (!(grid.size > 0) || !owner) return Math.max(0, x1 - x0) * cam.h; // a synthetic world (art gallery): the screen
+  const key = `${grid.size}|${cam.x}|${cam.y}|${cam.scale}|${cam.w}|${cam.h}|${x0}|${x1}`;
+  if (landCache.key === key && landCache.w === w) return landCache.px;
+  let n = 0;
+  for (let i = 0; i < grid.size; i++) {
+    if (!(owner[i] >= 0)) continue;
+    const [sx, sy] = cam.toScreen(grid.cx(i), grid.cy(i));
+    if (sx >= x0 && sx <= x1 && sy >= 0 && sy <= cam.h) n++;
+  }
+  const Rpx = grid.R * cam.scale;
+  const px = n * ((3 * Math.sqrt(3)) / 2) * Rpx * Rpx;
+  Object.assign(landCache, { key, w, px });
+  return px;
+}
+
 /** Do two rects overlap? */
 const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
@@ -611,7 +645,7 @@ const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b
  * slid inside them, with the pointer still aimed at the city.
  *
  * Thresholds (profile.web.banner): pop_floor (rank floor by zoom), yields_rpx (yield tier above this hex radius in
- * px), compact_rpx (compact plates below it), budget (plates per plate-sized patch of screen).
+ * px), compact_rpx (compact plates below it), budget {min, per_area} (see bannerBudget).
  */
 export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
   const cfg = bannerProfile();
@@ -621,9 +655,8 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
   const minPop = popFloor(Rpx, cfg);
   const showYields = Rpx > cfg.yields_rpx;
   const L = Rpx < cfg.compact_rpx ? LAYOUTS.compact : LAYOUTS.full;
-  // count budget: profile budget plates per plate-sized patch of screen; collisions thin them out further
-  const unit = L === LAYOUTS.compact ? 170 * 50 : 320 * 90;
-  const budget = Math.max(6, Math.round(((cam.w * cam.h) / unit) * cfg.budget));
+  const bx0 = state.bannerBounds?.x0 ?? 0, bx1 = state.bannerBounds?.x1 ?? cam.w;
+  const budget = bannerBudget(landAreaPx(w, cam, bx0, bx1), L === LAYOUTS.compact, cfg);
   const tierMax = Math.max(3, Math.min(TIER_MAX, Math.round((cam.w * cam.h) / TIER_AREA)));
   const t = typeof ctx.getTransform === "function" ? ctx.getTransform() : null;
   const scale = t ? Math.max(0.5, Math.round(Math.hypot(t.a, t.b) * 4) / 4) : 1;
@@ -631,8 +664,7 @@ export function drawBanners(ctx, cam, w, state, yields, nation = state.nation) {
   const hov = state.hoverCell >= 0 ? w.cityByCell?.get(state.hoverCell) ?? null : null;
   const focus = state.bannerFocus || null;
   const order = bannerOrder(state.cities, cityCfg);
-  // Horizontal room for plates: the screen, or state.bannerBounds {x0, x1} (css px) beside an open dock.
-  const bx0 = state.bannerBounds?.x0 ?? 0, bx1 = state.bannerBounds?.x1 ?? cam.w;
+  // Horizontal room for plates: the screen, or state.bannerBounds {x0, x1} (css px) beside an open dock (bx0, bx1).
   const badges = state.cityBadges || null; // Map id → {label, color}: the city-type tab on tiered banners
   const placed = []; // plates in placing order: {city, pinned, m, sx, sy, dot, tiered, spot, x, y, width, height, ptr, ptrUp, tab, rect}
   const free = (r, skip = null) => !placed.some((p) => p !== skip && hit(r, p.rect));

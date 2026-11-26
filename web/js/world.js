@@ -154,12 +154,15 @@ const PROFILE_KEYS = [
   ["web.city.class_min.metropolis", posNum],
   ["web.city.class_min.megalopolis", posNum],
   ["web.city.spill_min_pop", posNum],
+  ["web.city.spill_div", posNum],
   ["web.city.landkreis_weight", (v) => posNum(v) && v <= 1],
   ["web.banner", isObj],
   ["web.banner.pop_floor", (v) => steps(v, false)],
   ["web.banner.yields_rpx", posNum],
   ["web.banner.compact_rpx", posNum],
-  ["web.banner.budget", posNum],
+  ["web.banner.budget", isObj],
+  ["web.banner.budget.min", posNum],
+  ["web.banner.budget.per_area", posNum],
 ];
 
 /** world.json's profile block, or an error naming the missing key (an old v2 file has no block: no built-in US values). */
