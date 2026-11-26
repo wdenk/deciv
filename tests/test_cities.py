@@ -352,6 +352,7 @@ class BuildSyntheticTest(unittest.TestCase):
             cls.log = out.getvalue()
             cls.cities = json.loads((Path(tmp) / "web" / "cities.json").read_text())
             cls.nation = json.loads((Path(tmp) / "web" / "nation.json").read_text())
+            cls.check = cities.check(Path(tmp) / "web")
         cls.by_id = {c["id"]: c for c in cls.cities}
 
     def test_metros_and_banners(self):
@@ -420,6 +421,114 @@ class BuildSyntheticTest(unittest.TestCase):
         self.assertEqual(n["nation"]["yields"]["science"], 3000)  # J + M_N of the NUTS 0 row
         self.assertEqual(n["nation"]["yields"]["culture"], 3000)  # R-U
         self.assertIsNone(n["nation"]["growth"])
+
+    def test_check_on_the_build(self):
+        self.assertIn(("PASS", "6 Kreise, je genau einer Stadt zugeordnet"), self.check)
+        self.assertIn(("NOTE", "2 Städte an der Kreismitte platziert (kein Ortstreffer): Gdorf, Fstadt"), self.check)
+        self.assertIn(("NOTE", "Science: 0 von 5 Städten mit Wert; Culture: 0 von 5 Städten mit Wert"), self.check)
+        self.assertIn(("NOTE", "2 Metropolregionen, 3 Kreisbanner"), self.check)
+        self.assertFalse([m for lv, m in self.check if lv in ("FAIL", "WARN")], self.check)
+
+
+# --- builder check --------------------------------------------------------------------------------------------
+class CheckTest(unittest.TestCase):
+    def run_check(self, cities_doc, world_counties=("DE111", "DE112", "DE113"), county=None, write_world=True):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp)
+            if cities_doc is not None:
+                (web / "cities.json").write_text(json.dumps(cities_doc))
+            if write_world:
+                (web / "world.json").write_text(json.dumps({
+                    "counties": [{"geoid": g, "name": g} for g in world_counties],
+                    "county": county if county is not None else list(range(len(world_counties)))}))
+            return cities.check(web)
+
+    def city(self, id, counties, metro=True, source="geonames", cell=0, science=None):
+        return {"id": id, "name": id.lower(), "metro": metro, "counties": counties, "place_source": source, "cell": cell,
+                "yields": {"food": 1, "production": 1, "gold": 1.0, "science": science, "culture": None}}
+
+    def test_missing_file_is_a_note(self):
+        self.assertEqual(self.run_check(None), [("NOTE", "cities.json fehlt")])
+
+    def test_every_county_exactly_once(self):
+        out = self.run_check([self.city("DE001MC", ["DE111", "DE112"]), self.city("DE113", ["DE113"], False, cell=2)])
+        self.assertIn(("PASS", "3 Kreise, je genau einer Stadt zugeordnet"), out)
+        self.assertFalse([m for lv, m in out if lv in ("FAIL", "WARN")], out)
+
+    def test_county_twice_or_in_no_city_fails(self):
+        out = self.run_check([self.city("DE001MC", ["DE111", "DE112"]), self.city("DE002M", ["DE112", "DE999"])])
+        fails = [m for lv, m in out if lv == "FAIL"]
+        self.assertEqual(len(fails), 1, out)
+        for code in ("DE113", "DE112", "DE999"):
+            self.assertIn(code, fails[0])
+
+    def test_no_banners_profile_allows_counties_without_city(self):
+        p = dataclasses.replace(profile.DE, county_banners=False)
+        with mock.patch.object(profile, "get", return_value=p):
+            out = self.run_check([self.city("DE001MC", ["DE111", "DE112"])])
+        self.assertFalse([m for lv, m in out if lv == "FAIL"], out)
+        self.assertTrue(any(lv == "NOTE" and "DE113" in m for lv, m in out), out)
+
+    def test_place_source_and_yield_notes(self):
+        out = self.run_check([self.city("DE001MC", ["DE111", "DE112"], science=5),
+                              self.city("DE113", ["DE113"], False, source="kreismitte", cell=2)])
+        self.assertIn(("NOTE", "1 Städte an der Kreismitte platziert (kein Ortstreffer): de113"), out)
+        self.assertIn(("NOTE", "Science: 1 von 2 Städten mit Wert; Culture: 0 von 2 Städten mit Wert"), out)
+        bad = self.run_check([self.city("DE001MC", ["DE111", "DE112", "DE113"], source="irgendwo")])
+        self.assertTrue(any(lv == "FAIL" and "place_source" in m for lv, m in bad), bad)
+
+    def test_banner_on_a_hex_of_another_county_is_counted(self):
+        out = self.run_check([self.city("DE001MC", ["DE111", "DE112"]), self.city("DE113", ["DE113"], False, cell=0)])
+        self.assertIn(("NOTE", "1 Banner auf dem Hex eines anderen Kreises: de113"), out)
+
+
+class SharedCellCheckTest(unittest.TestCase):
+    """pipeline.check: a cell shared because a county banner's county has no hex of its own is a NOTE (P5b)."""
+
+    def run_check(self, web, interim):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from pipeline import check
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wd, idir = Path(tmp) / "web", Path(tmp) / "interim"
+            wd.mkdir()
+            idir.mkdir()
+            for name, doc in web.items():
+                (wd / name).write_text(json.dumps(doc))
+            for name, doc in interim.items():
+                (idir / f"{name}.json").write_text(json.dumps(doc))
+            return check.run(wd, idir, quiet=True, builder_checks_=[])
+
+    def dataset(self):
+        try:  # discover -s tests puts tests/ on sys.path; "python -m unittest tests.test_cities" does not
+            from test_check import dataset
+        except ImportError:
+            from tests.test_check import dataset
+        web, interim = dataset()
+        web["cities.json"][1]["cell"] = 0  # Small (county banner DE112) shares Big's cell
+        web["cities.json"][1]["footprint"] = [0, 3, 4]
+        return web, interim
+
+    def test_banner_without_own_hex_is_a_note(self):
+        web, interim = self.dataset()
+        web["world.json"]["county"] = [0, 0, -1, 0, 0, -1]  # DE112 owns no hex
+        rep = self.run_check(web, interim)
+        warns = [m for lv, m in rep.lines if lv == "WARN"]
+        self.assertFalse([m for m in warns if "more than one city" in m], warns)
+        self.assertIn(("NOTE", "cells shared because a county banner's county has no hex of its own: 1 (Big+Small)"), rep.lines)
+        self.assertIn(("PASS", "cells holding more than one city: 0"), rep.lines)
+
+    def test_banner_with_own_hex_stays_a_warn(self):
+        web, interim = self.dataset()
+        rep = self.run_check(web, interim)
+        self.assertIn(("WARN", "cells holding more than one city: 1 (Big+Small)"), rep.lines)
 
 
 if __name__ == "__main__":

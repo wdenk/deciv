@@ -412,6 +412,8 @@ def build() -> None:
         del c["place"]
 
     nation = economy(regions[area.country], None, years, None)
+    print(f"    Einwohner aller Städte {sum(c['population'] for c in cities):,} ".replace(",", ".")
+          + f"(Bund {nation['population']:,})".replace(",", "."))
     write_web("cities.json", cities)
     write_web("nation.json", {
         "vintage": stats_payload["vintage"],
@@ -422,3 +424,63 @@ def build() -> None:
         "industries": dict(INDUSTRIES),
         "gdp_industries": {},
     })
+
+
+# ---------------------------------------------------------------- builder check (pipeline check, part 3)
+
+
+def check(web_dir: Path) -> list[tuple[str, str]]:
+    """Jeder Kreis gehört zu genau einer Stadt (Entwurf §6.14), Platzierung ohne Ortstreffer, Science/Culture-
+    Abdeckung (Entwurf §6.5), Metros/Kreisbanner und Banner auf dem Hex eines anderen Kreises."""
+    web_dir = Path(web_dir)
+    path = web_dir / "cities.json"
+    if not path.exists():
+        return [("NOTE", "cities.json fehlt")]
+    rows = [c for c in json.loads(path.read_text()) if isinstance(c, dict)]
+    out: list[tuple[str, str]] = []
+    wpath = web_dir / "world.json"
+    world = json.loads(wpath.read_text()) if wpath.exists() else None
+    if world is None:
+        out.append(("NOTE", "world.json fehlt, Kreiszuordnung nicht geprüft"))
+    else:
+        geoids = [c.get("geoid") for c in world.get("counties") or [] if isinstance(c, dict)]
+        count = Counter(g for c in rows for g in c.get("counties") or [])
+        missing = [g for g in geoids if not count[g]]
+        double = sorted(g for g, n in count.items() if n > 1)
+        unknown = sorted(set(count) - set(geoids))
+        problems = []
+        if missing and profile.get().county_banners:
+            problems.append(f"ohne Stadt: {', '.join(missing)}")
+        elif missing:
+            out.append(("NOTE", f"{len(missing)} Kreise ohne Stadt (Profil ohne Kreisbanner): {_names(missing)}"))
+        if double:
+            problems.append(f"in mehreren Städten: {', '.join(double)}")
+        if unknown:
+            problems.append(f"nicht auf der Karte: {', '.join(unknown)}")
+        if problems:
+            out.append(("FAIL", f"Kreise nicht genau einer Stadt zugeordnet – {'; '.join(problems)}"))
+        elif not missing:
+            out.append(("PASS", f"{len(geoids)} Kreise, je genau einer Stadt zugeordnet"))
+        county, index = world.get("county"), {g: i for i, g in enumerate(geoids)}
+        if isinstance(county, list):
+            off = [str(c.get("name")) for c in rows
+                   if isinstance(c.get("cell"), int) and 0 <= c["cell"] < len(county) and county[c["cell"]] >= 0
+                   and county[c["cell"]] not in {index.get(g) for g in c.get("counties") or []}]
+            out.append(("NOTE", f"{len(off)} Banner auf dem Hex eines anderen Kreises" + (f": {_names(off, 40)}" if off else "")))
+
+    bad = [str(c.get("id")) for c in rows if "place_source" in c and c["place_source"] not in PLACE_SOURCES]
+    if bad:
+        out.append(("FAIL", f"place_source muss {', '.join(PLACE_SOURCES)} sein: {_names(bad)}"))
+    absent = [str(c.get("id")) for c in rows if "place_source" not in c]
+    if absent:
+        out.append(("NOTE", f"{len(absent)} Städte ohne place_source: {_names(absent)}"))
+    centre = [str(c.get("name")) for c in rows if c.get("place_source") == "kreismitte"]
+    out.append(("NOTE", f"{len(centre)} Städte an der Kreismitte platziert (kein Ortstreffer)"
+                + (f": {_names(centre, 40)}" if centre else "")))
+    n = len(rows)
+    have = {k: sum(1 for c in rows if (c.get("yields") or {}).get(k) is not None) for k in ("science", "culture")}
+    out.append(("NOTE", f"Science: {have['science']} von {n} Städten mit Wert; "
+                        f"Culture: {have['culture']} von {n} Städten mit Wert"))
+    n_metro = sum(1 for c in rows if c.get("metro") is True)
+    out.append(("NOTE", f"{n_metro} Metropolregionen, {n - n_metro} Kreisbanner"))
+    return out
