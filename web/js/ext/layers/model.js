@@ -73,19 +73,9 @@ export const SITE_RULES = {
   },
 };
 
-/**
- * The port tier limits in metric tonnes from world.json `profile.web.port_tiers_t` ([big, medium], descending).
- * No built-in default: a missing or malformed entry stops with its key name, like world.js requireProfile.
- */
-export function portTiersT(w) {
-  const v = w?.profile?.web?.port_tiers_t;
-  const ok = Array.isArray(v) && v.length === 2 && v.every((x) => typeof x === "number" && Number.isFinite(x) && x > 0) && v[0] > v[1];
-  if (!ok) throw new Error(t("loading.profileKey", { key: "web.port_tiers_t" }));
-  return v;
-}
-
 export function createModel(w) {
-  const tiersT = portTiersT(w);
+  // port tier limits in t, [big, medium]: world.json profile.web.port_tiers_t, checked by world.js requireProfile
+  const tiersT = w.profile.web.port_tiers_t;
   const m = {
     w, version: 0, data: {},
     net: null, ports: [], airports: [], installations: [], ranges: [], parks: [], wonders: [], routes: [],

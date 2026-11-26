@@ -352,6 +352,20 @@ def land_owner(kinds: list) -> int:
     return FOREIGN
 
 
+def anchored_corner(min_x: float, max_y: float, margin: float, anchor: tuple[float, float],
+                    radius: float) -> tuple[float, float]:
+    """The top-left corner (min_x, max_y, projection plane km, y up) the map's margin is measured from, moved
+    outward so that the map origin (min_x − margin, max_y + margin), the centre of hex (0, 0), lies on the
+    profile's anchor lattice: the anchor shifted by whole columns (√3·R) and double rows (3·R, keeping the odd-r
+    row parity). The hexes then stay put whatever the margin; a wider margin only adds rows and columns (P10d).
+    The left and top margins grow by less than one column or two rows; right and bottom keep `margin`."""
+    w, h2 = SQRT3 * radius, 3 * radius
+    eps = 1e-9  # an origin exactly on the lattice (the profile's own margin) must not add a column
+    k = math.ceil((anchor[0] - (min_x - margin)) / w - eps)
+    m = math.ceil(((max_y + margin) - anchor[1]) / h2 - eps)
+    return anchor[0] - k * w + margin, anchor[1] + m * h2 - margin
+
+
 def build() -> None:
     p = profile.get()
     nuts = load_interim("gisco_nuts")
@@ -376,9 +390,10 @@ def build() -> None:
                 xs.append(x)
                 ys.append(y)
     margin = p.margin_km
-    proj = plane(margin, min(xs), max(ys))
-    width = max(xs) - min(xs) + 2 * margin
-    height = max(ys) - min(ys) + 2 * margin
+    min_x, max_y = anchored_corner(min(xs), max(ys), margin, p.grid_anchor_km, p.radius_km)
+    proj = plane(margin, min_x, max_y)
+    width = max(xs) - min_x + 2 * margin
+    height = max_y - min(ys) + 2 * margin
     grid = HexGrid.covering(width, height, p.radius_km)
     print(f"    Gitter {grid.cols}×{grid.rows} = {grid.size} Hexe mit {p.radius_km:g} km Radius")
 

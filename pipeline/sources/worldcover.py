@@ -40,22 +40,19 @@ CLASSES = {
     90: "Krautiges Feuchtgebiet", 95: "Mangroven", 100: "Moos und Flechten",
 }
 
-# Äußerste Punkte je Land (lon_min, lat_min, lon_max, lat_max): Selfkant, Haldenwanger Eck, Neißeaue,
-# List auf Sylt. Aus ihnen und dem Profil (Projektion, Kartenrand) folgt das Abrufgebiet.
-COUNTRY_BBOX = {"DE": (5.866, 47.270, 15.042, 55.059)}
 
 
 def window(prof: profile_mod.Profile | None = None) -> tuple[float, float, float, float]:
     """(lon_min, lat_min, lon_max, lat_max) des Abrufgebiets: das Kartenrechteck samt Rand.
 
-    Das Land (Rechteck aus COUNTRY_BBOX) wird in die Kartenprojektion gebracht, um `margin_km`
+    Das Land (Profilfeld country_bbox_lonlat, die äußersten Punkte) wird in die Kartenprojektion gebracht, um `margin_km`
     erweitert und der Rand des so entstehenden Rechtecks zurück nach lon/lat gerechnet; die
     Ecken der Karte liegen wegen der Projektion weiter außen als die Kantenmitten. Nach außen auf
     0,01° gerundet und nie größer als `bbox_lonlat` des Profils. Ohne bekanntes Landesrechteck oder
     Projektion gilt `bbox_lonlat`.
     """
     prof = prof or profile_mod.get()
-    box = COUNTRY_BBOX.get(prof.country)
+    box = prof.country_bbox_lonlat
     if box is None or prof.projection != "laea":
         return tuple(prof.bbox_lonlat)
     proj = LAEA(**prof.projection_params)

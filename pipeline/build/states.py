@@ -116,9 +116,10 @@ def label_anchor(grid: HexGrid, owner: list[int], s: int, name: str) -> dict | N
 
 
 PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"]
-ENERGY_NOTE = ("Nur die als Ressourcen kartierten Kraftwerke und Wind-, Solar- und Speichercluster, jeweils oberhalb "
-               "der Schwelle des Typs (siehe Typbeschreibung), werden gezählt: das ist nicht die gesamte "
-               "Erzeugungsleistung des Landes.")
+ENERGY_NOTE = ("Leistung der Anlagen mit veröffentlichter Koordinate in diesem Land (resources.json mapped.by_state; "
+               "MaStR ab 1 MW je Lokation, Kohle, Gas und Öl aus OPSD, Stand 2020), unabhängig davon, ob sie als Symbol "
+               "auf der Karte stehen. Das ist nicht der Kraftwerksbestand des Landes: Anlagen ohne veröffentlichte "
+               "Koordinate fehlen, Windparks auf See gehören zu keinem Land.")
 
 
 def land_shares(world: dict, s: int) -> dict | None:
@@ -133,24 +134,26 @@ def land_shares(world: dict, s: int) -> dict | None:
 
 
 def energy_by_state() -> dict[str, dict] | None:
-    """Kürzel → {unit, total, by_type, sites, note}, summiert aus den resources.json-Standorten aller MW-Typen
-    (Länder ohne kartierten Standort bekommen die Nullzeile unter ""); None, wenn resources.json nicht gebaut ist."""
+    """NUTS-1-Code → {unit, total, by_type, plants, note} aus resources.json `mapped.by_state` aller MW-Typen: die
+    Anlagen mit veröffentlichter Koordinate je Land, nicht die Symbole (Korrekturrunde 1, P10d; die Symbolschwelle ändert
+    hier nichts). Länder ohne Anlage bekommen die Nullzeile unter ""; None, wenn resources.json nicht gebaut ist."""
     path = WEB_DATA / "resources.json"
     if not path.exists():
         return None
     res = json.loads(path.read_text())
-    mw_types = [t["id"] for t in res["types"] if t["unit"] == "MW"]
+    mw_types = [t for t in res["types"] if t["unit"] == "MW"]
+    ids = [t["id"] for t in mw_types]
     mw: dict[str, dict] = {}
-    sites: dict[str, dict] = {}
-    for it in res["items"]:
-        if it["type"] in mw_types and it.get("state"):
-            mw.setdefault(it["state"], dict.fromkeys(mw_types, 0))[it["type"]] += it["value"] or 0
-            sites.setdefault(it["state"], dict.fromkeys(mw_types, 0))[it["type"]] += 1
+    plants: dict[str, dict] = {}
+    for t in mw_types:
+        for fips, part in ((t.get("mapped") or {}).get("by_state") or {}).items():
+            mw.setdefault(fips, dict.fromkeys(ids, 0))[t["id"]] += part["mw"]
+            plants.setdefault(fips, dict.fromkeys(ids, 0))[t["id"]] += part["plants"]
     out = {}
-    for abbr in ["", *mw]:
-        by_type = {k: round(v) for k, v in mw.get(abbr, dict.fromkeys(mw_types, 0)).items()}
-        out[abbr] = {"unit": "MW", "total": sum(by_type.values()), "by_type": by_type,
-                     "sites": sites.get(abbr, dict.fromkeys(mw_types, 0)), "note": ENERGY_NOTE}
+    for fips in ["", *mw]:
+        by_type = {k: round(v) for k, v in mw.get(fips, dict.fromkeys(ids, 0)).items()}
+        out[fips] = {"unit": "MW", "total": sum(by_type.values()), "by_type": by_type,
+                     "plants": plants.get(fips, dict.fromkeys(ids, 0)), "note": ENERGY_NOTE}
     return out
 
 
@@ -192,7 +195,7 @@ def build() -> None:
                 "ranks": {},
                 "label": label_anchor(grid, owner, i, name),
                 "land": land_shares(world, i),
-                "energy": dict(energy.get(abbr[fips]) or energy[""]) if energy is not None else None,
+                "energy": dict(energy.get(fips) or energy[""]) if energy is not None else None,
             }
         )
     rank_states(states)

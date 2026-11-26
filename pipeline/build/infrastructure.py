@@ -53,6 +53,16 @@ def _n(v: int) -> str:
     return f"{v // 1_000_000} Mio." if v >= 1_000_000 and v % 1_000_000 == 0 else f"{v:,}".replace(",", ".")
 
 
+# P10d: Wo eine Linie in einem Wasser-Hex endet (Fähranleger Norddeich, Hafen Rostock, Fehmarn und Sassnitz, die auf
+# der Karte im Wasser liegen), entfällt die letzte Verbindung; ein Wasser-Hex, das sie zwischen zwei Landhexen
+# durchquert (Brücke, Damm, Uferstraße am Bodensee oder an der Weser), bleibt.
+WATER_RULE = ("Eine Verbindung in ein Wasser-Hex bleibt nur, wenn die Linie es zwischen zwei Landhexen durchquert "
+              "(Brücke, Damm zu einer Insel, Uferstrecke über ein Bucht- oder Seehex); endet sie im Wasser-Hex "
+              "(Fähranleger, Hafenbecken, eine Insel, die auf der Karte kein Landhex hat), entfällt diese Verbindung. "
+              "Erkannt wird das nur an der Zahl seiner Verbindungen im Netz der Ebene: ein Wasser-Hex mit einer "
+              "Verbindung ist eine Sackgasse, eines mit zwei oder mehr ein Durchgang; zwei Linien, die beide im "
+              "selben Wasser-Hex enden, gelten daher ebenfalls als Durchgang.")
+
 RULES = {
     "roads": "Natural Earth 1:10m Straßen, alle 4 km abgetastet und auf Verbindungen zwischen Hexmittelpunkten "
              "gelegt, nur auf deutschem Boden. Klasse 0 (Autobahn): alle Linien, die Natural Earth als Schnellstraße "
@@ -63,14 +73,15 @@ RULES = {
              "was in Deutschland verläuft, bleibt, auch wenn das Objekt im Ausland weiterläuft. Bekannte Unschärfe: "
              "Natural Earth enthält nur einen kleinen Teil des Bundesstraßennetzes, und der Verlauf stimmt nur "
              "auf Hexgröße; ein Grenzhex kann dadurch ein kurzes Stück einer Straße des Nachbarlands tragen, wenn "
-             "deren Abtastpunkt knapp auf deutscher Seite liegt. Die Ebene ist Kartenschmuck, keine Statistik.",
+             "deren Abtastpunkt knapp auf deutscher Seite liegt. " + WATER_RULE + " Die Ebene ist Kartenschmuck, "
+             "keine Statistik.",
     "rail": f"Natural Earth 1:10m Eisenbahnen vom Maßstabsrang {RAIL_MAX_SCALERANK} oder niedriger, alle 4 km "
             f"abgetastet und auf Verbindungen zwischen Hexmittelpunkten gelegt; Stufe 0 (Hauptstrecke) ist Rang "
             f"{RAIL_MAIN_SCALERANK} oder niedriger. Strecken im Ausland werden abgeschnitten. Gewählt nach "
             "Zählung: bis Rang 8 entsteht ein Netz ohne Lücken zwischen den Großstädten, die Ränge 9 und 10 würden "
             "es füllen; die Hauptstrecken (bis Rang 6) bilden ein zusammenhängendes Netz, mit Rang 5 zerfielen "
-            "sie in Teile. Die Daten enthalten weder Betreiber noch Verkehrsleistung, unterscheiden keine "
-            "Hochgeschwindigkeitsstrecken und sind verallgemeinert.",
+            "sie in Teile. " + WATER_RULE + " Die Daten enthalten weder Betreiber noch Verkehrsleistung, "
+            "unterscheiden keine Hochgeschwindigkeitsstrecken und sind verallgemeinert.",
     "ports": "Nur Seehäfen aus der Eurostat-Tabelle mar_go_aa (Güterumschlag in metrischen Tonnen); Binnenhäfen wie "
              "Duisburg fehlen in dieser Fassung. Der Ort stammt aus UN/LOCODE, ersatzweise aus Natural Earth; Häfen "
              "ohne Koordinate stehen nicht auf der Karte (Liste in ports_unmapped). Der Rang zählt unter allen "
@@ -250,7 +261,7 @@ def build_roads(grid, proj, owner, ne, foreign_idx):
     for (a, b), cls in sorted(cls_of.items()):
         nm = min(names[(a, b)], key=_route_key) if names[(a, b)] else None
         roads.append([a, b, cls, nm])
-    return roads
+    return drop_water_dead_ends(roads, owner)
 
 
 def build_rail(grid, proj, owner, ne, foreign_idx):
@@ -271,7 +282,23 @@ def build_rail(grid, proj, owner, ne, foreign_idx):
                     if owner[a] == -2 or owner[b] == -2 or (owner[a] < 0 and owner[b] < 0):
                         continue
                     tier_of[(a, b)] = min(tier, tier_of.get((a, b), 9))
-    return [[a, b, t] for (a, b), t in sorted(tier_of.items())]
+    return drop_water_dead_ends([[a, b, t] for (a, b), t in sorted(tier_of.items())], owner)
+
+
+def water_ends(links: list, owner: list[int]) -> tuple[list, list]:
+    """(Verbindungen mit einem Wasser-Ende, davon Sackgassen): ein Wasser-Hex (owner -1) mit nur einer Verbindung
+    im Netz ist eine Sackgasse. Verbindungen zwischen zwei Wasser-Hexen gibt es nicht (build_roads/build_rail)."""
+    degree = Counter(c for link in links for c in link[:2] if owner[c] == -1)
+    wet = [link for link in links if owner[link[0]] == -1 or owner[link[1]] == -1]
+    dead = [link for link in wet if any(owner[c] == -1 and degree[c] == 1 for c in link[:2])]
+    return wet, dead
+
+
+def drop_water_dead_ends(links: list, owner: list[int]) -> list:
+    """WATER_RULE: Verbindungen, die in einem Wasser-Hex enden, entfallen; Durchgänge durch ein Wasser-Hex bleiben."""
+    _, dead = water_ends(links, owner)
+    gone = {id(link) for link in dead}
+    return [link for link in links if id(link) not in gone]
 
 
 # ------------------------------------------------------------------ sites
@@ -555,6 +582,15 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
         else:
             cells = {c for l in links for c in l[:2]}
             out.append(("PASS", f"infrastructure.json {key}: {len(links)} neighbour links on {len(cells)} hexes"))
+    if len(owner) == n and not any(lv == "FAIL" for lv, _ in out):
+        parts = []
+        for key in ("roads", "rail"):
+            wet, dead = water_ends(doc[key], owner)
+            cells = sorted({c for link in dead for c in link[:2] if owner[c] == -1})
+            parts.append(f"{key} {len(wet)}" + (f" ({len(dead)} Sackgasse{'n' if len(dead) != 1 else ''} im Wasser: "
+                                                 f"Hex {', '.join(map(str, cells))})" if dead else
+                                                 " (Durchgänge: Brücke, Damm oder Ufer)" if wet else ""))
+        out.append(("NOTE", "infrastructure.json Verbindungen mit Wasser-Ende: " + ", ".join(parts)))
     if any(not (r[3] is None or isinstance(r[3], str)) for r in doc["roads"] if len(r) > 3):
         out.append(("FAIL", "infrastructure.json roads: route name must be a string or null"))
 

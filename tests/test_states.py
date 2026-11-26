@@ -90,15 +90,25 @@ class BuildSyntheticTest(unittest.TestCase):
         self.assertTrue(all(labels))
         self.assertTrue(all(lo <= l["size"] <= hi for l in labels))
 
-    def test_energy_from_resources(self):
-        res = {"types": [{"id": "wind", "unit": "MW"}, {"id": "mine", "unit": "t"}],
-               "items": [{"type": "wind", "state": "BW", "value": 120.4}, {"type": "mine", "state": "BW", "value": 5}]}
+    def test_energy_from_the_plants_with_coordinates_not_the_symbols(self):
+        # Korrekturrunde 1 (P10d): energy summiert mapped.by_state (Anlagen mit veröffentlichter Koordinate) und hängt
+        # nicht an der Symbolschwelle; Wind auf See gehört zu keinem Land.
+        res = {"types": [{"id": "wind", "unit": "MW", "mapped": {"mw": 2350.0, "plants": 51, "no_state": {"plants": 1, "mw": 50.0},
+                                                                  "by_state": {"DE1": {"plants": 50, "mw": 2300.4}}}},
+                         {"id": "wind_offshore", "unit": "MW", "mapped": {"mw": 900.0, "plants": 3, "by_state": {},
+                                                                           "no_state": {"plants": 3, "mw": 900.0}}},
+                         {"id": "solar", "unit": "MW", "mapped": None}],
+               "items": []}  # kein einziges Symbol: energy bleibt trotzdem gefüllt
         (self.web).mkdir(parents=True, exist_ok=True)
         (self.web / "resources.json").write_text(json.dumps(res))
         s = self.run_build()
-        self.assertEqual(s[0]["energy"]["by_type"], {"wind": 120})
-        self.assertEqual(s[1]["energy"]["total"], 0)
-
+        bw, be = s[0]["energy"], s[1]["energy"]
+        self.assertEqual(bw["by_type"], {"wind": 2300, "wind_offshore": 0, "solar": 0})
+        self.assertEqual(bw["plants"], {"wind": 50, "wind_offshore": 0, "solar": 0})
+        self.assertEqual(bw["total"], 2300)
+        self.assertEqual(be["total"], 0)
+        self.assertIn("veröffentlicht", bw["note"])
+        self.assertNotIn("sites", bw)
 
 if __name__ == "__main__":
     unittest.main()

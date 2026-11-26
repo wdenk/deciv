@@ -1,7 +1,7 @@
 """Kraftwerke auf der Hex-Karte: große Kraftwerke und die Ballungen von Wind, Solar, Batterie, Biomasse, Geothermie.
 
 Wie strategische Ressourcen auf einem Civ-Feld, aber nur bedeutende Standorte: jeder Typ hat eine Schwelle aus dem
-Profil (`plant_min_mw`, `cluster_min_mw`, `offshore_rings`), die in seiner Beschreibung steht.
+Profil (`plant_min_mw`, `cluster_min_mw`), die in seiner Beschreibung steht.
 
 Zwei Quellen mit verschiedenem Datenstand (Datenvertrag, Abschnitt resources.json):
   * `mastr` (Marktstammdatenregister, aktuell): Wind an Land und auf See, Solar, Wasser, Biomasse, Geothermie,
@@ -31,13 +31,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from ..core import profile
-from ..core.geo import MapProjection
+from ..core.geo import MapProjection, Shape, ShapeIndex
 from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, write_web
 from .cities import city_of_county
 
-REQUIRES = ["_world", "mastr", "opsd", "cities.json"]
+REQUIRES = ["_world", "gisco_nuts", "mastr", "opsd", "cities.json"]
 PRODUCES = ["resources.json"]
 
 SOURCES = ("mastr", "opsd")
@@ -60,7 +60,7 @@ TYPES = [
     _t("pumped_storage", "Pumpspeicherkraftwerk", "🔄", "#2f7fb8", "mastr", "pumped_storage", "site", "pumped_storage"),
     _t("geothermal", "Geothermie", "♨️", "#d9534f", "mastr", "geothermal", "cluster", "geothermal"),
     _t("wind", "Windkraft", "🌬️", "#9fd8cb", "mastr", "wind", "cluster", "wind"),
-    _t("wind_offshore", "Windkraft auf See", "🌊", "#4f9fd0", "mastr", "wind", "cluster", "wind", icon="r-wind",
+    _t("wind_offshore", "Windkraft auf See", "🌊", "#4f9fd0", "mastr", "wind", "cluster", "wind_offshore",
        offshore=True),
     _t("solar", "Solarenergie", "☀️", "#ffc93c", "mastr", "solar", "cluster", "solar"),
     _t("battery", "Batteriespeicher", "🔋", "#7bc96f", "mastr", "battery", "cluster", "battery"),
@@ -82,10 +82,6 @@ def type_of(p: dict, fuel: str) -> str | None:
     if p.get("offshore"):
         return OFFSHORE_TYPE.get(key)
     return FUEL_TYPE.get(key)
-
-# Das Profil kennt keine Schwelle für Öl und Biomasse (`plant_min_mw`/`cluster_min_base_mw` sind in A1 fest und
-# gehören P2a): Öl nimmt die Schwelle von Gas, Biomasse die von Wind. Ein Profil mit eigenem Schlüssel gewinnt.
-FALLBACK_KEY = {"oil": "gas", "biomass": "wind"}
 
 FUEL_DE = {"coal": "Kohle", "gas": "Gas", "oil": "Öl", "hydro": "Wasserkraft", "pumped_storage": "Pumpspeicher",
            "wind": "Wind", "solar": "Solar", "battery": "Batterie", "geothermal": "Geothermie", "bio": "Biomasse",
@@ -276,13 +272,35 @@ def load_plants(sources: dict[str, dict] | None = None) -> tuple[list[dict], str
     return plants, vintage
 
 
+def plant_states(plants: list[dict], place: "Placer", world: dict, gisco: dict) -> None:
+    """Setzt `state` (NUTS-1-Code) je Anlage: das Land, in dessen GISCO-Umriss ihre Koordinate liegt; außerhalb aller
+    Umrisse (Küste, Grenze, Generalisierung) das Land ihrer Landzelle (dieselbe Regel wie für die Symbole, 1 Ring); sonst
+    None. Ein Park auf See (`offshore`) gehört zu keinem Land. Grundlage von `mapped.by_state` (Korrekturrunde 1, P10d)."""
+    by_fips = {s["fips"]: s for s in gisco["states"]}
+    fips = world["states"]
+    idx = ShapeIndex([Shape([[place.proj(lon, lat) for lon, lat in r] for r in by_fips[f]["rings"]]) for f in fips])
+    for p in plants:
+        if p.get("offshore"):
+            p["state"] = None
+            continue
+        x, y = place.proj(p["lon"], p["lat"])
+        k = idx.locate(x, y)
+        if k < 0:
+            cell = place.land_cell(x, y, 1)
+            k = place.owner[cell] if cell >= 0 else -1
+        p["state"] = fips[k] if k >= 0 else None
+
+
 def thresholds(prof=None) -> dict[str, int]:
     """Schwelle in MW je Typ aus dem Profil (Einzelstandorte: plant_min_mw, Ballungen: cluster_min_mw)."""
     prof = prof or profile.get()
     out = {}
     for t in TYPES:
-        pool = prof.plant_min_mw if t["mode"] == "site" else prof.cluster_min_mw
-        out[t["id"]] = pool[t["key"]] if t["key"] in pool else pool[FALLBACK_KEY[t["key"]]]
+        name, pool = ("plant_min_mw", prof.plant_min_mw) if t["mode"] == "site" else \
+            ("cluster_min_base_mw", prof.cluster_min_mw)
+        if t["key"] not in pool:
+            raise ValueError(f"Profil {prof.id}: {name} hat keinen Schlüssel {t['key']!r} (Typ {t['id']})")
+        out[t["id"]] = pool[t["key"]]
     return out
 
 
@@ -458,15 +476,20 @@ def _stat(stats: dict, *path):
 
 
 def mapped_totals(plants: list[dict]) -> dict[str, dict]:
-    """{Typ: {mw, plants}} über die Quellanlagen mit Koordinate (jede Anlage zählt mit der Leistung jedes ihrer
-    Brennstoffe, wie bei der Bündelung), unabhängig davon, ob ein Symbol daraus wird."""
+    """{Typ: {mw, plants, by_state: {NUTS 1: {plants, mw}}, no_state: {plants, mw}}} über die Quellanlagen mit
+    Koordinate (jede Anlage zählt mit der Leistung jedes ihrer Brennstoffe, wie bei der Bündelung), unabhängig davon, ob
+    ein Symbol daraus wird. Das Land ist `state` der Anlage (plant_states); ohne Land (auf See, außerhalb) unter no_state."""
     out: dict[str, dict] = {}
     for p in plants:
         for fuel, f in p["fuels"].items():
             if tid := type_of(p, fuel):
-                row = out.setdefault(tid, {"mw": 0.0, "plants": 0})
+                row = out.setdefault(tid, {"mw": 0.0, "plants": 0, "by_state": {}, "no_state": {"plants": 0, "mw": 0.0}})
                 row["mw"] += f["mw"]
                 row["plants"] += 1
+                part = row["by_state"].setdefault(p["state"], {"plants": 0, "mw": 0.0}) if p.get("state") \
+                    else row["no_state"]
+                part["mw"] += f["mw"]
+                part["plants"] += 1
     return out
 
 
@@ -492,8 +515,11 @@ def coverage(t: dict, sources: dict[str, dict], plants: list[dict], items: list[
         in_op = {"mw": round(sum(r["mw"] for r in rows), 1), "units": sum(r["units"] for r in rows),
                  "source": "mastr", "vintage": stand_label("mastr", sources), "label": STAGE_LABEL["in_operation"]}
     mine = mapped_totals(plants).get(t["id"])
+    part = lambda x: {"plants": x["plants"], "mw": round(x["mw"], 1)}  # noqa: E731
     mapped = mine and {"mw": round(mine["mw"], 1), "plants": mine["plants"], "source": t["source"],
-                       "vintage": stand_label(t["source"], sources), "label": STAGE_LABEL["mapped"]}
+                       "vintage": stand_label(t["source"], sources), "label": STAGE_LABEL["mapped"],
+                       "by_state": {k: part(v) for k, v in sorted(mine["by_state"].items())},
+                       "no_state": part(mine["no_state"]) if mine["no_state"]["plants"] else None}
     row = shown_totals(items).get(t["id"], {"sites": 0, "mw": 0})
     shown = {"sites": row["sites"], "mw": row["mw"], "label": STAGE_LABEL["shown"]}
     return in_op, mapped or None, shown
@@ -582,6 +608,7 @@ def build() -> None:
     sources = load_sources()
     plants, vintage = load_plants(sources)
     place = Placer(world)
+    plant_states(plants, place, world, load_interim("gisco_nuts"))
     limits = thresholds(prof)
     items, dropped = power_plants(place, plants, limits)
     items.sort(key=lambda it: (RANK[it["type"]], -(it["value"] or 0), it["name"], it["cell"]))
@@ -637,12 +664,86 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
             out.append(("NOTE", f"{tid}: in Betrieb {_de(in_op['mw'])} MW, mit Koordinate {_de(mapped['mw'])} MW, "
                                 f"als Symbol gezeigt {_de(shown['mw'])} MW ({shown['sites']} Standorte); der Rest liegt "
                                 "unter der Bündelschwelle"))
+    out += _check_mapped_by_state(types)
+    out += _check_state_symbols(web_dir, types, items)
+    out += _check_state_energy(web_dir, types)
     source_of = {t.get("id"): t.get("source") for t in types}
     bad = [str(it.get("name")) for it in items if it.get("source") != source_of.get(it.get("type"))]
     if bad:
         out.append(("FAIL", f"{len(bad)} Einträge mit anderer oder fehlender source als ihr Typ: {', '.join(bad[:5])}"))
     out += _check_cells(web_dir, items)
     return out
+
+
+def _check_mapped_by_state(types: list[dict]) -> list[tuple[str, str]]:
+    """Invariante (Korrekturrunde 1): je Typ ist Σ mapped.by_state + mapped.no_state = mapped (Anlagen genau, MW bis auf
+    die Rundung auf 0,1 MW je Teil)."""
+    out, ok = [], 0
+    for t in types:
+        m = t.get("mapped")
+        if not isinstance(m, dict):
+            continue
+        if not isinstance(m.get("by_state"), dict) or "no_state" not in m:
+            out.append(("FAIL", f"{t.get('id')}: mapped ohne by_state/no_state"))
+            continue
+        parts = list(m["by_state"].values()) + ([m["no_state"]] if m["no_state"] else [])
+        n, mw = sum(x["plants"] for x in parts), sum(x["mw"] for x in parts)
+        if n != m.get("plants") or abs(mw - m["mw"]) > 0.05 * (len(parts) + 1):
+            out.append(("FAIL", f"{t.get('id')}: Summe über die Länder und ohne Land {n} Anlagen, {_de(mw, 1)} MW ≠ mapped "
+                                f"{m.get('plants')} Anlagen, {_de(m['mw'], 1)} MW"))
+        else:
+            ok += 1
+    if ok and not out:
+        out.append(("PASS", f"mapped je Land: Summe über die Länder und ohne Land = mapped bei {ok} Typen"))
+    return out
+
+
+def _check_state_symbols(web_dir: Path, types: list[dict], items: list[dict]) -> list[tuple[str, str]]:
+    """Korrekturrunde 1: für die Typen in profile.cluster_state_min_mw zeigt jedes Land mit mindestens so viel MW mit
+    Koordinate (mapped.by_state) mindestens ein Symbol (item.state); sonst WARN mit Land und MW."""
+    wpath = web_dir / "world.json"
+    world = json.loads(wpath.read_text()) if wpath.exists() else {}
+    abbr = {s.get("fips"): s.get("abbr") for s in world.get("states") or [] if isinstance(s, dict)}
+    if not abbr:
+        return [("NOTE", "world.json ohne states: Symbole je Land nicht geprüft")]
+    out = []
+    by_id = {t.get("id"): t for t in types}
+    for tid, min_mw in profile.get().cluster_state_min_mw.items():
+        by_state = ((by_id.get(tid) or {}).get("mapped") or {}).get("by_state")
+        if not isinstance(by_state, dict):
+            continue
+        shown = Counter(it.get("state") for it in items if it.get("type") == tid)
+        big = {abbr.get(f, f): v["mw"] for f, v in by_state.items() if v["mw"] >= min_mw}
+        miss = [f"{a} ({_de(mw)} MW)" for a, mw in big.items() if not shown[a]]
+        if miss:
+            out.append(("WARN", f"{tid}: Länder mit mindestens {_de(min_mw)} MW mit Koordinate ohne Symbol: {', '.join(miss)}"))
+        else:
+            out.append(("PASS", f"{tid}: jedes Land ab {_de(min_mw)} MW mit Koordinate zeigt ein Symbol ("
+                                + ", ".join(f"{a} {shown[a]}" for a in big) + ")"))
+    return out
+
+
+def _check_state_energy(web_dir: Path, types: list[dict]) -> list[tuple[str, str]]:
+    """Korrekturrunde 1: states.json energy ist mapped.by_state – je Land und Typ dieselbe Leistung (auf ganze MW) und
+    Anlagenzahl; damit ist Σ Länder + no_state = mapped auch dort."""
+    spath = web_dir / "states.json"
+    if not spath.exists():
+        return [("NOTE", "states.json fehlt: Länder-Energie nicht gegen mapped.by_state geprüft")]
+    rows = {s.get("fips"): (s.get("energy") or {}) for s in json.loads(spath.read_text()) if isinstance(s, dict)}
+    bad = []
+    for t in types:
+        by_state = (t.get("mapped") or {}).get("by_state")
+        if t.get("unit") != "MW" or not isinstance(by_state, dict):
+            continue
+        for fips, e in rows.items():
+            part = by_state.get(fips) or {"mw": 0, "plants": 0}
+            got_mw, got_n = (e.get("by_type") or {}).get(t["id"]), (e.get("plants") or {}).get(t["id"])
+            if got_mw is None or abs(got_mw - part["mw"]) > 0.5 or got_n != part["plants"]:
+                bad.append(f"{fips} {t['id']}: energy {got_mw} MW/{got_n} ≠ mapped.by_state {part['mw']} MW/{part['plants']}")
+    if bad:
+        return [("FAIL", f"states.json energy weicht von mapped.by_state ab: {'; '.join(bad[:5])}"
+                         + (f" (+{len(bad) - 5})" if len(bad) > 5 else ""))]
+    return [("PASS", f"states.json energy = mapped.by_state für {len(rows)} Länder")]
 
 
 def _check_cells(web_dir: Path, items: list[dict]) -> list[tuple[str, str]]:

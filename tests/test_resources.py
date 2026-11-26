@@ -31,6 +31,15 @@ def world(water=()):
             "counties": ["DE111"], "states": ["DE9"], "state_abbr": ["NI"]}
 
 
+def gisco_states():
+    """Ein Land (DE9, NI), dessen Umriss die linke Hälfte des Gitters deckt (Spalten 0–4); rechts liegt kein Umriss,
+    dort gilt das Land der Landzelle (Rückfall wie bei den Symbolen)."""
+    x1 = GRID.center(4, 0)[0] + 6.0
+    ring = [PROJ.inverse(x, y) for x, y in ((-20.0, -20.0), (x1, -20.0), (x1, 200.0), (-20.0, 200.0), (-20.0, -20.0))]
+    return {"states": [{"fips": "DE9", "abbr": "NI", "name": "Niedersachsen", "rings": [[list(p) for p in ring]]}],
+            "counties": []}
+
+
 def plant(id, col, row, fuels, source="mastr", name=None, operator=None, offshore=False, dx=0.0):
     lon, lat = lonlat(col, row, dx)
     return {"id": id, "name": name or id, "operator": operator, "lon": lon, "lat": lat, "offshore": offshore,
@@ -38,8 +47,13 @@ def plant(id, col, row, fuels, source="mastr", name=None, operator=None, offshor
             "source": source}
 
 
+# Die Fixtures prüfen den Mechanismus mit Bündelschwelle 51 MW für Wind und Solar (Basis 500 bei R = 8 km), unabhängig
+# vom kalibrierten Profilwert (P10d: 1000 → 102 MW); test_thresholds_from_profile prüft den Profilwert selbst.
+PROF51 = dataclasses.replace(profile.DE, cluster_min_base_mw={**profile.DE.cluster_min_base_mw, "wind": 500, "solar": 500})
+
+
 def run(plants, water=(), prof=None):
-    prof = prof or profile.get()
+    prof = prof or PROF51
     place = resources.Placer(world(water))
     return resources.power_plants(place, plants, resources.thresholds(prof))
 
@@ -56,9 +70,14 @@ class TypesTest(unittest.TestCase):
         self.assertEqual({k: t[k] for k in ("hydro", "coal_plant", "gas_plant", "pumped_storage")},
                          {"hydro": 100, "coal_plant": 500, "gas_plant": 500, "pumped_storage": 300})
         self.assertEqual({k: t[k] for k in ("wind", "solar", "battery", "geothermal")},
-                         {"wind": 51, "solar": 51, "battery": 41, "geothermal": 10})
+                         {"wind": 82, "solar": 92, "battery": 41, "geothermal": 10})
+        self.assertEqual(t["wind_offshore"], 102)
 
-    def test_oil_and_biomass_have_no_profile_key_and_follow_gas_and_wind(self):
+    def test_oil_and_biomass_have_their_own_profile_keys(self):
+        # P10d: eigene Profilschlüssel statt FALLBACK_KEY (Öl wie Gas, Biomasse wie bisher 500 MW Basis)
+        self.assertFalse(hasattr(resources, "FALLBACK_KEY"))
+        self.assertEqual(profile.DE.plant_min_mw["oil"], 500)
+        self.assertEqual(profile.DE.cluster_min_base_mw["biomass"], 500)
         t = resources.thresholds(profile.get())
         self.assertEqual((t["oil_plant"], t["biomass"]), (500, 51))
         own = dataclasses.replace(profile.get(), plant_min_mw={**profile.get().plant_min_mw, "oil": 300},
@@ -66,9 +85,22 @@ class TypesTest(unittest.TestCase):
         t = resources.thresholds(own)
         self.assertEqual((t["oil_plant"], t["biomass"]), (300, 102))  # 1000 × (8/25)²
 
+    def test_missing_profile_key_stops_with_its_name(self):
+        own = dataclasses.replace(profile.get(), plant_min_mw={k: v for k, v in profile.get().plant_min_mw.items()
+                                                               if k != "oil"})
+        with self.assertRaisesRegex(ValueError, "plant_min_mw.*oil"):
+            resources.thresholds(own)
+
     def test_thresholds_follow_the_radius(self):
         big = dataclasses.replace(profile.get(), radius_km=25.0)
-        self.assertEqual(resources.thresholds(big)["wind"], 500)
+        self.assertEqual(resources.thresholds(big)["wind"], 800)
+
+    def test_wind_at_sea_has_its_own_key(self):
+        # Korrekturrunde 1: die Schwelle für Wind an Land zieht die Parks auf See nicht mit
+        self.assertEqual(resources.BY_ID["wind_offshore"]["key"] if "key" in resources.BY_ID["wind_offshore"] else
+                         [t for t in resources.TYPES if t["id"] == "wind_offshore"][0]["key"], "wind_offshore")
+        high = dataclasses.replace(profile.get(), cluster_min_base_mw={**profile.get().cluster_min_base_mw, "wind": 5000})
+        self.assertEqual(resources.thresholds(high)["wind_offshore"], resources.thresholds()["wind_offshore"])
 
 
 class NamesTest(unittest.TestCase):
@@ -296,9 +328,35 @@ class TypeDocsTest(unittest.TestCase):
         self.plants += [plant("OW", 4, 0, {"wind": 300}, offshore=True),  # Park auf See, Wasserhex
                         plant("W2", 6, 6, {"wind": 30})]  # unter der Bündelschwelle (51 MW)
         self.items, _ = run(self.plants, water=self.WATER)
+        resources.plant_states(self.plants, resources.Placer(world(self.WATER)), world(self.WATER), gisco_states())
         resources.locate(self.items, world(self.WATER), [{"id": "DE001MC", "counties": ["DE111"]}])
-        self.types = {t["id"]: t for t in resources.build_types(profile.get(), resources.thresholds(), SOURCES,
+        self.types = {t["id"]: t for t in resources.build_types(PROF51, resources.thresholds(PROF51), SOURCES,
                                                                 self.plants, self.items)}
+
+    def test_mapped_by_state_sums_to_mapped(self):
+        # Korrekturrunde 1 (P10d): je Typ die Anlagen mit Koordinate nach Land (NUTS 1), auf See unter no_state
+        for t in self.types.values():
+            m = t["mapped"]
+            if not m:
+                continue
+            parts = list(m["by_state"].values()) + ([m["no_state"]] if m["no_state"] else [])
+            self.assertEqual(sum(x["plants"] for x in parts), m["plants"], t["id"])
+            self.assertAlmostEqual(sum(x["mw"] for x in parts), m["mw"], delta=0.05 * len(parts) + 1e-9)
+        wind, sea = self.types["wind"]["mapped"], self.types["wind_offshore"]["mapped"]
+        self.assertEqual(wind["by_state"], {"DE9": {"plants": 2, "mw": 90.0}})
+        self.assertIsNone(wind["no_state"])
+        self.assertEqual(sea["by_state"], {})
+        self.assertEqual(sea["no_state"], {"plants": 1, "mw": 300.0})
+
+    def test_plant_state_from_the_outline_else_the_land_cell(self):
+        inside, outside, sea = plant("A", 2, 5, {"wind": 5}), plant("B", 8, 5, {"wind": 5}), \
+            plant("S", 2, 0, {"wind": 5}, offshore=True)
+        w = world(self.WATER)
+        resources.plant_states([inside, outside, sea], resources.Placer(w), w, gisco_states())
+        self.assertEqual((inside["state"], outside["state"], sea["state"]), ("DE9", "DE9", None))
+        w["owner"] = [-1] * GRID.size  # außerhalb des Umrisses und ohne Landzelle: kein Land
+        resources.plant_states([outside], resources.Placer(w), w, gisco_states())
+        self.assertIsNone(outside["state"])
 
     def test_all_types_with_source_and_vintage_even_without_sites(self):
         self.assertEqual(list(self.types), [t["id"] for t in resources.TYPES])
@@ -379,7 +437,7 @@ class TypeDocsTest(unittest.TestCase):
 
 
 def synthetic_interim(name):
-    return {"_world": world(), "mastr": SOURCES["mastr"], "opsd": SOURCES["opsd"]}[name]
+    return {"_world": world(), "mastr": SOURCES["mastr"], "opsd": SOURCES["opsd"], "gisco_nuts": gisco_states()}[name]
 
 
 class BuildTest(unittest.TestCase):
@@ -389,6 +447,7 @@ class BuildTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "cities.json").write_text(json.dumps([{"id": "DE001MC", "counties": ["DE111"]}]))
             with mock.patch.object(resources, "WEB_DATA", Path(tmp)), \
+                    mock.patch.dict(profile.PROFILES, {"de": PROF51}), \
                     mock.patch.object(resources, "load_interim", side_effect=synthetic_interim), \
                     mock.patch.object(resources, "write_web", side_effect=lambda n, d: wrote.update({n: d})), \
                     mock.patch("builtins.print"):
@@ -401,6 +460,9 @@ class BuildTest(unittest.TestCase):
         self.assertEqual({(i["state"], i["cbsa"]) for i in doc["items"]}, {("NI", "DE001MC")})
         self.assertEqual(doc["summary"]["national"]["coal_plant"]["value"], 800)
         self.assertEqual(doc["summary"]["national"]["solar"]["count"], 0)
+        by = {t["id"]: t for t in doc["types"]}
+        self.assertEqual(by["wind"]["mapped"]["by_state"], {"DE9": {"plants": 1, "mw": 60.0}})
+        self.assertEqual(by["coal_plant"]["mapped"]["by_state"], {"DE9": {"plants": 1, "mw": 800.0}})
         json.dumps(doc, allow_nan=False)  # serialisierbar
 
 
@@ -417,7 +479,9 @@ class CheckTest(unittest.TestCase):
         v = "MaStR, Stand 2026-11-26"
         return {"vintage": vintage,
                 "types": [{"id": "wind", "source": "mastr", "vintage": v, "in_operation": {"mw": 1000, "source": "mastr"},
-                           "mapped": {"mw": 900, "source": "mastr"}, "shown": {"mw": 600, "sites": 3}},
+                           "mapped": {"mw": 900, "plants": 5, "source": "mastr",
+                                      "by_state": {"DE9": {"plants": 4, "mw": 850.0}}, "no_state": {"plants": 1, "mw": 50.0}},
+                           "shown": {"mw": 600, "sites": 3}},
                           {"id": "wind_offshore", "source": "mastr", "vintage": v},
                           {"id": "biomass", "source": "mastr", "vintage": v}],
                 "items": [{"type": "wind", "source": "mastr", "name": "A", "cell": 1, "state": "NI", "cbsa": "DE001MC"},
@@ -488,6 +552,55 @@ class CheckTest(unittest.TestCase):
         d = self.doc()
         d["items"][1]["state"] = "NI"  # Offshore hat kein Land
         self.assertTrue(any("Offshore" in m for m in self.fails(self.check(d, owner=[-1, 0]))))
+
+    def test_mapped_by_state_must_add_up(self):
+        rows = self.check(self.doc())
+        self.assertIn(("PASS", "mapped je Land: Summe über die Länder und ohne Land = mapped bei 1 Typen"), rows)
+        d = self.doc()
+        d["types"][0]["mapped"]["by_state"]["DE9"]["mw"] = 800.0
+        self.assertTrue(any("wind" in m and "Summe" in m for m in self.fails(self.check(d))))
+        d = self.doc()
+        d["types"][0]["mapped"]["no_state"] = None
+        self.assertTrue(any("wind" in m and "Summe" in m for m in self.fails(self.check(d))))
+        d = self.doc()
+        del d["types"][0]["mapped"]["by_state"]
+        self.assertTrue(any("by_state" in m for m in self.fails(self.check(d))))
+
+    def test_a_land_with_much_mapped_power_but_no_symbol_warns(self):
+        # Korrekturrunde 1: ein Land mit >= cluster_state_min_mw MW mit Koordinate eines Typs zeigt mindestens ein Symbol
+        def run_with(by_state, items):
+            d = self.doc()
+            d["types"][0]["mapped"].update(mw=sum(v["mw"] for v in by_state.values()) + 50.0,
+                                           plants=sum(v["plants"] for v in by_state.values()) + 1, by_state=by_state)
+            d["items"] = items
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "resources.json").write_text(json.dumps(d))
+                (Path(tmp) / "world.json").write_text(json.dumps({"owner": [0, 0], "states": [
+                    {"fips": "DE1", "abbr": "BW", "name": "BW"}, {"fips": "DE9", "abbr": "NI", "name": "NI"}]}))
+                return resources.check(Path(tmp))
+        big = {"DE1": {"plants": 40, "mw": 2300.0}, "DE9": {"plants": 90, "mw": 14000.0}}
+        ni = {"type": "wind", "source": "mastr", "name": "A", "cell": 1, "state": "NI", "cbsa": None}
+        rows = run_with(big, [ni])
+        warns = [m for lv, m in rows if lv == "WARN"]
+        self.assertEqual(len(warns), 1, rows)
+        self.assertIn("wind", warns[0])
+        self.assertIn("BW (2.300 MW)", warns[0])
+        rows = run_with(big, [ni, {**ni, "state": "BW", "name": "B"}])
+        self.assertFalse([m for lv, m in rows if lv == "WARN"], rows)
+        self.assertTrue(any(lv == "PASS" and "wind: jedes Land ab 1.000 MW" in m for lv, m in rows), rows)
+
+    def test_state_energy_must_equal_mapped_by_state(self):
+        def run_with(energy):
+            d = self.doc()
+            d["types"][0]["unit"] = "MW"
+            with tempfile.TemporaryDirectory() as tmp:
+                (Path(tmp) / "resources.json").write_text(json.dumps(d))
+                (Path(tmp) / "states.json").write_text(json.dumps([{"fips": "DE9", "abbr": "NI", "energy": energy}]))
+                return resources.check(Path(tmp))
+        ok = run_with({"by_type": {"wind": 850}, "plants": {"wind": 4}})
+        self.assertIn(("PASS", "states.json energy = mapped.by_state für 1 Länder"), ok)
+        bad = run_with({"by_type": {"wind": 600}, "plants": {"wind": 3}})  # die Symbole statt der Anlagen
+        self.assertTrue(any("mapped.by_state" in m for m in self.fails(bad)))
 
     def test_missing_world_is_a_note(self):
         self.assertIn(("NOTE", "world.json fehlt, Lage der Symbole (Wasser/Land) nicht geprüft"), self.check(self.doc()))

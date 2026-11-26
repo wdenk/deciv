@@ -1,6 +1,7 @@
 // Banners: plate texts in German formats (format.js with its roll-over), and the count budget (rank order, the
 // budget ends the choice, a plate that does not fit is skipped).
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { compact, popShort } from "../js/format.js";
 import { setActiveProfile } from "../js/world.js";
@@ -13,7 +14,7 @@ const CITY = {
   class_min: { town: 30000, city: 400000, metropolis: 1500000, megalopolis: 5000000 },
   spill_min_pop: 1000000, spill_div: 6, landkreis_weight: 0.2,
 };
-const BANNER = { pop_floor: [[8, 240000], [14, 100000], [24, 45000]], yields_rpx: 24, compact_rpx: 8, budget: { min: 3, per_area: 1e-9 } };
+const BANNER = { pop_floor: [[8, 240000], [14, 100000], [24, 45000]], yields_rpx: 24, compact_rpx: 8, budget: { min: 3, per_area: 1e-9, plate_area: { compact: 8500, full: 12400 } } };
 const profile = (banner = BANNER) => setActiveProfile({ web: { city: CITY, banner } });
 
 /** A 2D context that paints nothing and records every fillText. */
@@ -78,10 +79,21 @@ test("Überlauf in die nächste Einheit bei deutschen Formaten", () => {
 });
 
 test("Budget: min plus per_area Platten je Plattenfläche sichtbaren eigenen Landes", () => {
-  const cfg = { budget: { min: 6, per_area: 0.5 } };
+  const cfg = { budget: { min: 6, per_area: 0.5, plate_area: { compact: 170 * 50, full: 200 * 62 } } };
   assert.equal(bannerBudget(0, true, cfg), 6);
   assert.equal(bannerBudget(170 * 50 * 10, true, cfg), 11);
   assert.equal(bannerBudget(200 * 62 * 10, false, cfg), 11);
+  // die Plattenfläche kommt aus dem Profil (P10d), nicht aus einer Konstante im JS
+  const big = { budget: { min: 6, per_area: 0.5, plate_area: { compact: 170 * 50 * 2, full: 200 * 62 * 2 } } };
+  assert.equal(bannerBudget(170 * 50 * 10, true, big), 9);
+  // Profil de: dieselben Budgets wie mit der früheren Konstante PLATE_AREA {170×50, 200×62}
+  const de = JSON.parse(readFileSync(new URL("../data/world.json", import.meta.url))).profile.web.banner;
+  for (const px of [0, 1e4, 1.234e5, 4.4e5, 9.9e5, 2.5e6]) {
+    for (const compact of [true, false]) {
+      const old = Math.round(de.budget.min + (px / (compact ? 170 * 50 : 200 * 62)) * de.budget.per_area);
+      assert.equal(bannerBudget(px, compact, de), old, `${px} ${compact}`);
+    }
+  }
   // Landfläche: nur eigene Zellen (owner >= 0) mit Mittelpunkt im Bild, je Hex 3·√3/2·Rpx²
   const w = { grid: { R: 10, size: 4, cx: (i) => [10, 20, 5000, 30][i], cy: () => 10 }, raw: { owner: [0, 3, 0, -2] } };
   const cam = { scale: 1, x: 0, y: 0, w: 100, h: 100, toScreen: (x, y) => [x, y] };

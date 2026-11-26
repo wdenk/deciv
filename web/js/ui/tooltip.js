@@ -14,10 +14,17 @@ const nameOf = (table, id) => table.find((x) => x.id === id)?.name;
 // Zeile für eine Stadt oder einen Kreis im Hex-Tooltip: die volle Bezeichnung nennt die Art („Landkreis Celle“,
 // „Kreisfreie Stadt Chemnitz“, „Berlin (Metropolregion)“), nicht nur den Namen.
 export const cityTipLine = (city) =>
-  `<b>${esc(city.full || city.name)}</b> <span class="muted">· ${popShort(city.population)} ${esc(t("pop.residents"))}</span>`;
+  `<b>${esc(city.full || city.name)}</b> <span class="muted">· ${popShort(city.population)} ${esc(t("pop.residents"))}${
+    city.state_capital ? ` · ${esc(capitalText(city))}` : ""}</span>`;
 
-// „MaStR, Stand 2026-11-26“ aus der Typbeschreibung von resources.json („… Quelle: MaStR, Stand 2026-11-26. …“); sonst "".
-export const resourceSource = (ty) => /Quelle: ([^.]*?Stand [0-9-]+)/.exec(ty?.description || "")?.[1] ?? "";
+// Zusatz für cities.json `state_capital`: eine Metropolregion trägt ihn wegen ihres namensgebenden Orts („mit
+// Landeshauptstadt Kiel“, nicht die Region selbst), eine Stadt oder ein Kreisbanner heißt „Landeshauptstadt“; sonst "".
+export const capitalText = (city) =>
+  !city?.state_capital ? "" : city.metro ? t("panel.stateCapitalIn", { name: city.name }) : t("panel.stateCapital");
+
+// Quelle und Stand eines Ressourcentyps: das Feld `vintage` aus resources.json („MaStR, Stand 2026-11-26“), P10d statt
+// eines Musters in der Beschreibung; ohne Typ oder vintage "" (der Tooltip nennt dann keine Quelle).
+export const resourceSource = (ty) => ty?.vintage ?? "";
 
 export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   const raw = w.raw;

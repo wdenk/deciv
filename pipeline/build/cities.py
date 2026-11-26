@@ -100,20 +100,66 @@ def full_name(county_name: str, kind: str) -> str:
     return county_name if has_genus(county_name) else f"Landkreis {county_name}"
 
 
+def spell(name: str) -> str:
+    """Eine Schreibung für Abkürzungen, gleich aus welcher Quelle (P10d): nach jedem Abkürzungspunkt vor einem
+    Buchstaben ein Leerzeichen ("Weiden i.d.OPf." → "Weiden i. d. OPf.", "Dillingen a.d. Donau" → "… a. d. Donau")."""
+    return re.sub(r"\.(?=[^\W\d_])", ". ", name)
+
+
+def county_display_name(gisco_name: str, gemeinden: list[str]) -> str:
+    """Kreisname für Banner (`county_name`, `full`) und Kreistabelle (counties.json), eine Regel (P10d): der GISCO-Name
+    ohne Zusätze (clean_county_name); eine kreisfreie Stadt mit genau einer Gemeinde (`gemeinden`: deren eurostat_lau-
+    Namen) heißt wie diese Gemeinde (amtlicher Name, GISCO schreibt etwa „Weiden i. d. Opf“), ein Zweitname nach "/"
+    entfällt, wenn GISCO nur den Teil davor führt ("Cottbus/Chóśebuz" → "Cottbus", wie place_of). Dann spell()."""
+    clean = clean_county_name(gisco_name)
+    if kind_by_name(gisco_name) == "kreisfrei" and len(gemeinden) == 1:
+        lau = display_name(gemeinden[0])
+        first = lau.split("/", 1)[0]
+        clean = first if "/" in lau and norm(first) == norm(clean) else lau
+    return spell(clean)
+
+
+_BRACKET = re.compile(r"\s*\([^()]*\)$")
+
+
 def banner_names(cities: list[dict]) -> None:
     """Setzt `name` der Kreisbanner: kreisfrei = der Ort (`place`), Landkreis = der bereinigte Kreisname; trägt ein
     anderer Banner (auch eine Metro) schon diesen Namen, bekommt der Landkreis das Präfix LKR (Namen mit Gattung
-    bleiben). Metros bleiben unverändert. Zwei gleiche Namen danach sind ein Fehler (ValueError)."""
+    bleiben). Ein Klammerzusatz am Ende ("Oldenburg (Oldenburg)", "Nienburg (Weser)") entfällt bei allen Städten, wenn
+    die Stammform (base_name) unter allen Namen eindeutig bleibt; sonst bleibt er ("Frankfurt (Oder)" neben "Frankfurt
+    am Main"). `full` behält ihn (P10d). Zwei gleiche Namen danach sind ein Fehler (ValueError)."""
     banners = [c for c in cities if not c["metro"]]
     for c in banners:
-        c["name"] = c["place"] if c["county_kind"] == "kreisfrei" else c["county_name"]
+        c["name"] = spell(c["place"] if c["county_kind"] == "kreisfrei" else c["county_name"])
     count = Counter(norm(c["name"]) for c in cities)
     for c in banners:
         if c["county_kind"] == "landkreis" and count[norm(c["name"])] > 1 and not has_genus(c["county_name"]):
             c["name"] = LKR + c["county_name"]
+    stems = Counter(base_name(c["name"]) for c in cities)
+    for c in cities:
+        if _BRACKET.search(c["name"]) and stems[base_name(c["name"])] == 1:
+            c["name"] = _BRACKET.sub("", c["name"])
     dup = sorted(n for n, k in Counter(norm(c["name"]) for c in cities).items() if k > 1)
     if dup:
         raise ValueError(f"Bannernamen mehrfach vergeben: {', '.join(dup)}")
+
+
+def state_capital_problems(capitals: tuple, gemeinden: dict[str, list[str]]) -> list[str]:
+    """Prüft die Landeshauptstädte des Profils (NUTS-3-Code, Ortsname) gegen eurostat_lau (`gemeinden`: NUTS 3 →
+    Gemeindenamen): je Eintrag genau eine Gemeinde dieses Namens im Kreis. Leere Liste = alle eindeutig."""
+    out = []
+    for geoid, name in capitals:
+        n = sum(1 for g in gemeinden.get(geoid, ()) if norm(display_name(g)) == norm(name))
+        if n != 1:
+            out.append(f"{geoid} {name}: {n} Gemeinden dieses Namens im Kreis")
+    return out
+
+
+def mark_state_capitals(cities: list[dict], capitals: tuple) -> None:
+    """`state_capital` je Stadt: wahr, wenn eine Landeshauptstadt des Profils in ihren Kreisen liegt und die Stadt nach
+    ihr heißt (eine Metropolregion nach ihrem namensgebenden Ort: Potsdam in der Metropolregion Berlin markiert sie nicht)."""
+    for c in cities:
+        c["state_capital"] = any(g in c["counties"] and base_name(c["name"]) == base_name(name) for g, name in capitals)
 
 
 def _match(items: list[dict], key: str, name: str) -> tuple[str, list[dict]] | None:
@@ -419,14 +465,14 @@ def build() -> None:
         cname = kind = None
         if not grp["metro"]:
             gname = county_name.get(cid, place)
-            cname, kind = clean_county_name(gname), kind_by_name(gname)
+            cname, kind = county_display_name(gname, [g["name"] for g in idx.gemeinden.get(cid, ())]), kind_by_name(gname)
             if kind != kind_by_count(len(idx.gemeinden.get(cid, ()))):
                 kinds_differ.append(f"{cid} {gname} ({len(idx.gemeinden.get(cid, ()))} Gemeinden)")
         cities.append({
             "id": cid,
             "name": grp["name"],  # Kreisbanner: banner_names() below
             "full": f"{grp['name']} (Metropolregion)" if grp["metro"] else full_name(cname, kind),
-            "place": place,
+            "place": spell(place),
             "county_name": cname,
             "county_kind": kind,
             "states": sorted({abbr[nuts.parent(g, 1)] for g in members}),
@@ -440,6 +486,14 @@ def build() -> None:
             "counties": members,
         })
     banner_names(cities)
+    on_map = tuple(c for c in area.state_capitals if c[0] in world["counties"])  # eine Testwelt hat nicht alle Kreise
+    bad = state_capital_problems(on_map, {g: [x["name"] for x in v] for g, v in idx.gemeinden.items()})
+    if bad:
+        raise ValueError("Landeshauptstädte im Profil nicht eindeutig in eurostat_lau: " + "; ".join(bad))
+    mark_state_capitals(cities, on_map)
+    print(f"    Landeshauptstädte: {len(on_map)} von {len(area.state_capitals)} des Profils je genau eine Gemeinde in "
+          f"eurostat_lau ({len({g[:3] for g, _ in on_map})} Länder); state_capital bei "
+          f"{sum(c['state_capital'] for c in cities)} Städten")
     cities.sort(key=lambda c: (-c["population"], c["id"]))
 
     cells = assign_cells(cities, world, grid)
@@ -542,6 +596,12 @@ def check(web_dir: Path) -> list[tuple[str, str]]:
              or (c.get("metro") is True and c.get("county_kind") is not None)]
     if kinds:
         out.append(("FAIL", f"county_kind muss kreisfrei, landkreis (Kreisbanner) oder null (Metro) sein: {_names(kinds)}"))
+    nobool = [str(c.get("id")) for c in rows if not isinstance(c.get("state_capital"), bool)]
+    if nobool:
+        out.append(("FAIL", f"state_capital muss boolesch sein (fehlt oder falsch): {_names(nobool)}"))
+    else:
+        caps = [str(c.get("name")) for c in rows if c["state_capital"]]
+        out.append(("NOTE", f"{len(caps)} Städte mit state_capital (Landeshauptstadt): {_names(caps, 40)}"))
     lkr = [str(c.get("name")) for c in rows if str(c.get("name")).startswith(LKR)]
     if lkr:
         out.append(("NOTE", f"{len(lkr)} Landkreise mit Präfix „Lkr.“: {_names(lkr, 40)}"))

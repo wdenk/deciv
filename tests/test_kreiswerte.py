@@ -273,6 +273,7 @@ class BuildP6bTest(unittest.TestCase):
         gisco["counties"][0]["rings"] = [self.rect(4301, 4321)]
         gisco["counties"][1]["rings"] = [self.rect(4321, 4341)]
         gisco["counties"][2]["rings"] = [self.rect(4343, 4345)]  # C: kleiner Kreis ohne Probenpunkt, ein eigener Zellenstreifen
+        gisco["scale"] = "1:3 Mio."
         store.save_interim("gisco_nuts", gisco)
         store.save_interim("nuts_stats", small_stats(), vintage="Eurostat-Regionalstatistik: Bevölkerung 1.1.2025")
         self.cells = [(4310500, 3210500), (4312500, 3210500), (4330500, 3210500), (4332500, 3210500), (4344500, 3210500)]
@@ -470,6 +471,45 @@ class BuildP6bTest(unittest.TestCase):
         self.assertIn("A (−99 %)", note)
         self.assertNotIn("falschen Kreis", self.by["broadband"].get("note", ""))  # nur Raster-Linsen
 
+    def test_note_names_the_scale_of_the_boundary_data(self):
+        # P10d: der Maßstab kommt aus dem gisco_nuts-Interim, nicht aus dem Code (hier ein anderer als im Profil).
+        g = store.load_interim("gisco_nuts")
+        g["scale"] = "1:1 Mio."
+        store.save_interim("gisco_nuts", g)
+        self.build()
+        self.assertEqual(self.doc["raster_check"]["boundary_scale"], "1:1 Mio.")
+        for lid in ("age", "rent", "vacancy"):
+            self.assertIn("Maßstab 1:1 Mio.", self.by[lid]["note"], lid)
+            self.assertNotIn("1:10 Mio.", self.by[lid]["note"], lid)
+            self.assertNotIn("1:3 Mio.", self.by[lid]["note"], lid)
+        notes = [m for lv, m in lenses.check(self.web) if lv == "NOTE" and m.startswith("Rasterbevölkerung (Zensus 2022)")]
+        self.assertIn("Kreisgrenzen 1:1 Mio.", notes[0])
+
+    def test_an_old_gisco_interim_without_scale_says_what_to_run(self):
+        # Korrekturrunde 1: ein gisco_nuts-Interim von vor P10d hat kein `scale`; die Meldung nennt den Befehl
+        g = store.load_interim("gisco_nuts")
+        del g["scale"]
+        store.save_interim("gisco_nuts", g)
+        with self.assertRaisesRegex(ValueError, r"pipeline process gisco_nuts"):
+            self.build()
+
+    def test_without_counties_over_the_limit_the_note_states_the_number_not_a_defect(self):
+        s = store.load_interim("nuts_stats")
+        for geoid, pop in (("DE111", 4000), ("DE112", 4000), ("DE113", 500)):  # = Rasterbevölkerung
+            s["regions"][geoid]["population"] = pop
+        store.save_interim("nuts_stats", s)
+        self.build()
+        self.assertEqual(self.doc["raster_check"]["over_limit"], 0)
+        note = self.by["rent"]["note"]
+        self.assertIn("Bei keinem der 3 Kreise weicht die Rasterbevölkerung (Zensus 2022) um mehr als 10 % von der "
+                      "Eurostat-Bevölkerung (2025) ab", note)
+        self.assertIn("über die Kreisgrenzen im Maßstab 1:3 Mio.", note)
+        self.assertNotIn("falschen Kreis", note)
+        notes = [m for lv, m in lenses.check(self.web) if lv == "NOTE" and m.startswith("Rasterbevölkerung (Zensus 2022)")]
+        self.assertIn("0 von 3 Kreisen weichen um mehr als ±10 % ab", notes[0])
+        self.assertNotIn("grobe", notes[0])
+        self.assertNotIn("tauschen Zellen", notes[0])
+
     def test_check_has_the_population_note_with_the_five_largest_deviations(self):
         self.build()
         notes = [m for lv, m in lenses.check(self.web) if lv == "NOTE" and m.startswith("Rasterbevölkerung (Zensus 2022)")]
@@ -499,7 +539,7 @@ class BuildP6bTest(unittest.TestCase):
         self.assertEqual([m for lv, m in run({"year": None}) if lv == "FAIL"], [])
         for bad in ("2025", 2025.5, True):
             self.assertTrue(any("year" in m for lv, m in run({"year": bad}) if lv == "FAIL"), bad)
-        self.assertTrue(any("year fehlt" in m for lv, m in run({}) if lv == "NOTE"))
+        self.assertTrue(any("year fehlt" in m for lv, m in run({}) if lv == "FAIL"))  # P10d: Pflichtfeld, früher NOTE
 
 
 if __name__ == "__main__":

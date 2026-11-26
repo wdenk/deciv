@@ -9,7 +9,6 @@ bevor sie importiert werden, und nicht gelöscht.
 
 from __future__ import annotations
 
-import math
 import os
 import sys
 from dataclasses import dataclass
@@ -35,7 +34,7 @@ class Relief:
 class Profile:
     """Alle gebietsabhängigen Werte einer Karte (Übersicht §5.1).
 
-    Abgeleitete Größen (margin_km, raster_step_km, label_km, cluster_min_mw, offshore_rings)
+    Abgeleitete Größen (margin_km, raster_step_km, label_km, cluster_min_mw)
     folgen dem Hexradius, sodass dataclasses.replace(DE, radius_km=…) stimmige Werte liefert.
     """
 
@@ -44,10 +43,16 @@ class Profile:
     nuts_version: int
     radius_km: float
     margin_factor: float
+    # Lage des Hexrasters (P10d): Punkt der Projektionsebene (km, y nach oben), auf dem eine Hexmitte einer geraden
+    # Zeile liegt. Der Kartenursprung rastet auf dieses Gitter ein; der Rand fügt nur ganze Zeilen und Spalten hinzu.
+    grid_anchor_km: tuple[float, float]
     projection: str
     projection_epsg: int
     projection_params: dict
     bbox_lonlat: tuple
+    # Äußerste Punkte des Landes (lon_min, lat_min, lon_max, lat_max); daraus und aus dem Rand folgt das Abrufgebiet
+    # der Landbedeckung (sources/worldcover.window). None: das Quellfenster bbox_lonlat gilt (P10d, aus worldcover).
+    country_bbox_lonlat: tuple | None
     gisco_scale: str  # GISCO-Maßstab der Kreis-, Landes- und Auslandsumrisse ("01M", "03M", "10M", …; P10c)
     etopo_stride: int
     coast_depth_m: float
@@ -55,9 +60,14 @@ class Profile:
     urban_min_pct: int
     river_max_rank: int
     capital: str
+    # Die Landeshauptstädte (P10d): (NUTS-3-Code des Kreises, in dem sie liegt, Ortsname), je Land eine. cities.py prüft
+    # jede gegen eurostat_lau (genau eine Gemeinde dieses Namens im Kreis) und setzt `state_capital`.
+    state_capitals: tuple
     plant_min_mw: dict
     cluster_min_base_mw: dict
-    offshore_reach_km: float
+    # Korrekturrunde 1 (P10d): Typ → MW mit Koordinate, ab denen ein Land mindestens ein Symbol dieses Typs zeigen soll
+    # (resources.check WARN sonst); die Bündelschwelle ist so gewählt, dass das in `de` gilt.
+    cluster_state_min_mw: dict
     airport_classes: tuple
     county_banners: bool
     lenses: tuple
@@ -89,10 +99,6 @@ class Profile:
         scale = (self.radius_km / 25) ** 2
         return {k: round(v * scale) for k, v in self.cluster_min_base_mw.items()}
 
-    @property
-    def offshore_rings(self) -> int:
-        return math.ceil(self.offshore_reach_km / (math.sqrt(3) * self.radius_km))
-
     def in_area(self, code: str) -> bool:
         """True, wenn der NUTS-/GISCO-Code zum Gebiet des Profils gehört."""
         return code.startswith(self.country)
@@ -114,14 +120,17 @@ DE = Profile(
     country="DE",
     nuts_version=2024,
     radius_km=8.0,
-    # 20·R = 160 km Datenrand (P10c, docs/research/raster-umbau.md): Nachbarländer laufen breiter aus; der Rand
-    # verschiebt auch die Lage des Hexrasters gegenüber Deutschland (Kalibrierpunkte dort geprüft).
+    # 20·R = 160 km Datenrand (P10c, docs/research/raster-umbau.md): Nachbarländer laufen breiter aus.
     margin_factor=20.0,
+    # Der Ursprung, den der 160-km-Rand bis P10c ergab (Länderbox − 160 km): die Rasterlage von P10c bleibt, ein
+    # anderer Rand verschiebt sie nicht mehr (P10d; Kalibrierpunkte in dieser Lage geprüft).
+    grid_anchor_km=(3871.6162664362396, 3710.094456892732),
     projection="laea",
     projection_epsg=3035,
     projection_params={"lat0": 52.0, "lon0": 10.0, "false_easting": 4321000.0,
                        "false_northing": 3210000.0, "a": 6378137.0, "inv_f": 298.257222101},
     bbox_lonlat=(2.0, 45.0, 19.0, 57.0),  # Quellfenster; deckt das Gitter samt 160 km Rand (Ostkante rund 18,7°)
+    country_bbox_lonlat=(5.866, 47.270, 15.042, 55.059),  # Selfkant, Haldenwanger Eck, Neißeaue, List auf Sylt
     gisco_scale="03M",  # 1:3 Mio.: 0 statt 29 Kreise über ±10 % Rasterabweichung (P10c)
     etopo_stride=1,
     coast_depth_m=-20.0,
@@ -138,9 +147,21 @@ DE = Profile(
     urban_min_pct=20,
     river_max_rank=10,
     capital="DE001MC",
-    plant_min_mw={"hydro": 100, "coal": 500, "gas": 500, "pumped_storage": 300},
-    cluster_min_base_mw={"wind": 500, "solar": 500, "battery": 400, "geothermal": 100},
-    offshore_reach_km=130.0,
+    state_capitals=(
+        ("DE111", "Stuttgart"), ("DE212", "München"), ("DE300", "Berlin"), ("DE404", "Potsdam"), ("DE501", "Bremen"),
+        ("DE600", "Hamburg"), ("DE714", "Wiesbaden"), ("DE804", "Schwerin"), ("DE929", "Hannover"),
+        ("DEA11", "Düsseldorf"), ("DEB35", "Mainz"), ("DEC01", "Saarbrücken"), ("DED21", "Dresden"),
+        ("DEE03", "Magdeburg"), ("DEF02", "Kiel"), ("DEG01", "Erfurt"),
+    ),
+    plant_min_mw={"hydro": 100, "coal": 500, "gas": 500, "oil": 500, "pumped_storage": 300},
+    # Basis bei 25 km Radius, skaliert mit (R/25)²: bei R = 8 km Wind 82, Solar 92, Wind auf See 102 MW. Gewählt in
+    # P10d, Korrekturrunde 1, nach der Tabelle je Land (Bericht): die höchste Schwelle, bei der jedes Land mit
+    # mindestens 1.000 MW mit Koordinate noch ein Symbol des Typs zeigt (kleinstes größtes Bündel: Wind BW 86 MW, Solar
+    # TH 94 MW), auf runde Basiswerte abgerundet. Ergebnis: 257 Wind-, 73 Solarsymbole (500: 475/211), Landhexe mit
+    # Symbol in Schleswig-Holstein 42 % (500: 57 %). Wind auf See mit eigenem Schlüssel (25 Parks), Biomasse 500.
+    cluster_min_base_mw={"wind": 800, "solar": 900, "battery": 400, "geothermal": 100, "biomass": 500,
+                         "wind_offshore": 1000},
+    cluster_state_min_mw={"wind": 1000, "solar": 1000},
     airport_classes=(("L", 10_000_000), ("M", 2_000_000), ("S", 200_000), ("N", 1)),
     county_banners=True,
     lenses=(
@@ -161,7 +182,9 @@ DE = Profile(
            "metro": "Metropolregion", "metros": "Metropolregionen", "nation": "Deutschland", "code": "NUTS"},
     art={"us_regions": False},
     web={"max_rpx": 150, "portrait_zoom": 1.3, "focus_city_min_rpx": 20,
-         "focus_state_max_rpx": 55, "port_tiers_t": [50_000_000, 10_000_000],
+         # Hafenstufen in t Umschlag (P10d, gemessen): 3 große (Hamburg, Bremerhaven, Wilhelmshaven), 5 mittlere, 24
+         # kleine der 32 kartierten Häfen; [50 Mio., 10 Mio.] gab 1/3/28.
+         "focus_state_max_rpx": 55, "port_tiers_t": [30_000_000, 5_000_000],
          # City tiles and banners (web/js/render/art/city.js, render/banners.js; calibrated by P10b). Zoom is the hex
          # radius in screen px (Rpx), populations are rankPop: a Landkreis banner counts with landkreis_weight.
          # Step lists [[Rpx, pop], ...]: the first step whose Rpx is above the current zoom applies.
@@ -177,8 +200,9 @@ DE = Profile(
              "pop_floor": [[8, 240_000], [14, 100_000], [24, 45_000]],
              "yields_rpx": 24,  # yield row above this Rpx
              "compact_rpx": 8,  # compact plates below this Rpx
-             # plates per view: min + per_area per plate area (compact 170×50, full 200×62 css px) of own land on screen
-             "budget": {"min": 6, "per_area": 0.38},
+             # plates per view: min + per_area per plate_area (css px², a plate with its share of room around it:
+             # compact 170×50, full 200×62) of own land on screen (P10d: plate_area from render/banners.js PLATE_AREA)
+             "budget": {"min": 6, "per_area": 0.38, "plate_area": {"compact": 170 * 50, "full": 200 * 62}},
          }},
     # Summit and city-centre coordinates as publicly listed. These are the test set: P3d chose the thresholds
     # on other points and on the per-Land distribution (see the P3d report for what was known when).

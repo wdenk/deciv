@@ -17,7 +17,7 @@ const PROFILE_CITY = {
 };
 const PROFILE_BANNER = {
   pop_floor: [[5, 2000000], [8, 700000], [14, 250000], [24, 150000], [40, 100000], [70, 40000]],
-  yields_rpx: 24, compact_rpx: 8, budget: { min: 6, per_area: 0.38 },
+  yields_rpx: 24, compact_rpx: 8, budget: { min: 6, per_area: 0.38, plate_area: { compact: 170 * 50, full: 200 * 62 } },
 };
 const WEB = {
   max_rpx: 150, portrait_zoom: 1.3, focus_city_min_rpx: 20, focus_state_max_rpx: 55, port_tiers_t: [50e6, 10e6],
@@ -61,7 +61,8 @@ test("requireProfile prüft jeden Schlüssel, den das Web liest, und nennt ihn",
     "web.city", "web.city.dot", "web.city.tile_visible", "web.city.class_min", "web.city.class_min.town", "web.city.class_min.city",
     "web.city.class_min.metropolis", "web.city.class_min.megalopolis", "web.city.spill_min_pop", "web.city.spill_div", "web.city.landkreis_weight",
     "web.banner", "web.banner.pop_floor", "web.banner.yields_rpx", "web.banner.compact_rpx", "web.banner.budget",
-    "web.banner.budget.min", "web.banner.budget.per_area"]) {
+    "web.banner.budget.min", "web.banner.budget.per_area", "web.banner.budget.plate_area",
+    "web.banner.budget.plate_area.compact", "web.banner.budget.plate_area.full", "web.port_tiers_t"]) {
     assert.throws(() => requireProfile(without(key)), (e) => e.message.includes(`„${key}“`), `Schlüssel ${key}`);
   }
   // falscher Typ: Zahl als Text, NaN, 0, Text statt Wahrheitswert, Liste mit Nicht-Text
@@ -72,6 +73,10 @@ test("requireProfile prüft jeden Schlüssel, den das Web liest, und nennt ihn",
   assert.throws(() => requireProfile(bad({ art: { us_regions: "false" } })), /art\.us_regions/);
   assert.throws(() => requireProfile(bad({ disabled: ["military", 3] })), /disabled/);
   assert.throws(() => requireProfile(bad({ terms: "Bundesland" })), /terms/);
+  // Hafenstufen (P10d: aus model.js hierher): zwei positive Zahlen, absteigend
+  for (const v of [[10e6, 50e6], [50e6], [50e6, 0], ["50e6", 10e6], null]) {
+    assert.throws(() => requireProfile(bad({ web: { ...WEB, port_tiers_t: v } })), /web\.port_tiers_t/, JSON.stringify(v));
+  }
   // Stufenlisten: aufsteigende Rpx, positive Einwohnerzahl (null nur bei city.dot)
   const city = (patch) => bad({ web: { ...WEB, city: { ...PROFILE_CITY, ...patch } } });
   assert.throws(() => requireProfile(city({ dot: [] })), /web\.city\.dot/);

@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 from ..core import profile
 from ..core.geo import MapProjection
@@ -23,7 +23,7 @@ from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
 from . import kreiswerte, lenses
-from .cities import LKR, clean_county_name, city_of_county, kind_by_name, nearest_land
+from .cities import LKR, city_of_county, county_display_name, kind_by_name, nearest_land
 
 REQUIRES = ["_world", "gisco_nuts", "nuts_stats", "eurostat_lau", "zensus_grid", "breitband", "vgrdl", "cities.json"]
 PRODUCES = ["counties.json"]
@@ -102,10 +102,12 @@ def fields(defs: list[dict] | None = None, years: dict | None = None, pop_year=N
     return out
 
 
-def county_names(raw_names: list[str]) -> list[str]:
-    """Bereinigte Kreisnamen („Passau, Landkreis“ → „Passau“, „Friesland (DE)“ → „Friesland“). Tragen eine kreisfreie
-    Stadt und ein Landkreis denselben Namen, erhält der Landkreis den Präfix „Lkr. “ wie sein Kreisbanner in cities.json."""
-    clean = [clean_county_name(raw) for raw in raw_names]
+def county_names(raw_names: list[str], gemeinden: list[list[str]] | None = None) -> list[str]:
+    """Bereinigte Kreisnamen („Passau, Landkreis“ → „Passau“, „Friesland (DE)“ → „Friesland“) nach derselben Regel wie
+    die Kreisbanner (cities.county_display_name; `gemeinden` je Kreis die eurostat_lau-Namen, P10d). Tragen eine
+    kreisfreie Stadt und ein Landkreis denselben Namen, erhält der Landkreis den Präfix „Lkr. “ wie sein Kreisbanner."""
+    gemeinden = gemeinden or [[] for _ in raw_names]
+    clean = [county_display_name(raw, gem) for raw, gem in zip(raw_names, gemeinden)]
     count = Counter(clean)
     return [LKR + n if count[n] > 1 and kind_by_name(raw) == "landkreis" else n for n, raw in zip(clean, raw_names)]
 
@@ -163,8 +165,11 @@ def compose(world: dict, gisco: dict, stats: dict, extra: dict, cities: list[dic
     city_of = city_of_county(cities)
     centre = {c["geoid"]: c for c in gisco.get("counties") or []}
     regions = stats.get("regions") or {}
+    gemeinden = defaultdict(list)
+    for gem in load_interim("eurostat_lau")["gemeinden"]:
+        gemeinden[gem["nuts3"]].append(gem["name"])
     names = county_names([(centre.get(g) or {}).get("name") or (regions.get(g) or {}).get("name") or g
-                          for g in world["counties"]])
+                          for g in world["counties"]], [gemeinden[g] for g in world["counties"]])
     state_abbr = dict(zip(world["states"], world["state_abbr"]))
     state_idx = {fips: k for k, fips in enumerate(world["states"])}
     proj, grid, owner = MapProjection(**world["projection"]), HexGrid(**world["grid"]), world["owner"]
@@ -253,7 +258,7 @@ def _num(v) -> bool:
 
 def check(web_dir) -> list[tuple[str, str]]:
     """`quality` von counties.json: jede Kennung genau einmal, raster_ratio null oder plausibel, coverage in 0..1 oder
-    null und gleich dem Wert in lenses.json, own_hex boolesch (FAIL); Kreise mit eigenem Hex, deren Zelle im
+    null und gleich dem Wert in lenses.json, own_hex boolesch, quality vorhanden (FAIL); Kreise mit eigenem Hex, deren Zelle im
     Nachbarkreis liegt, als NOTE."""
     from pathlib import Path
 
@@ -264,8 +269,8 @@ def check(web_dir) -> list[tuple[str, str]]:
     doc = json.loads(path.read_text(encoding="utf-8"))
     cols, rows, q = doc.get("columns") or [], doc.get("rows") or [], doc.get("quality")
     geoids = [r[cols.index("geoid")] for r in rows]
-    if q is None:  # Dateien anderer Pakete (Testdaten, ältere Stände) kennen quality nicht: kein Fehler, aber sichtbar
-        return [("NOTE", "counties.json: quality fehlt (Abdeckung, raster_ratio, own_hex je Kreis)")]
+    if q is None:  # Vertrag v3: Pflichtfeld (P10d: FAIL statt NOTE)
+        return [("FAIL", "counties.json: quality fehlt (Abdeckung, raster_ratio, own_hex je Kreis)")]
     if not isinstance(q, dict):
         return [("FAIL", "quality ist kein Objekt (Kennung → Kennzahlen)")]
     bad: list[str] = []
@@ -306,7 +311,8 @@ def check(web_dir) -> list[tuple[str, str]]:
     if not bad:
         out.append(("PASS", f"quality: {len(q)} Kreise je einmal, raster_ratio, coverage und own_hex plausibel"
                             + (" (coverage gleich lenses.json)" if lens_cov else "")))
-    # Kreise mit eigenem Hex, deren Kartenzelle zu einem anderen Kreis gehört (grobe Kreisgrenzen)
+    # Kreise mit eigenem Hex, deren Kartenzelle (Hex am Kreismittelpunkt) mehrheitlich zu einem anderen Kreis gehört:
+    # Mittelpunkt nahe der Kreisgrenze oder, bei einem Landkreis um eine kreisfreie Stadt, in der Stadt
     wpath = web_dir / "world.json"
     if wpath.exists() and "cell" in cols:
         world = json.loads(wpath.read_text(encoding="utf-8"))
@@ -317,5 +323,6 @@ def check(web_dir) -> list[tuple[str, str]]:
                and cell_county[r[cols.index("cell")]] != idx.get(g)]
         if off:
             out.append(("NOTE", f"{len(off)} Kreis{'e' if len(off) != 1 else ''} mit eigenem Hex, deren Kartenzelle (cell) "
-                                f"im Nachbarkreis liegt (grobe Kreisgrenzen): {', '.join(off)}"))
+                                f"im Nachbarkreis liegt (Hex am Kreismittelpunkt gehört mehrheitlich zum Nachbarkreis, etwa beim "
+                                f"Landkreis um eine kreisfreie Stadt): {', '.join(off)}"))
     return out

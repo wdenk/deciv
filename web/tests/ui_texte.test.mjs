@@ -10,7 +10,7 @@ import { formatLensValue, formatLensTick, lensTexts, resolutionName } from "../j
 import { cityTipLine, resourceSource } from "../js/ui/tooltip.js";
 import { powerText, energyHtml } from "../js/ui/statePanel.js";
 import { lensScaleText } from "../js/ui/pedia.js";
-import { svgIcon } from "../js/icons.js";
+import { svgIcon, hasIcon } from "../js/icons.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, signedPct, cityKind, kindLabel } from "../js/ui/infoPanel.js";
 
 const json = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), "utf8"));
@@ -217,12 +217,34 @@ test("Hex-Tooltip nennt die Art (Landkreis, Kreisfreie Stadt, Metropolregion)", 
   assert.match(cityTipLine({ name: "X", population: 1000 }), /<b>X<\/b>/); // ohne full: Name
 });
 
-test("Ressourcen-Tooltip: Quelle und Stand aus der Typbeschreibung", () => {
+test("Landeshauptstadt im Hex-Tooltip und im Stadtpanel (state_capital, P10d)", () => {
+  assert.equal(t("panel.stateCapital"), "Landeshauptstadt");
+  const kiel = cities.find((c) => c.name === "Kiel");
+  assert.equal(kiel.state_capital, true);
+  // Korrekturrunde 1: bei einer Metropolregion ist der Ort gemeint, nicht die Region
+  assert.match(n(cityTipLine(kiel)), /Kiel \(Metropolregion\)<\/b>.*mit Landeshauptstadt Kiel/);
+  assert.doesNotMatch(n(cityTipLine(kiel)), /· Landeshauptstadt/);
+  const town = { name: "Schwerin", full: "Kreisfreie Stadt Schwerin", metro: false, state_capital: true, population: 98000 };
+  assert.match(n(cityTipLine(town)), /· Landeshauptstadt/);
+  assert.doesNotMatch(n(cityTipLine(town)), /mit Landeshauptstadt/);
+  assert.doesNotMatch(cityTipLine(cities.find((c) => c.id === "DE931")), /Landeshauptstadt/);
+  // genau die Städte, die nach einer Landeshauptstadt heißen (Potsdam liegt in der Metropolregion Berlin)
+  const caps = cities.filter((c) => c.state_capital).map((c) => c.name).sort();
+  assert.deepEqual(caps, ["Berlin", "Bremen", "Dresden", "Düsseldorf", "Erfurt", "Hamburg", "Hannover", "Kiel", "Magdeburg",
+    "Mainz", "München", "Saarbrücken", "Schwerin", "Stuttgart", "Wiesbaden"].sort());
+  const panel = readFileSync(new URL("../js/ui/cityPanel.js", import.meta.url), "utf8");
+  assert.match(panel, /state_capital[^\n]*capitalText\(city\)/);
+});
+
+test("Ressourcen-Tooltip: Quelle und Stand aus dem Feld vintage des Typs", () => {
   const res = json("resources");
   const by = Object.fromEntries(res.types.map((x) => [x.id, x]));
-  assert.equal(resourceSource(by.wind), "MaStR, Stand 2026-11-26");
+  assert.equal(resourceSource(by.wind), by.wind.vintage);
+  assert.match(resourceSource(by.wind), /^MaStR, Stand \d{4}-\d{2}-\d{2}$/);
   assert.equal(resourceSource(by.coal_plant), "OPSD, Stand 2020-10-01");
-  assert.equal(resourceSource({ description: "ohne" }), "");
+  assert.equal(resourceSource({ vintage: "X, Stand 2000-01-01" }), "X, Stand 2000-01-01");
+  // kein Rückfall auf die Beschreibung (P10d)
+  assert.equal(resourceSource({ description: "… Quelle: MaStR, Stand 2026-11-26. …" }), "");
   assert.equal(resourceSource(null), "");
 });
 
@@ -244,16 +266,21 @@ test("Länderpanel: Energiezeile ehrlich beschriftet, null zeigt nichts", () => 
   assert.equal(n(powerText(850)), "850 MW");
   assert.equal(powerText(null), "–");
   const types = new Map([["wind", { name: "Windpark", icon: "r-wind", emoji: "🌬️" }]]);
-  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 0 }, sites: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
+  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 0 }, plants: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
   assert.match(html, /12|3,2 GW/);
   assert.match(html, /Windpark/);
-  assert.match(html, /1 Standort(?!e)/); // Singular bei einem Standort (solar: 2 Standorte)
-  assert.match(html, /4 Standorte/);
+  assert.match(html, /1 Anlage(?!n)/); // Singular bei einer Anlage (Korrekturrunde 1: Anlagen mit Koordinate)
+  assert.match(html, /4 Anlagen/);
   assert.ok(!/coal_plant/.test(html), "Typen mit 0 MW entfallen");
   assert.match(html, /nicht der Kraftwerksbestand des Landes/);
+  assert.match(html, /ohne veröffentlichte Koordinate fehlen/);
   assert.match(html, /Windparks auf See gehören zu keinem Land/);
   assert.match(html, /Stand 2020/);
-  assert.match(n(energyHtml({ unit: "MW", total: 0, by_type: { wind: 0 }, sites: {} }, null)), /Kein Standort/);
+  assert.ok(!/als Symbol auf der Karte/.test(html), "nicht mehr an die Symbolschwelle gebunden");
+  assert.equal(t("state.energy.title"), "Kraftwerke mit veröffentlichtem Standort");
+  assert.match(n(energyHtml({ unit: "MW", total: 0, by_type: { wind: 0 }, plants: {} }, null)), /Keine Anlage/);
+  // echte Daten: Bremen und Baden-Württemberg haben Leistung, auch wo kein Symbol steht
+  for (const abbr of ["HB", "BW"]) assert.ok(states.find((x) => x.abbr === abbr).energy.total > 0, abbr);
 });
 
 test("Almanach: Einheit der Skala steht nur einmal", () => {
@@ -264,4 +291,13 @@ test("Almanach: Einheit der Skala steht nur einmal", () => {
   const g = n(lensScaleText(by.gdp_per_capita));
   assert.equal((g.match(/€/g) || []).length, 2, g); // zwei Werte mit €, Klammer nur „je Einwohner“
   assert.equal(lensScaleText(by.religion), "");
+});
+
+test("Jeder Ressourcentyp hat ein eigenes Icon (P10d: Biomasse, Windkraft auf See)", () => {
+  const res = json("resources");
+  for (const ty of res.types) assert.ok(hasIcon(ty.icon), `${ty.id}: ${ty.icon}`);
+  const by = Object.fromEntries(res.types.map((x) => [x.id, x]));
+  assert.equal(by.biomass.icon, "r-biomass");
+  assert.equal(by.wind_offshore.icon, "r-wind_offshore");
+  assert.notEqual(svgIcon("r-wind_offshore"), svgIcon("r-wind"));
 });

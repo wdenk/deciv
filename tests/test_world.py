@@ -16,7 +16,7 @@ from pipeline.build import world
 from pipeline.build.world import is_valley_floor
 from pipeline.core import paths, profile, store
 from pipeline.core.geo import MapProjection
-from pipeline.core.hexgrid import HexGrid
+from pipeline.core.hexgrid import SQRT3, HexGrid
 
 # --- synthetic mini area around (10° E, 51° N) ------------------------------------------------------
 # Two states side by side, a foreign country to the east, sea everywhere else.
@@ -131,11 +131,12 @@ def real_outputs():
 class SyntheticBuild:
     """Runs world.build() on the mini area in a temp directory; nothing outside it is read or written."""
 
-    def __init__(self, wc_west=9.3):
-        self.p = profile.get("de")
+    def __init__(self, wc_west=9.3, prof=None):
+        self.p = prof or profile.get("de")
         before = real_outputs()
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.dict(os.environ, {profile.ENV: "de"}), \
+                mock.patch.dict(profile.PROFILES, {"de": self.p}), \
                 mock.patch.object(store, "INTERIM", Path(tmp) / "interim"), \
                 mock.patch.object(store, "WEB_DATA", Path(tmp) / "web"):
             write_interims(self.p, wc_west)
@@ -217,12 +218,26 @@ class BuildSyntheticTest(unittest.TestCase):
         self.assertEqual(i["owner"], self.b.w["owner"])
 
     def test_projection_fits_the_states_with_the_profile_margin(self):
+        # P10d: the origin snaps outward onto the profile's anchor lattice, so the left and top margins are at
+        # least margin_km and less than one column (√3·R) or two rows (3·R) more; right and bottom are margin_km.
         w, proj, p = self.b.w, self.b.proj, self.b.p
         xs, ys = zip(*(proj(lon, lat) for box in (DE1, DE2) for lon, lat in rect(box)))
-        self.assertAlmostEqual(min(xs), p.margin_km, places=6)
-        self.assertAlmostEqual(min(ys), p.margin_km, places=6)
+        self.assertGreaterEqual(min(xs), p.margin_km - 1e-6)
+        self.assertLess(min(xs), p.margin_km + SQRT3 * p.radius_km)
+        self.assertGreaterEqual(min(ys), p.margin_km - 1e-6)
+        self.assertLess(min(ys), p.margin_km + 3 * p.radius_km)
         self.assertAlmostEqual(w["width"], round(max(xs) + p.margin_km, 1), places=1)
         self.assertAlmostEqual(w["height"], round(max(ys) + p.margin_km, 1), places=1)
+
+    def test_origin_on_the_profile_anchor_lattice(self):
+        # Hex (0, 0) is centred on the map origin; in the projection plane it is the anchor moved by whole
+        # columns (√3·R) and double rows (3·R), so the odd-r row parity stays the same.
+        proj, p = self.b.proj, self.b.p
+        ox, oy = proj.min_x - proj.margin, proj.max_y + proj.margin
+        k = (p.grid_anchor_km[0] - ox) / (SQRT3 * p.radius_km)
+        m = (oy - p.grid_anchor_km[1]) / (3 * p.radius_km)
+        self.assertAlmostEqual(k, round(k), places=6)
+        self.assertAlmostEqual(m, round(m), places=6)
 
     def test_rivers_filtered_by_profile_rank(self):
         names = {r["name"] for r in self.b.w["rivers"]}
@@ -289,6 +304,54 @@ class BuildSyntheticTest(unittest.TestCase):
                     self.assertEqual(w["water"][i], world.OCEAN, i)
         self.assertGreater(deep_coast, 0)
         self.assertIn(world.OCEAN, w["water"])
+
+
+def own_hexes(b):
+    """{hex centre in the projection plane (km, rounded): (owner, county, cover, relief)} of a build's own land."""
+    w, proj, grid = b.w, b.proj, b.grid
+    out = {}
+    for i, o in enumerate(w["owner"]):
+        if o >= 0:
+            x, y = grid.center(*grid.col_row(i))
+            xn, yn = x + proj.min_x - proj.margin, proj.max_y + proj.margin - y
+            out[(round(xn, 4), round(yn, 4))] = (o, w["county"][i], w["cover"][i], w["relief"][i])
+    return out
+
+
+class MarginKeepsTheGridTest(unittest.TestCase):
+    """P10d: the margin only adds whole rows and columns; the hexes over the profile's land stay where they are."""
+
+    def test_two_margins_same_position(self):
+        narrow = SyntheticBuild(prof=dataclasses.replace(profile.DE, margin_factor=16.0))
+        wide = SyntheticBuild(prof=dataclasses.replace(profile.DE, margin_factor=24.0))
+        self.assertFalse(narrow.leaked or wide.leaked)
+        self.assertGreater(wide.grid.size, narrow.grid.size)
+        a, b = own_hexes(narrow), own_hexes(wide)
+        self.assertGreater(len(a), 10)
+        self.assertEqual(a, b)
+
+    def test_anchor_on_the_margin_keeps_the_box_corner_exactly(self):
+        # Profile de's anchor is the origin the 160 km margin gave before P10d (box corner − 160 km): with that
+        # margin the corner comes back bit for bit, so world.json stays byte-identical.
+        min_x, max_y = 4031.6162664362396, 3550.094456892732
+        self.assertEqual(world.anchored_corner(min_x, max_y, 160.0, (min_x - 160.0, max_y + 160.0), 8.0),
+                         (min_x, max_y))
+
+    def test_anchored_corner_moves_outward_by_whole_cells(self):
+        w, h2 = SQRT3 * 8.0, 3 * 8.0
+        anchor = (1000.0, 2000.0)
+        for margin in (0.0, 50.0, 128.0, 160.0, 192.0):
+            x, y = world.anchored_corner(1234.5, 1876.25, margin, anchor, 8.0)
+            ox, oy = x - margin, y + margin  # origin = centre of hex (0, 0)
+            self.assertLessEqual(ox, 1234.5 - margin + 1e-9)
+            self.assertGreater(ox, 1234.5 - margin - w)
+            self.assertGreaterEqual(oy, 1876.25 + margin - 1e-9)
+            self.assertLess(oy, 1876.25 + margin + h2)
+            self.assertAlmostEqual((anchor[0] - ox) / w, round((anchor[0] - ox) / w), places=9)
+            self.assertAlmostEqual((oy - anchor[1]) / h2, round((oy - anchor[1]) / h2), places=9)
+
+    def test_profile_anchor_is_the_pre_p10d_origin(self):
+        self.assertEqual(profile.DE.grid_anchor_km, (3871.6162664362396, 3710.094456892732))
 
 
 def de_text(v):
