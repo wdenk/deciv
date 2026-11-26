@@ -39,9 +39,11 @@ reconciles the document with the built files.
   `nuts.to_2024` / `nuts.codes_to_2024`, for **identifiers only** (memberships, keys), never for values.
 * **Interim formats** of the new sources (`gisco_nuts`, `gisco_countries`, `natural_earth`, `etopo`, `worldcover`,
   `nuts_stats`, `eurostat_metro`, `eurostat_lau`, `geonames`, `gisco_urau`, `zensus_grid`, the power-plant sources,
-  `breitband`, `vgrdl`, `ports_eu`, `airports_eu`, `ba_beschaeftigte`) and of `_world` are specified in
+  `breitband`, `vgrdl`, `ports_eu`, `airports_eu`) and of `_world` are specified in
   `docs/superpowers/plans/2026-11-26-a1/00-uebersicht.md` §5.7–§5.8 and are not repeated here. The US interims (`acs_1yr`,
-  `acs_5yr`, …) are described in the v2 version of this file (git history); their sources are switched off.
+  `acs_5yr`, …) are described in the v2 version of this file (git history); their sources are switched off. The BA
+  source `ba_beschaeftigte` (00-uebersicht §5.7 Nr. 17) does **not exist in A1**: the feasibility test M3 failed and
+  package P4f did not run. The power-plant interims are `mastr` and `opsd`; `wri_gppd` is not used.
 * **German numbers.** Texts with a decimal comma (`1.234,56`) are parsed with `pipeline.core.denum`
   (`parse_de_number`, `parse_de_int`), never with `float()`. Secret or missing marks (`–`, `.`, `x`, `/`, `KLAMMERN`,
   values in brackets) become `null`; an unknown format raises, so a format change is noticed.
@@ -166,11 +168,12 @@ city:
   "population": 3897145,          // nuts_stats, 1 January of nation.json year (sum of member counties)
   "employed": 2100000,            // persons in employment at the place of work (Eurostat), employment_year
   "employment_year": 2023,
-  "sv_employed": 1650000,         // employees subject to social insurance at the place of work (BA), or null
-  "sv_year": 2025,                // BA reference year, or null (no BA data)
-  "sv_jobs": {"J": 120000, "M": 150000, "R": 25000},   // BA employees by NACE section J, M, R (int|null each), or null
+  "sv_employed": null,            // always null in A1 (see below); a later source can fill it
+  "sv_year": null,                // always null in A1
+  "sv_jobs": null,                // always null in A1; shape when filled: {"J", "M", "R": int|null}
   "derived": ["industry_other"],  // jobs groups completed via an exact NACE identity ("abgeleitet" in the UI), or null
-  "yields": {"food": 15523, "production": 259252, "gold": 2.1e11, "science": 270000, "culture": 25000},  // any may be null
+  "yields": {"food": 15523, "production": 259252, "gold": 2.1e11, "science": null, "culture": null},  // science/culture:
+                                  // null for every city and county in A1; any other yield may be null too
   "jobs": {"agriculture": 4000, "manufacturing": 110000, "industry_other": 30000, "construction": 90000,
            "trade_transport_ict": 600000, "finance_business": 500000, "public_other": 760000},   // persons, int|null
   "median_income": null, "median_rent": null, "home_value": null, "unemployment": null, "rent_burden": null,  // null in A1
@@ -188,13 +191,17 @@ city:
 
 (The figures above only show the shape.)
 
-* **Economic fields**: a city is the exact sum of its member counties' `nuts_stats` (and BA) records, like
+* **Economic fields**: a city is the exact sum of its member counties' `nuts_stats` records, like
   `sum_counties` in v2; a city is null for a value as soon as one member county is null (no estimate). `jobs` is a
   partition of NACE TOTAL with the seven keys `agriculture` A, `manufacturing` C, `industry_other` B-E − C,
   `construction` F, `trade_transport_ict` G-J, `finance_business` K-N, `public_other` O-U (00-uebersicht §5.9). A
   suppressed group is only completed through an exact identity with exactly one unknown term (e.g. B-E = TOTAL − A − F −
   G-J − K-N − O-U) and is then listed in `derived`; otherwise it stays null. Eurostat counts at the place of work (ACS
   counted residents); the texts say so, especially for kreisfreie Städte.
+* **`sv_employed`, `sv_year`, `sv_jobs`** (employees subject to social insurance at the place of work, the BA reference
+  year, BA employees by NACE section J, M, R): the keys are part of v3 on every level (cities, states, `nation.nation`;
+  00-uebersicht §5.10.2) but are **always `null` in A1**, because there is no BA source (M3 failed). A later source can
+  fill them without a contract change; until then nothing divides by them.
 * **`footprint`**: the hexes that make up the city on the map. A land cell (`owner >= 0`) belongs to a city when at least
   4 of its 7 county samples (`_world.county_samples`) fall in the city's member counties. The city's own `cell` is always
   included, so `footprint` is never empty. A cell is in at most one footprint by the majority rule, but a city's own
@@ -218,7 +225,8 @@ A list of the 16 Länder in the same order as world.json `states` (NUTS order DE
 fields as a city (`population`, `employed`, `employment_year`, `sv_employed`, `sv_year`, `sv_jobs`, `derived`, `yields`,
 `jobs`, the null medians, `gdp`, `gdp_year`, `growth`/`growth_years`, …) plus `fips` (NUTS 1), `abbr` (ISO), `name`,
 `ranks: {yieldKey: 1..16}` (1 = largest), and `label: {x, y, angle, size}` (null for a state without hexes). The economic
-values are the Eurostat NUTS 1 rows (and the BA Land rows), not sums of cities. `label` is an optional suggested anchor
+values are the Eurostat NUTS 1 rows, not sums of cities (`sv_*` null as for cities; `science` and `culture` from
+Eurostat, see nation.json). `label` is an optional suggested anchor
 for the big state name: `angle` in degrees clockwise, `size` a suggested font height in map km, clamped to
 `profile.label_km` (0.56·R … 4.4·R = 4.48 … 35.2 km at R = 8). The minimum can exceed very small states (Bremen,
 Hamburg, Berlin), so the frontend should still clamp or hide those labels.
@@ -229,9 +237,9 @@ Also, per state:
 "land": {"forest": 0.312, "crop": 0.304, "pasture": 0.151, "grass": 0.01, "shrub": 0.005, "wetland": 0.006,
          "developed": 0.084},   // or null (no hexes with land-cover samples)
 "energy": {"unit": "MW", "total": 8530,
-           "by_type": {"nuclear": 0, "hydro": 400, "coal_plant": 2100, "gas_plant": 1500, "geothermal": 0,
-                       "pumped_storage": 0, "wind": 1200, "solar": 3330, "battery": 0},
-           "sites": {"nuclear": 0, "hydro": 2, "...": 0},
+           "by_type": {"hydro": 400, "coal_plant": 2100, "gas_plant": 1500, "pumped_storage": 0, "wind": 1200,
+                       "solar": 3330, "battery": 0, "...": 0},
+           "sites": {"hydro": 2, "coal_plant": 1, "...": 0},
            "note": "Nur die kartierten Standorte aus resources.json …, nicht die gesamte Leistung des Landes."}
 ```
 
@@ -239,7 +247,7 @@ Also, per state:
   (`owner == index`) that have land-cover samples (`cover > 0`). Keys are world.json `pct` keys. `null` for a state
   without such cells.
 * **`energy`**: MW summed from resources.json items whose `state` is this state, for every resource type with unit `MW`
-  (all nine types appear; `0` means no mapped site, a real zero for the map, not for the state). **It only counts the
+  (every type of resources.json `types` appears; `0` means no mapped site, a real zero for the map, not for the state). **It only counts the
   mapped sites above each type's threshold** (see the types' `description`), so it is **not** the state's total
   generating capacity; `note` says so in plain German for the UI. `sites` = number of mapped sites per type. `energy` is
   `null` if resources.json was not built.
@@ -252,7 +260,7 @@ Also, per state:
 {
   "vintage": "Eurostat, Bevölkerung 1.1.2025, Erwerbstätige 2023", "year": 2025,   // year = population year
   "gdp_vintage": "Eurostat nama_10r_3gdp, 2023",
-  "nation": { /* same economic shape as a city: the NUTS 0 row DE (and the BA federal row) */ },
+  "nation": { /* same economic shape as a city: the NUTS 0 row DE; sv_* null */ },
   "yields": [{"key": "food", "icon": "y-food", "emoji": "🌾", "label": "Nahrung", "color": "#7fbf3f",
               "unit": "workers|eur", "description": "...", "industries": ["agriculture"]}],
   "industries": {"agriculture": "Land- und Forstwirtschaft, Fischerei", "...": "..."},   // the 7 jobs keys
@@ -267,15 +275,16 @@ Yields (Entwurf §6.5; a yield is a name for a real number, never an apportioned
 | `food` | persons in employment, NACE A | `workers` | `nuts_stats` (`nama_10r_3empers`), 2023 |
 | `production` | persons in employment, NACE B-E + F | `workers` | `nuts_stats`, 2023 |
 | `gold` | GDP at market prices, EUR (MIO_EUR × 10⁶) | `eur` | `nuts_stats` (`nama_10r_3gdp`), 2023 |
-| `science` | employees subject to social insurance, NACE J + M, at the place of work | `workers` | `ba_beschaeftigte` |
-| `culture` | employees subject to social insurance, NACE R | `workers` | `ba_beschaeftigte` |
+| `science` | persons in employment, NACE J + M_N; **states and nation only**, null for cities and counties | `workers` | `nuts_stats` (NUTS 1/0 rows), 2023 |
+| `culture` | persons in employment, NACE R-U; **states and nation only**, null for cities and counties | `workers` | `nuts_stats` (NUTS 1/0 rows), 2023 |
 
-`science` and `culture` come from the same BA source on every level (county sums for cities, the Land and federal rows
-for states and the nation); their shares and specialisation divide by `sv_employed`, not by `employed`, and their
-`yields[].industries` is empty (the report shows the sections J, M or R with a source note instead). Without the BA
-source (feasibility test M3 failed, package P4f not run) `science` and `culture` are null for cities and counties, and
-states and the nation show J + M_N and R-U from the complete Eurostat NUTS 1/0 rows; the descriptions say which applies.
-A county with a suppressed J, M or R has null for that yield; a city is null as soon as one member county is.
+**A1 state:** Eurostat does not publish J, M_N and R-U for German NUTS 3 regions (only A, B-E, C, F, G-J, K-N, O-U),
+and there is no BA source in A1 (M3 failed, `ba_beschaeftigte` not built). So `science` and `culture` are **null for
+every city** (and every county), and states and the nation take J + M_N and R-U from their complete Eurostat NUTS 1/0
+rows. Their shares divide by `employed`, like the other worker yields; the descriptions say openly that the two yields
+are missing below Land level. `sv_employed`, `sv_year` and `sv_jobs` stay null (see cities.json). If a later source
+(e.g. BA employees J, M, R) fills them, science = J + M and culture = R on all levels, divided by `sv_employed`, and
+this table changes then.
 
 ## lenses.json
 
@@ -353,23 +362,40 @@ enforces all of this. The `religion` categories follow the census grid theme: `c
 
 *vorläufig bis Paket P8b.* In A1 only power plants (mines, coal production and shale plays are gone).
 
+The plants come from **two sources with different data stands**:
+
+| source | categories | data stand |
+|---|---|---|
+| `mastr` (Marktstammdatenregister, current) | wind onshore and offshore, solar, hydro, biomass, battery storage, pumped storage | the export date ("Stand JJJJ-MM-TT") |
+| `opsd` (Open Power System Data, `conventional_power_plants_DE`) | coal, gas, oil only (MaStR has no coordinates for large conventional plants) | 2020-10-01 |
+
+`wri_gppd` is not used. There is **no nuclear type** (no unit in operation; this deviates from the nine fixed types of
+00-uebersicht §5.10.8, which listed `nuclear`).
+
 ```jsonc
 {
-  "vintage": "MaStR, Stand 2026-10-31",   // names the data stand; fallback: "OPSD 2020-10-01 und WRI GPPD 1.3, spätere Zubauten fehlen"
+  "vintage": "MaStR, Stand 2026-10-31; OPSD 2020-10-01 (Kohle, Gas, Öl)",   // names every data stand
   "types": [{"id": "gas_plant", "name": "Gaskraftwerk", "category": "energy",
              "emoji": "🔥", "icon": "r-gas-plant", "color": "#e8d44d",
-             "unit": "MW", "description": "Kraftwerke ab 500 MW …", "source": "mastr"}],
+             "unit": "MW", "description": "Kraftwerke ab 500 MW … Stand 2020, seither stillgelegte Blöcke können noch erscheinen",
+             "source": "opsd",                       // the source of this category
+             "vintage": "OPSD 2020-10-01"}],          // the data stand of this category (addition to 00 §5.10.8)
   "items": [{"type": "gas_plant", "name": "…", "x": 1234.5, "y": 2345.6, "cell": 4321,
-             "value": 1200, "detail": "2 Blöcke, … GmbH"}]
+             "value": 1200, "detail": "2 Blöcke, … GmbH",
+             "source": "opsd"}]                        // the source of this plant (addition to 00 §5.10.8)
 }
 ```
 
-* `types` always lists all nine energy types `nuclear, hydro, coal_plant, gas_plant, pumped_storage, wind, solar,
-  battery, geothermal`, also with 0 sites (Germany has had no nuclear plant in operation since April 2023: `count` 0 is
-  a real zero). The thresholds are in each type's `description`: single plants from `profile.plant_min_mw` (hydro 100,
-  coal 500, gas 500, pumped storage 300 MW), wind, solar, battery and geothermal bundled per hex from
-  `profile.cluster_min_mw` (= base × (R / 25)²: 51, 51, 41, 10 MW at R = 8). A type whose source is thin says so in its
-  `description` (fallback: WRI lists hardly any German wind farms).
+* **Provenance (addition to 00 §5.10.8):** every type has `source` (sources.json id, as in v2) and `vintage` (the data
+  stand of that source, German text); every item has `source` (the source it was taken from). The top-level `vintage`
+  names all data stands. **Caveat:** conventional blocks (coal, gas, oil) are as of 2020-10-01, so blocks closed since
+  then can still appear and newer ones are missing; the descriptions of these types and the top-level `vintage` say so.
+* `types` lists every power-plant category of the mix, also with 0 sites: `hydro`, `pumped_storage`, `wind`, `solar`,
+  `battery` and biomass from `mastr`; `coal_plant`, `gas_plant` and oil from `opsd` (the v2 ids stay where they exist; the
+  ids for biomass and oil, and whether `geothermal` stays, are fixed by P8b). The thresholds are in each type's
+  `description`: single plants from `profile.plant_min_mw` (hydro 100, coal 500, gas 500, pumped storage 300 MW), wind,
+  solar, battery and geothermal bundled per hex from `profile.cluster_min_mw` (= base × (R / 25)²: 51, 51, 41, 10 MW at
+  R = 8).
 * Each item also has `"state": "TH"` (the abbr of the Land the site lies in, else the Land owning its `cell`) and
   `"cbsa": "DE032M"` (the id of the cities.json city whose member counties contain the county at the cell's centre,
   `world.county[cell]`, or `null`). Offshore sites are assigned to the nearest land cell within `profile.offshore_rings`
@@ -380,7 +406,7 @@ enforces all of this. The `religion` categories follow the census grid theme: `c
 ```jsonc
 "summary": {
   "note": "Summen der kartierten Standorte (je Typ gilt seine Schwelle) …",
-  "national": {"gas_plant": {"count": 12, "value": 9500, "unit": "MW"}, "nuclear": {"count": 0, "value": 0, "unit": "MW"}},
+  "national": {"gas_plant": {"count": 12, "value": 9500, "unit": "MW"}, "battery": {"count": 0, "value": 0, "unit": "MW"}},
   "states":   {"TH": {"gas_plant": {"count": 1, "value": 1200, "unit": "MW"}, "...": {}}}   // only types present
 }
 ```

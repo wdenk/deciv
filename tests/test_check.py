@@ -152,6 +152,27 @@ class CheckTest(unittest.TestCase):
         res["summary"]["national"]["oil"]["value"] = 5000
         self.assertTrue(self.run_check(web, interim).failed)
 
+    def test_power_plants_from_two_sources_without_nuclear(self):
+        """A1 mix: mastr (renewables, storage) and opsd (coal, gas, oil) per type and item, no nuclear type.
+        An oil *plant* type in MW is additive (only the v2 oil/gas play areas have a null summary value)."""
+        web, interim = dataset()
+        web["sources.json"] += [{**web["sources.json"][0], "id": sid, "title": sid} for sid in ("mastr", "opsd")]
+        res = web["resources.json"]
+        base = res["types"][0]
+        res["types"] = [{**base, "id": t, "source": src, "vintage": v}
+                        for t, src, v in (("wind", "mastr", "MaStR, Stand 2026-10-31"), ("oil", "opsd", "OPSD 2020-10-01"))]
+        res["items"] = [{**res["items"][0], "type": "wind", "value": 60, "source": "mastr"},
+                        {**res["items"][0], "type": "oil", "value": 40, "source": "opsd"}]
+        mw = lambda n, v: {"count": n, "value": v, "unit": "MW"}
+        res["summary"]["national"] = {"wind": mw(1, 60), "oil": mw(1, 40)}
+        res["summary"]["states"] = {"BW": {"wind": mw(1, 60), "oil": mw(1, 40)}}
+        energy = {"unit": "MW", "total": 100, "by_type": {"wind": 60, "oil": 40}, "sites": {"wind": 1, "oil": 1}, "note": "n"}
+        web["states.json"][0]["energy"] = energy
+        web["states.json"][1]["energy"] = {**energy, "total": 0, "by_type": {"wind": 0, "oil": 0}, "sites": {"wind": 0, "oil": 0}}
+        rep = self.run_check(web, interim)
+        self.assertEqual(self.levels(rep, "FAIL"), [])
+        self.assertTrue(any(m.startswith("resources.json: 2 types") for m in self.levels(rep, "PASS")))
+
     def test_missing_required_fails(self):
         web, interim = dataset()
         web["states.json"] = None

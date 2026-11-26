@@ -68,7 +68,9 @@ GROWTH_MAX = 0.25  # the pipeline nulls |growth| above this (see pipeline/build/
 CITY_RANK_BASE = ["population", "gdp", "gdp_per_capita", "growth"]
 PEERS = 5
 COUNTY_FORMATS = (LENS_FORMATS - {"category"}) | {"text", "km2"}  # categorical county columns are "text"
-NOT_ADDITIVE = {"oil", "gas"}  # resource types whose item values are play areas (summary value is null)
+# v2 resource types whose item values are play areas (summary value is null). Only when their unit is not MW:
+# an "oil" or "gas" power-plant type (A1, opsd) is an ordinary additive MW type.
+NOT_ADDITIVE = {"oil", "gas"}
 # Leftover US terms in published texts (Entwurf §6.14). (?<!\w)…(?!\w) instead of \b…\b so that "U.S." also
 # matches before "-" or at the end of a string. Only string values are scanned, never JSON keys.
 US_TERMS = re.compile(r"(?<!\w)(county|counties|ACS|BEA|Interstate|CBSA|FIPS|Census|EIA|USACE|FAA|U\.S\.|United States|lower 48)(?!\w)",
@@ -678,7 +680,7 @@ def _check_resource_summary(r: Report, summary, types: dict, items: list) -> Non
             return f"{what}: needs count, value, unit"
         if got["count"] != want[0] or (types.get(t) and got["unit"] != types[t]["unit"]):
             return f"{what}: count/unit {got['count']}/{got['unit']!r} do not match the items ({want[0]})"
-        if t in NOT_ADDITIVE:
+        if t in NOT_ADDITIVE and (types.get(t) or {}).get("unit") != "MW":
             return None if got["value"] is None else f"{what}: value must be null (play areas are not additive)"
         if not is_num(got["value"]) or abs(got["value"] - want[1]) > 1:
             return f"{what}: value {got['value']!r} != sum of item values {round(want[1])}"
