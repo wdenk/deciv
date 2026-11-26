@@ -1,10 +1,12 @@
+import ast
 import os
 from dataclasses import replace
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from pipeline import check
-from pipeline.build import BUILDERS
+from pipeline.build import BUILDERS, counties
 from pipeline.core import profile
 from pipeline.sources import SOURCES
 
@@ -79,6 +81,29 @@ class DiscoveryTest(unittest.TestCase):
                             sources_pkg._discover()
                 self.assertNotIn(f"pipeline.build.{fake}", sys.modules)
                 self.assertNotIn(f"pipeline.sources.{fake}", sys.modules)
+
+
+BUILD_DIR = Path(__file__).resolve().parent.parent / "pipeline" / "build"
+
+
+class ImportChainTest(unittest.TestCase):
+    def test_no_disabled_imports(self):
+        for mod in ("counties", "lenses"):
+            tree = ast.parse((BUILD_DIR / f"{mod}.py").read_text())
+            froms = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.level == 1}
+            self.assertFalse(froms & set(profile.DE.disabled), mod)
+
+    def test_no_community_columns(self):
+        keys = {f["key"] for f in counties.fields()}
+        for k in ("faith", "faith_tradition", "amenities", "mhlth", "loneliness", "disasters",
+                  "veterans", "veterans_pct", "armed_forces", "armed_forces_pct"):
+            self.assertNotIn(k, keys)
+
+    def test_requires_trimmed(self):
+        from pipeline.build import lenses
+        gone = {"usrc_2020", "cdc_places", "fema_declarations"}
+        self.assertFalse(gone & set(counties.REQUIRES))
+        self.assertFalse(gone & set(lenses.REQUIRES))
 
 
 if __name__ == "__main__":

@@ -18,9 +18,8 @@ from ..core.geo import MapProjection
 from ..core.hexgrid import HexGrid
 from ..core.store import load_interim, load_interim_payload, write_web
 from .cities import nearest_land
-from .disasters import county_declarations
 
-REQUIRES = ["_world", "census_gazetteer", "acs_5yr", "usrc_2020", "cdc_places", "fema_declarations"]
+REQUIRES = ["_world", "census_gazetteer", "acs_5yr"]
 PRODUCES = ["lenses.json"]
 
 GROUPS = [
@@ -28,8 +27,6 @@ GROUPS = [
     {"id": "prosperity", "name": "Prosperity"},
     {"id": "knowledge", "name": "Knowledge"},
     {"id": "life", "name": "Daily life"},
-    {"id": "faith", "name": "Faith"},
-    {"id": "hazards", "name": "Hazards"},
     {"id": "land", "name": "Land"},
 ]
 
@@ -310,8 +307,6 @@ def build() -> None:
     else:
         print("    _world has no land-cover shares (pct) yet: land lenses skipped")
 
-    lenses += community_lenses(world["counties"], county, weights, acs)
-
     for lens in lenses:
         if "domain" in lens:  # fixed by the lens itself (categorical, or a clamped scale)
             continue
@@ -322,71 +317,6 @@ def build() -> None:
     write_web("lenses.json", {"vintage": acs_payload["vintage"], "groups": groups, "lenses": lenses})
 
 
-# ---------------------------------------------------------------- faith, wellbeing, disaster and veteran lenses
-#
-# Faith (2020 U.S. Religion Census), Wellbeing (id amenities; CDC PLACES), Disasters (OpenFEMA) and Veterans (ACS).
-# They are appended after the land lenses so the existing lenses keep their positions. Each county value
-# is spread to hexes exactly like the lenses above (population-weighted over the hex's county parts).
-# The county formulas live here so counties.json computes the identical numbers.
-
-FAITH_CATEGORIES = [
-    {"id": "evangelical", "name": "Evangelical Protestant", "color": "#c8643b",
-     "description": "ARDA's Evangelical Protestant tradition (e.g. Southern Baptists, non-denominational churches, Assemblies of God)."},
-    {"id": "mainline", "name": "Mainline Protestant", "color": "#4f7cc0",
-     "description": "ARDA's Mainline Protestant tradition (e.g. United Methodist, ELCA Lutheran, Presbyterian USA, Episcopal)."},
-    {"id": "black_protestant", "name": "Black Protestant", "color": "#8a5bb5",
-     "description": "ARDA's Black Protestant tradition (historically Black denominations; under-reported in 2020)."},
-    {"id": "catholic", "name": "Catholic", "color": "#e3b23c", "description": "The Catholic Church."},
-    {"id": "orthodox", "name": "Orthodox Christian", "color": "#2f9e95", "description": "Eastern and Oriental Orthodox churches."},
-    {"id": "lds", "name": "Latter-day Saints", "color": "#6aa84f",
-     "description": "The Church of Jesus Christ of Latter-day Saints (split out of ARDA's 'Other')."},
-    {"id": "other", "name": "Other faiths", "color": "#9a9aa8",
-     "description": "ARDA's 'Other' tradition without the Latter-day Saints: Jewish, Muslim, Buddhist, Hindu and other groups."},
-]
-FAITH_NOTE = ("Counts adherents of congregations where they worship, not residents' beliefs. About half of Americans "
-              "are counted, and some traditions (notably historically Black churches) are under-reported. 2020 data. "
-              "Connecticut not shown.")
-AMENITY_MEASURES = ["mhlth", "depression", "ghlth", "lpa"]
-AMENITIES_NOTE = "Model-based CDC estimates of adult health, not a happiness survey. No data for Kentucky or Pennsylvania (2025 release)."
-DISASTERS_NOTE = "A declaration is an administrative act that unlocks federal aid, not a measure of damage."
-
-
-def faith_county(rec: dict | None) -> dict | None:
-    """USRC county record → {"faith": adherents per 100 residents, "trad": {category: adherents}}; None if no data."""
-    if not rec or rec.get("adherents") is None or not rec.get("pop"):
-        return None
-    trad = {c["id"]: rec.get(c["id"]) or 0 for c in FAITH_CATEGORIES}
-    trad["other"] = max((rec.get("other") or 0) - (rec.get("lds") or 0), 0)
-    return {"faith": rec["adherents"] / rec["pop"] * 100, "trad": trad}
-
-
-def dominant_tradition(trad: dict) -> int | None:
-    """Index into FAITH_CATEGORIES of the largest tradition, or None if no adherents were reported."""
-    best = max(range(len(FAITH_CATEGORIES)), key=lambda i: trad.get(FAITH_CATEGORIES[i]["id"], 0))
-    return best if trad.get(FAITH_CATEGORIES[best]["id"], 0) > 0 else None
-
-
-def amenities_by_county(places: dict, geoids: list[str]) -> tuple[dict, dict]:
-    """geoid → amenities index (100 − 10 × mean z of AMENITY_MEASURES), plus the z-score reference stats.
-
-    z-scores use the mean and standard deviation over the map's counties that have all four measures
-    (unweighted). Counties missing any of them get None (never imputed)."""
-    rows = {g: places.get(g) for g in geoids}
-    full = {g: r for g, r in rows.items() if r and all(r.get(m) is not None for m in AMENITY_MEASURES)}
-    stats = {}
-    for m in AMENITY_MEASURES:
-        vals = [r[m] for r in full.values()]
-        mean = sum(vals) / len(vals)
-        stats[m] = (mean, math.sqrt(sum((v - mean) ** 2 for v in vals) / len(vals)))
-    out = {g: (100 - 10 * sum((r[m] - stats[m][0]) / stats[m][1] for m in AMENITY_MEASURES) / len(AMENITY_MEASURES))
-           if g in full else None for g, r in rows.items()}
-    return out, stats
-
-
-def veterans_share(rec: dict) -> float | None:
-    return ratio(rec, ["B21001_002"], "B21001_001")
-
-
 def _optional(name: str):
     try:
         return load_interim_payload(name)
@@ -394,140 +324,3 @@ def _optional(name: str):
         print(f"    ! interim {name} missing: its lens is skipped (run: uv run python -m pipeline fetch {name} && "
               f"uv run python -m pipeline process {name})")
         return None
-
-
-def _spread(weights, cvals: list, digits: int) -> list:
-    """Population-weighted mean of the county values over each hex's parts (None where no part has a value)."""
-    out = [None] * len(weights)
-    for i, parts in enumerate(weights):
-        vals = [(cvals[k], p) for k, p in parts if cvals[k] is not None]
-        wsum = sum(p for _, p in vals)
-        if wsum:
-            out[i] = round(sum(v * p for v, p in vals) / wsum, digits)
-    return out
-
-
-def community_lenses(geoids: list[str], county: list, weights, acs: dict) -> list[dict]:
-    lenses = []
-    usrc = _optional("usrc_2020")
-    if usrc:
-        fc = [faith_county(usrc["data"]["counties"].get(g)) if county[k] else None for k, g in enumerate(geoids)]
-        trad_idx = []
-        for i, parts in enumerate(weights):  # hex tradition: adherents of each tradition summed over the hex's county parts
-            tot = Counter()
-            for k, p in parts:
-                if fc[k] and county[k]["pop"]:
-                    for t, a in fc[k]["trad"].items():
-                        tot[t] += a * p / county[k]["pop"]
-            trad_idx.append(dominant_tradition(tot) if tot else None)
-        common = {"group": "faith", "source": "usrc_2020", "note": FAITH_NOTE, "higher_is": "neutral"}
-        lenses.append({
-            "id": "faith", "name": "Faith", "icon": "l-faith", "emoji": "🕍", **common,
-            "unit": "adherents per 100 residents", "format": "float", "scale": "linear", "domain": [0, 100],
-            "ramp": ["#1a1033", "#3d2466", "#6b3d8f", "#a5649c", "#d99a8f", "#f7dca0"],
-            "description": "Religious adherents per 100 residents in 2020: adherents reported by the congregations in "
-            "each county (members, their children and regular attenders, counted where the congregation meets) ÷ "
-            "the 2020 population × 100, population-weighted over a hex's counties. Computed from the counts, not "
-            "the file's rate columns. A county with a large church drawing from its neighbours can exceed 100; the "
-            "colours stop at 100. Source: 2020 U.S. Religion Census (ASARB), via the Association of Religion Data "
-            "Archives (theARDA.com). Connecticut is blank because the census uses its 8 old counties.",
-            "values": _spread(weights, [f["faith"] if f else None for f in fc], 1),
-        })
-        lenses.append({
-            "id": "faith_tradition", "name": "Largest tradition", "icon": "l-faith-tradition", "emoji": "⛪", **common,
-            "unit": "largest religious tradition by adherents", "format": "category", "scale": "linear",
-            "categories": FAITH_CATEGORIES, "ramp": [c["color"] for c in FAITH_CATEGORIES],
-            "domain": [0, len(FAITH_CATEGORIES) - 1],
-            "description": "The religious tradition with the most adherents in 2020 (ARDA's six traditions, with "
-            "Latter-day Saints split out of 'Other'), summing each tradition's adherents over the counties in the "
-            "hex in proportion to how much of each county the hex covers. 'Largest' can mean a plurality of a small "
-            "share of residents. Source: 2020 U.S. Religion Census (ASARB) via ARDA. Connecticut is blank.",
-            "values": trad_idx,
-        })
-
-    places = _optional("cdc_places")
-    if places:
-        idx, stats = amenities_by_county(places["data"]["counties"], geoids)
-        recipe = "; ".join(f"{m} {stats[m][0]:.1f}% ± {stats[m][1]:.1f}" for m in AMENITY_MEASURES)
-        release = places["data"].get("release") or ""
-        lenses.append({
-            "id": "amenities", "group": "life", "name": "Wellbeing", "icon": "l-amenities", "emoji": "🎭",
-            "unit": "index (100 = average county)", "format": "float", "scale": "linear", "higher_is": "good",
-            "ramp": ["#3b0a1e", "#7a1f3d", "#b9534f", "#e3a35c", "#c9d97a", "#7ecf8e"],
-            "source": "cdc_places", "note": AMENITIES_NOTE,
-            "description": "A health and wellbeing index (standing in for the strategy-game Amenities) from CDC "
-            f"PLACES {release} age-adjusted estimates for adults: "
-            "100 − 10 × the mean z-score of four shares — frequent mental distress (mhlth), depression, fair or poor "
-            "self-rated health (ghlth) and no leisure-time physical activity (lpa). Each z-score compares the county "
-            f"with the mean ± standard deviation of all mapped counties ({recipe}). 110 means one standard deviation "
-            "better than average on all four. Population-weighted over a hex's counties. Null where PLACES has no "
-            "data (all of Kentucky and Pennsylvania in this release): never imputed.",
-            "values": _spread(weights, [idx[g] if county[k] else None for k, g in enumerate(geoids)], 1),
-        })
-
-    fema = _optional("fema_declarations")
-    if fema:
-        per = county_declarations(fema["data"], geoids)
-        start, as_of = fema["data"]["window_start"], fema["data"]["as_of"]
-        lenses.append({
-            "id": "disasters", "group": "hazards", "name": "Disasters", "icon": "l-disasters", "emoji": "🌪️",
-            "unit": "major-disaster declarations", "format": "int", "scale": "linear", "higher_is": "bad",
-            "ramp": ["#14161f", "#2e2a4a", "#5b3466", "#93405f", "#cf6a4a", "#f4b860"],
-            "source": "fema_declarations", "note": DISASTERS_NOTE,
-            "description": f"Distinct FEMA major-disaster (DR) declarations naming the county from {start} to {as_of}, "
-            "each disaster counted once (Biological/COVID-19, emergency and fire-management declarations excluded; "
-            "statewide declarations are not counted for counties). A hex shows the population-weighted mean of its counties, rounded to a whole number. "
-            "Connecticut's planning regions count a disaster declared for any old county they overlap.",
-            "values": [None if v is None else int(round(v))
-                       for v in _spread(weights, [per[g]["total"] if county[k] else None for k, g in enumerate(geoids)], 1)],
-        })
-
-    vet = [veterans_share(acs.get("0500000US" + g, {})) if county[k] else None for k, g in enumerate(geoids)]
-    if any(v is not None for v in vet):
-        lenses.append({
-            "id": "veterans", "group": "people", "name": "Veterans", "icon": "l-veterans", "emoji": "🎖️",
-            "unit": "share of civilian adults who are veterans", "format": "pct", "scale": "linear", "higher_is": "neutral",
-            "ramp": ["#0d1a12", "#1f3d2a", "#3b6340", "#6b8a4e", "#a9b46a", "#ece2a6"],
-            "source": "acs_5yr",
-            "description": "Share of the civilian population aged 18 and over who are veterans (ACS B21001 line 2 ÷ "
-            "line 1), population-weighted over a hex's counties. Active-duty service members are not civilians "
-            "and are not in this count.",
-            "values": [round(v, 4) if v is not None else None for v in _spread(weights, vet, 6)],
-        })
-    return lenses
-
-
-def check(web_dir) -> list[tuple[str, str]]:
-    """Faith, wellbeing, disaster and veteran lenses: presence, notes, category shape and coverage (pipeline.check validates the general shape)."""
-    import json
-    from pathlib import Path
-
-    path = Path(web_dir) / "lenses.json"
-    if not path.exists():
-        return [("NOTE", "lenses.json missing (pipeline.check reports it)")]
-    doc = json.loads(path.read_text())
-    by_id = {l.get("id"): l for l in doc.get("lenses", []) if isinstance(l, dict)}
-    out = []
-    expect = {"faith": "usrc_2020", "faith_tradition": "usrc_2020", "amenities": "cdc_places",
-              "disasters": "fema_declarations", "veterans": "acs_5yr"}
-    for lid, src in expect.items():
-        lens = by_id.get(lid)
-        if lens is None:
-            out.append(("NOTE", f"lens {lid} not built (needs interim {src})"))
-            continue
-        vals = lens.get("values") or []
-        n = sum(1 for v in vals if v is not None)
-        if lid != "veterans" and not lens.get("note"):
-            out.append(("FAIL", f"lens {lid}: the legend caveat (note) is required"))
-        if lid == "faith_tradition":
-            cats = lens.get("categories") or []
-            counts = Counter(v for v in vals if v is not None)
-            mix = ", ".join(f"{cats[i]['id']} {c}" for i, c in counts.most_common() if i < len(cats))
-            out.append(("PASS", f"lens {lid}: {n} hexes; {mix}"))
-        elif lid == "faith" and lens.get("domain") != [0, 100]:
-            out.append(("FAIL", "lens faith: domain must be clamped to [0, 100]"))
-        else:
-            nums = sorted(v for v in vals if v is not None)
-            if nums:
-                out.append(("PASS", f"lens {lid}: {n} hexes, median {nums[len(nums) // 2]}, range {nums[0]}…{nums[-1]}"))
-    return out

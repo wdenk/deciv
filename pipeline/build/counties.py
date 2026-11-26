@@ -16,12 +16,9 @@ from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
 from .cities import nearest_land
-from .disasters import county_declarations
-from .lenses import (AMENITIES_NOTE, COUNTY_LENSES, DISASTERS_NOTE, FAITH_CATEGORIES, FAITH_NOTE, _optional,
-                     amenities_by_county, dominant_tradition, faith_county, ratio, veterans_share)
+from .lenses import COUNTY_LENSES
 
-REQUIRES = ["_world", "census_gazetteer", "acs_5yr", "cbsa_delineation", "cities.json",
-            "usrc_2020", "cdc_places", "fema_declarations"]
+REQUIRES = ["_world", "census_gazetteer", "acs_5yr", "cbsa_delineation", "cities.json"]
 PRODUCES = ["counties.json"]
 
 # Output key → lens id (lenses.COUNTY_LENSES); the lens supplies the formula and metadata.
@@ -73,71 +70,6 @@ def fields() -> list[dict]:
     out.append(_field("cell", "Map hex", "int", None, "neutral", "census_gazetteer",
                       "A representative US land hex: the one nearest the county's Gazetteer centre point (in its own "
                       "state where possible). Lets a county smaller than a hex still be found on the map."))
-    out += community_fields()
-    return out
-
-
-def community_fields() -> list[dict]:
-    """Faith, wellbeing, disaster and veteran columns, after `cell` (see docs/DATA_CONTRACTS.md counties.json)."""
-    cats = "; ".join(f"{c['id']} = {c['name']}" for c in FAITH_CATEGORIES)
-    return [
-        _field("faith", "Faith", "float", "adherents per 100 residents", "neutral", "usrc_2020",
-               "Religious adherents reported by congregations in the county ÷ 2020 population × 100 (2020 U.S. "
-               "Religion Census, via ARDA). Can exceed 100 where a congregation draws from neighbouring counties. "
-               + FAITH_NOTE),
-        _field("faith_tradition", "Largest tradition", "text", None, "neutral", "usrc_2020",
-               f"The religious tradition with the most adherents in 2020 ({cats}); null where none were reported. "
-               + FAITH_NOTE),
-        _field("amenities", "Wellbeing", "float", "index (100 = average county)", "good", "cdc_places",
-               "Health and wellbeing index: 100 − 10 × the mean z-score of the CDC PLACES age-adjusted shares of adults with frequent mental "
-               "distress, depression, fair or poor health and no leisure-time physical activity (z against all "
-               "mapped counties). " + AMENITIES_NOTE),
-        _field("mhlth", "Mental distress", "pct", "adults, age-adjusted", "bad", "cdc_places",
-               "Share of adults reporting 14 or more days of poor mental health in the past 30 (CDC PLACES "
-               "age-adjusted, model-based estimate)."),
-        _field("loneliness", "Loneliness", "pct", "adults, age-adjusted", "bad", "cdc_places",
-               "Share of adults who feel lonely always, usually or sometimes (CDC PLACES age-adjusted, model-based "
-               "estimate). Not published for several states in the 2025 release."),
-        _field("disasters", "Disasters", "int", "major-disaster declarations", "bad", "fema_declarations",
-               "Distinct FEMA major-disaster (DR) declarations naming the county since 2000-01-01, each disaster once; "
-               "Biological (COVID-19), emergency and fire-management declarations excluded. " + DISASTERS_NOTE),
-        _field("veterans", "Veterans", "int", "people", "neutral", "acs_5yr",
-               "Civilian veterans aged 18 and over (ACS B21001 line 2)."),
-        _field("veterans_pct", "Veterans share", "pct", "of civilian adults", "neutral", "acs_5yr",
-               "Veterans among the civilian population aged 18 and over (ACS B21001 line 2 ÷ line 1)."),
-        _field("armed_forces", "Armed forces", "int", "people", "neutral", "acs_5yr",
-               "Residents aged 16 and over on active duty in the armed forces, counted where they live (ACS B23025 line 6)."),
-        _field("armed_forces_pct", "Armed forces share", "pct", "of people 16+", "neutral", "acs_5yr",
-               "Active-duty armed forces among residents aged 16 and over (ACS B23025 line 6 ÷ line 1)."),
-    ]
-
-
-def community_values(geoids: list[str], acs: dict) -> dict[str, dict]:
-    """geoid → the community_fields() column values (null where the source has no data or its interim is missing)."""
-    usrc, places, fema = _optional("usrc_2020"), _optional("cdc_places"), _optional("fema_declarations")
-    pl = places["data"]["counties"] if places else {}
-    amen = amenities_by_county(pl, geoids)[0] if places else {}
-    decl = county_declarations(fema["data"], geoids) if fema else {}
-    out = {}
-    for g in geoids:
-        rec = acs.get("0500000US" + g, {})
-        fc = faith_county(usrc["data"]["counties"].get(g)) if usrc else None
-        trad = dominant_tradition(fc["trad"]) if fc else None
-        p = pl.get(g) or {}
-        vet = rec.get("B21001_002")
-        af = rec.get("B23025_006")
-        out[g] = {
-            "faith": round(fc["faith"], 1) if fc else None,
-            "faith_tradition": FAITH_CATEGORIES[trad]["id"] if trad is not None else None,
-            "amenities": round(amen[g], 1) if amen.get(g) is not None else None,
-            "mhlth": round(p["mhlth"] / 100, 4) if p.get("mhlth") is not None else None,
-            "loneliness": round(p["loneliness"] / 100, 4) if p.get("loneliness") is not None else None,
-            "disasters": decl[g]["total"] if g in decl else None,
-            "veterans": round(vet) if vet is not None else None,
-            "veterans_pct": _round(veterans_share(rec), "pct"),
-            "armed_forces": round(af) if af is not None else None,
-            "armed_forces_pct": _round(ratio(rec, ["B23025_006"], "B23025_001"), "pct"),
-        }
     return out
 
 
@@ -182,7 +114,6 @@ def build() -> None:
                 for key, (pk, _, _) in LAND.items():
                     land_sum[k][key] += pct[pk][cell]
 
-    extra = community_values(world["counties"], acs)
     fs = fields()
     columns = [f["key"] for f in fs]
     fmt = {f["key"]: f["format"] for f in fs}
@@ -203,7 +134,6 @@ def build() -> None:
             **{key: (round(land_sum[k][key] / land_n[k] / 100, 4) if land_n[k] else None) for key in LAND},
             "cbsa": cbsa_of.get(geoid),
             "cell": rep_cell(geoid, g),
-            **extra[geoid],
         }
         rows.append([row[c] for c in columns])
 
