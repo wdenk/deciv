@@ -260,29 +260,57 @@ test("Kein sichtbares Dollarzeichen: Wörterbücher, Icon, Ersatz-Emoji", () => 
   }
 });
 
-test("Länderpanel: Energiezeile ehrlich beschriftet, null zeigt nichts", () => {
+test("Länderpanel: Energiezeilen mit Stand ihrer Quelle, keine Summe über gemischte Stände (Schlussreview I4)", () => {
   assert.equal(energyHtml(null, null), "");
   assert.equal(energyHtml(undefined, null), "");
   assert.equal(n(powerText(12345)), "12,3 GW");
   assert.equal(n(powerText(850)), "850 MW");
   assert.equal(powerText(null), "–");
-  const types = new Map([["wind", { name: "Windpark", icon: "r-wind", emoji: "🌬️" }]]);
-  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 0 }, plants: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
-  assert.match(html, /12|3,2 GW/);
+  const types = new Map([
+    ["wind", { name: "Windpark", icon: "r-wind", emoji: "🌬️", vintage: "MaStR, Stand 2026-11-26", mapped: { vintage: "MaStR, Stand 2026-11-26" } }],
+    ["coal_plant", { name: "Kohlekraftwerk", icon: "r-coal_plant", emoji: "🏭", vintage: "OPSD, Stand 2020-10-01", mapped: { vintage: "OPSD, Stand 2020-10-01" } }],
+    ["solar", { name: "Solarenergie", icon: "r-solar", emoji: "☀️" }], // ohne Stand: nichts erfinden
+  ]);
+  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 14400, gas_plant: 0 }, plants: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
   assert.match(html, /Windpark/);
   assert.match(html, /1 Anlage(?!n)/); // Singular bei einer Anlage (Korrekturrunde 1: Anlagen mit Koordinate)
   assert.match(html, /4 Anlagen/);
-  assert.ok(!/coal_plant/.test(html), "Typen mit 0 MW entfallen");
+  assert.ok(!/gas_plant/.test(html), "Typen mit 0 MW entfallen");
+  assert.ok(!/Leistung zusammen/.test(html) && !/3,2 GW|17,6 GW/.test(html), "keine Summenzeile über Stände 2020 und 2026");
+  // Stand je Zeile aus dem Typ (resources.json), nicht aus dem Text
+  const rowOf = (name) => rowOf2(html, name);
+  assert.match(rowOf("Kohlekraftwerk"), /OPSD, Stand 2020-10-01/);
+  assert.ok(!/MaStR/.test(rowOf("Kohlekraftwerk")));
+  assert.match(rowOf("Windpark"), /MaStR, Stand 2026-11-26/);
+  assert.ok(!/Stand/.test(rowOf("Solarenergie")), "Typ ohne Stand: keine erfundene Angabe");
   assert.match(html, /nicht der Kraftwerksbestand des Landes/);
   assert.match(html, /ohne veröffentlichte Koordinate fehlen/);
   assert.match(html, /Windparks auf See gehören zu keinem Land/);
-  assert.match(html, /Stand 2020/);
   assert.ok(!/als Symbol auf der Karte/.test(html), "nicht mehr an die Symbolschwelle gebunden");
+  assert.ok(!/\b20[12]\d\b/.test(t("state.energy.hint")), "kein festes Jahr im Hinweistext");
   assert.equal(t("state.energy.title"), "Kraftwerke mit veröffentlichtem Standort");
   assert.match(n(energyHtml({ unit: "MW", total: 0, by_type: { wind: 0 }, plants: {} }, null)), /Keine Anlage/);
   // echte Daten: Bremen und Baden-Württemberg haben Leistung, auch wo kein Symbol steht
   for (const abbr of ["HB", "BW"]) assert.ok(states.find((x) => x.abbr === abbr).energy.total > 0, abbr);
+  // echte Daten: jede Zeile jedes Landes trägt den Stand ihres Typs aus resources.json
+  const res = json("resources");
+  const typeById = new Map(res.types.map((x) => [x.id, x]));
+  for (const st of states) {
+    if (!st.energy) continue;
+    const h = n(energyHtml(st.energy, { typeById }));
+    assert.ok(!/Leistung zusammen/.test(h), st.abbr);
+    for (const [id, v] of Object.entries(st.energy.by_type)) {
+      if (!(v > 0)) continue;
+      const ty = typeById.get(id);
+      assert.match(rowOf2(h, ty.name), new RegExp(ty.mapped.vintage.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${st.abbr} ${id}`);
+    }
+  }
 });
+
+function rowOf2(h, name) {
+  const r = h.split('<div class="stat-row">').find((x) => x.includes(name)) ?? "";
+  return r.split("</div>")[0];
+}
 
 test("Almanach: Einheit der Skala steht nur einmal", () => {
   const by = Object.fromEntries(lensFile.lenses.map((l) => [l.id, l]));

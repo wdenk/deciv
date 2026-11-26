@@ -266,6 +266,8 @@ button.chip:hover { background: rgba(201,164,92,.2); }
 .stat-row .sl { display: inline-flex; align-items: center; gap: 6px; }
 .stat-row .sl svg, .stat-row .sl .emoji { color: var(--ink-dim); width: 14px; }
 .stat-row > span:last-child { text-align: right; }
+.stat-row .sl .sl-text { display: flex; flex-direction: column; line-height: 1.25; }
+.stat-row .sl .sl-text .cmp { margin-left: 0; font-size: 10.5px; }
 .stat-row .cmp { font-size: 11px; color: var(--ink-dim); margin-left: 6px; white-space: nowrap; }
 .good { color: #9fd76a !important; } .bad { color: #f08a6a !important; }
 .city-list { display: flex; flex-direction: column; gap: 3px; }
