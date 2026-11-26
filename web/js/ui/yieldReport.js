@@ -150,7 +150,7 @@ export function buildReport(key, { nation, states, cities, lenses } = {}) {
   };
   const lensId = LENS_FOR[key];
   const lens = lensId && Array.isArray(lenses) ? lenses.find((l) => l.id === lensId) : null;
-  if (lens) rep.lens = { id: lens.id, name: lens.name || lens.id, unit: lens.unit || "", year: lensTexts(lens).year };
+  if (lens) rep.lens = { id: lens.id, name: lens.name || lens.id, unit: lens.unit || "", year: lensTexts(lens).year, stand: lensTexts(lens).stand };
 
   if (key === "population") reportPopulation(rep, n, st, places);
   else if (key === "unemployment") reportUnemployment(rep, n, st, places);
@@ -281,7 +281,7 @@ function reportJobs(rep, def, nation, n, st, places) {
   else if (stateOnly && n.sv_jobs && fin(n.sv_employed) && n.sv_employed > 0) {
     // Aufschlüsselung aus der BA-Statistik (nur wenn die Quelle einmal angeschlossen ist).
     const svRows = (SV_OF[key] || []).filter((k) => fin(n.sv_jobs[k])).map((k) => ({
-      label: t(SV_LABEL[k]), value: n.sv_jobs[k], text: compact(n.sv_jobs[k]), sub: t("rep.jobs.ofall", { p: pct(n.sv_jobs[k] / n.sv_employed) }),
+      label: t(SV_LABEL[k]), value: n.sv_jobs[k], text: compact(n.sv_jobs[k]), sub: t("rep.sv.ofall", { p: pct(n.sv_jobs[k] / n.sv_employed) }),
     }));
     if (svRows.length) rep.breakdown = { title: t("rep.sv.title"), note: t("rep.sv.note"), groups: [{ rows: svRows }] };
   }
@@ -427,7 +427,7 @@ export function initYieldReports(opts) {
         </div>
         <p class="yr-note yr-hint">${esc(hintText(m))}</p>
         <div id="yr-board" role="tabpanel" aria-labelledby="yr-tab-${tab}">${boardHtml(m?.[tab], tab === "cities" ? emptyCities() : "")}</div></section>` : ""}
-      ${rep.lens ? `<div class="yr-foot"><p class="yr-note yr-lens-note">${esc(t("rep.lens.note"))}${rep.lens.year != null ? ` (${esc(t("legend.year", { y: rep.lens.year }))})` : ""}.</p>
+      ${rep.lens ? `<div class="yr-foot"><p class="yr-note yr-lens-note">${esc(t("rep.lens.note"))}${rep.lens.stand != null ? ` (${esc(t("legend.year", { y: rep.lens.stand }))})` : ""}.</p>
         <button class="btn yr-lens" data-lens="${esc(rep.lens.id)}">${icon("layers", "🗺️", { size: 14 })}${esc(t("rep.lens.btn", { name: rep.lens.name }))}</button></div>` : ""}
       ${advisorButtons(rep.key)}`;
   }

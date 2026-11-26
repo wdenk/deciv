@@ -6,13 +6,24 @@ import { FOREIGN } from "../world.js";
 
 const el = () => document.getElementById("tooltip");
 
+// Höhe mit echtem Minuszeichen (Bindestrich-Minus wird zu U+2212).
+const meters = (v) => int(v).replace(/^-(?=\d)/, "−");
+
 const nameOf = (table, id) => table.find((x) => x.id === id)?.name;
+
+// Zeile für eine Stadt oder einen Kreis im Hex-Tooltip: die volle Bezeichnung nennt die Art („Landkreis Celle“,
+// „Kreisfreie Stadt Chemnitz“, „Berlin (Metropolregion)“), nicht nur den Namen.
+export const cityTipLine = (city) =>
+  `<b>${esc(city.full || city.name)}</b> <span class="muted">· ${popShort(city.population)} ${esc(t("pop.residents"))}</span>`;
+
+// „MaStR, Stand 2026-11-26“ aus der Typbeschreibung von resources.json („… Quelle: MaStR, Stand 2026-11-26. …“); sonst "".
+export const resourceSource = (ty) => /Quelle: ([^.]*?Stand [0-9-]+)/.exec(ty?.description || "")?.[1] ?? "";
 
 export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
   const raw = w.raw;
   const lines = [];
   const city = w.cityByCell.get(i);
-  if (city) lines.push(`<b>${esc(city.name)}</b> <span class="muted">· ${popShort(city.population)} ${esc(t("pop.residents"))}</span>`);
+  if (city) lines.push(cityTipLine(city));
 
   const wt = w.water[i];
   if (wt) {
@@ -22,7 +33,7 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
     const cover = w.cover[i] > 0 ? nameOf(w.tables.cover, w.cover[i]) : null;
     const relief = w.relief[i] > 0 ? nameOf(w.tables.relief, w.relief[i]) : null;
     const terrain = [cover, relief].filter(Boolean).join(" · ") || (relief ?? t("tip.land"));
-    lines.push(`<b>${esc(terrain)}</b> <span class="muted">· ${int(raw.elev[i])} m</span>`);
+    lines.push(`<b>${esc(terrain)}</b> <span class="muted">· ${meters(raw.elev[i])} m</span>`);
   }
   const o = raw.owner[i];
   if (o >= 0) {
@@ -42,6 +53,8 @@ export function showCellTooltip(mx, my, w, i, lens, showResources = true) {
       lines.push(`<span style="color:${esc(ty.color || "#efe4c6")}">${glyph(ty, 13)}</span> ${esc(it.name || ty.name)}${kind}`);
     }
     if (res.length > 4) lines.push(`<span class="muted">${esc(t("tip.more", { n: res.length - 4 }))}</span>`);
+    const src = [...new Set(res.slice(0, 4).map((it) => resourceSource(w.resources.typeById.get(it.type))).filter(Boolean))];
+    if (src.length) lines.push(`<span class="muted">${esc(t("tip.res.source", { v: src.join("; ") }))}</span>`);
   }
   if (city) lines.push(`<span class="muted">${esc(t("tip.click.city"))}</span>`);
   else if (o >= 0) lines.push(`<span class="muted">${esc(t("tip.click.state", { name: raw.states[o].name }))}</span>`);

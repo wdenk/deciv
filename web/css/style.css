@@ -64,7 +64,7 @@ svg.icon { display: inline-block; flex: none; }
 .yield.open .caret { opacity: 1; transform: rotate(180deg); border-top-color: var(--gold-bright); }
 .spacer { flex: 1; min-width: 0; }
 /* Der Datenstand ist kurz („Stand 2025“, voller Text im Tooltip) und darf schrumpfen: die Knöpfe rechts bleiben immer sichtbar. */
-.turn { font-family: var(--serif); color: var(--ink-dim); font-size: 13px; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; cursor: help; }
+.turn { font-family: var(--serif); color: var(--ink-dim); font-size: 13px; white-space: nowrap; flex: none; cursor: help; }
 .turn b { color: var(--gold-bright); }
 .tb-buttons { display: flex; gap: 6px; flex: none; }
 .btn {
@@ -453,8 +453,9 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 /* ---------- narrower desktops ---------- */
 #topbar { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 #topbar::-webkit-scrollbar { display: none; }
-/* Der Datenstand ist das Erste, was bei Platzmangel geht; mit „Stand 2025“ reicht der Platz bis etwa 1100 px. */
-@media (max-width: 1100px) { .turn { display: none; } }
+/* „Stand 2025“ ist kurz und bleibt von 1001 bis 1440 px lesbar; darunter ist kein Platz mehr (Volltext im Almanach). */
+@media (max-width: 1000px) { .turn { display: none; } }
+@media (max-width: 1380px) { .search { min-width: 128px; } }
 @media (max-width: 1200px) {
   #topbar { gap: 12px; }
   .yields { gap: 10px; }
@@ -463,7 +464,7 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
   .btn { padding: 4px 7px; }
   .search { flex-basis: 180px; min-width: 130px; }
 }
-@media (max-width: 1000px) and (min-width: 701px) {
+@media (max-width: 1100px) and (min-width: 701px) {
   .brand-text { display: none; }
   .lp-body { grid-template-columns: 1fr; }
   #topbar { gap: 10px; padding: 0 10px; }
@@ -476,7 +477,7 @@ body.panel-open #lens-area { right: calc(394px + var(--dock-right, 0px)); }
 }
 /* The yields row gives way first when the bar is short of room (topbar.js marks it .clipped). Phones scroll the
    whole bar instead. */
-@media (max-width: 1000px) and (min-width: 701px) {
+@media (max-width: 1100px) and (min-width: 701px) {
   .yields { flex: 0 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   .yields::-webkit-scrollbar { display: none; }
   .yields.clipped { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }

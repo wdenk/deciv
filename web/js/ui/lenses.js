@@ -18,7 +18,10 @@ const intish = (v) =>
 const unitSuffix = (unit) => (!unit ? "" : /^Einwohner je km²/.test(unit) ? " Einw./km²" : " " + unit);
 const NB = "\u00a0";
 
-export function formatLensValue(lens, v) {
+// Negative Zahlen mit echtem Minuszeichen (U+2212) statt Bindestrich.
+export const formatLensValue = (lens, v) => formatRaw(lens, v).replace(/^-(?=\d)/, "−");
+
+function formatRaw(lens, v) {
   if (v == null || !Number.isFinite(v)) return t("lens.nodata");
   switch (lens.format) {
     case "category": return lens.categories?.[Math.round(v)]?.name ?? t("lens.nodata");
@@ -54,18 +57,22 @@ export function lensValueAt(lens, t) {
   return d0 + t * (d1 - d0);
 }
 
-// Das Datenjahr steht maschinenlesbar in lens.year (P6b); solange es fehlt, steht es als Präfix „Datenstand 2025:“ in der
-// Beschreibung. Beides wird gelesen, der Präfix aus dem Text genommen, damit er nicht doppelt erscheint.
-const DATENSTAND = /^Datenstand\s+(\d{4})\s*:\s*/;
+// Das Datenjahr steht maschinenlesbar in lens.year (P6b). Die Beschreibung beginnt außerdem mit einem Präfix
+// „Datenstand 2025:“, „Datenstand 15.05.2022:“ oder „Datenstand Juni 2026:“: Er wird aus dem Text genommen, damit der
+// Datenstand nur einmal erscheint. `stand` ist der genauere Text („15.05.2022“), sonst das Jahr aus year.
+const DATENSTAND = /^Datenstand\s+([^:]{1,40}):\s*/;
 export function lensTexts(lens) {
   let desc = lens?.description || "";
   let year = Number.isFinite(lens?.year) ? lens.year : null;
+  let stand = null;
   const m = DATENSTAND.exec(desc);
   if (m) {
-    if (year == null) year = +m[1];
+    stand = m[1].trim();
     desc = desc.slice(m[0].length);
+    if (year == null) year = /\d{4}/.test(stand) ? +/\d{4}/.exec(stand)[0] : null;
   }
-  return { desc, year };
+  if (stand == null && year != null) stand = String(year);
+  return { desc, year, stand };
 }
 
 // Name der Auflösung (hex | raster_1km | nuts3 | nuts2) oder "" bei unbekanntem Wert.
@@ -259,9 +266,9 @@ export function initLensDock(opts) {
   // Kopf der Legende: Auflösung und Datenjahr, Beschreibung, Vorbehalt (note). Beschreibung und Vorbehalt sind auf drei
   // Zeilen gekürzt, solange sie lang sind; „Mehr lesen“ klappt beides auf, nichts verschwindet ohne Weg zum Volltext.
   function headHtml(l) {
-    const { desc, year } = lensTexts(l);
+    const { desc, stand } = lensTexts(l);
     const res = resolutionName(l);
-    const bits = [res && `<b>${esc(t("legend.resolution"))}:</b> ${esc(res)}`, year != null && esc(t("legend.year", { y: year }))].filter(Boolean);
+    const bits = [res && `<b>${esc(t("legend.resolution"))}:</b> ${esc(res)}`, stand != null && esc(t("legend.year", { y: stand }))].filter(Boolean);
     const longNote = (l.note || "").length > 120;
     const longDesc = desc.length > 150;
     return `${bits.length ? `<div class="lg-res">${bits.join(" · ")}</div>` : ""}
@@ -333,8 +340,12 @@ export function initLensDock(opts) {
     }
     const l = active;
     if (isCategorical(l)) return renderCategoricalLegend(l);
-    const ticks = [0, 0.25, 0.5, 0.75, 1]
-      .map((p, k) => `<span style="left:${p * 100}%;transform:translateX(-${p * 100}%)">${esc(formatLensTick(l, p, k))}</span>`)
+    // Lange Marken („≤ 27.000 €“) berühren sich bei fünf Stellen auf 300 px: dann nur Anfang, Mitte und Ende.
+    const marks = [0, 0.25, 0.5, 0.75, 1].map((p, k) => [p, k, formatLensTick(l, p, k)]);
+    const thin = marks.some(([, , s]) => s.length > 8);
+    const ticks = marks
+      .filter(([, k]) => !thin || k % 2 === 0)
+      .map(([p, , s]) => `<span style="left:${p * 100}%;transform:translateX(-${p * 100}%)">${esc(s)}</span>`)
       .join("");
     const hib = l.higher_is === "good" ? `<span class="hib good">▲ ${esc(t("legend.better"))}</span>`
       : l.higher_is === "bad" ? `<span class="hib bad">▲ ${esc(t("legend.worse"))}</span>` : "";

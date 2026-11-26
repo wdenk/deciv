@@ -69,7 +69,7 @@ export function amenities(o, n) {
   const none = keys.every((k) => o[k] == null);
   return `
     ${statRow("unemployment", "😐", t("amen.unemployment"), o.unemployment, n.unemployment, (x) => pct(x), false)}
-    ${statRow("l-income", "💵", t("amen.income"), o.median_income, n.median_income, dollars, true)}
+    ${statRow("l-income", "💶", t("amen.income"), o.median_income, n.median_income, dollars, true)}
     ${statRow("l-home", "🏠", t("amen.home"), o.home_value, n.home_value, dollars, null)}
     ${statRow("l-homeownership", "🔑", t("amen.rent"), o.median_rent, n.median_rent, dollars, false)}
     ${statRow(null, "⚖️", t("amen.burden"), o.rent_burden, n.rent_burden, (x) => pct(x), false)}

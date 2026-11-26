@@ -7,6 +7,10 @@ import { t, setTerms } from "../js/i18n.js";
 import { money, yieldValue } from "../js/format.js";
 import { fmtStat, statDefs, buildReport, count3 } from "../js/ui/yieldReport.js";
 import { formatLensValue, formatLensTick, lensTexts, resolutionName } from "../js/ui/lenses.js";
+import { cityTipLine, resourceSource } from "../js/ui/tooltip.js";
+import { powerText, energyHtml } from "../js/ui/statePanel.js";
+import { lensScaleText } from "../js/ui/pedia.js";
+import { svgIcon } from "../js/icons.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, signedPct, cityKind, kindLabel } from "../js/ui/infoPanel.js";
 
 const json = (name) => JSON.parse(readFileSync(new URL(`../data/${name}.json`, import.meta.url), "utf8"));
@@ -62,7 +66,7 @@ test("Linsenformate: eur, pct, years, float, int, category auf Deutsch", () => {
   assert.equal(n(formatLensValue(by.unemployment, 0.045)), "4,5 %");
   assert.equal(n(formatLensValue(by.life_expectancy, 81.34)), "81,3 Jahre");
   assert.equal(n(formatLensValue(by.density, 123)), "123 Einw./km²");
-  assert.equal(n(formatLensValue(by.pop_change, -3.25)), "-3,3 ‰ je Jahr");
+  assert.equal(n(formatLensValue(by.pop_change, -3.25)), "−3,3 ‰ je Jahr");
   assert.equal(formatLensValue(by.density, null), "keine Daten");
   assert.equal(formatLensValue(by.density, NaN), "keine Daten");
   // Skalenmarken: nur die Zahl, ≤ / ≥ an den Enden, „0“ statt „0,0“
@@ -85,7 +89,15 @@ test("Legende: Auflösung je Linse, Datenjahr aus year oder aus dem Präfix, Vor
   assert.equal(a.year, 2025);
   assert.ok(!a.desc.startsWith("Datenstand"));
   assert.equal(lensTexts({ description: "Datenstand 2025: x", year: 2024 }).year, 2024); // year hat Vorrang
-  assert.deepEqual(lensTexts({ description: "ohne Präfix" }), { desc: "ohne Präfix", year: null });
+  assert.deepEqual(lensTexts({ description: "ohne Präfix" }), { desc: "ohne Präfix", year: null, stand: null });
+  // Präfix mit Stichtag oder Monat wird ebenfalls entfernt (bei 7 von 22 Linsen), der Datenstand steht nur einmal
+  const age = lensTexts(by.age);
+  assert.equal(age.stand, "15.05.2022");
+  assert.equal(age.year, 2022);
+  assert.equal(lensTexts(by.broadband).stand, "Juni 2026");
+  for (const l of lensFile.lenses) assert.ok(!/^Datenstand/.test(lensTexts(l).desc), l.id);
+  assert.equal(lensTexts(by.forest).stand, "2021"); // kein Präfix: Jahr aus dem Feld year
+  assert.equal(lensFile.lenses.length, 22);
   assert.ok(by.unemployment.note.includes("NUTS-2-Region"));
 });
 
@@ -160,7 +172,7 @@ test("Ertragsbericht: Wissenschaft und Kultur nur Länder und Bund, keine sv-Zah
   filled.nation.sv_jobs = { J: 100000, M: 200000, R: null };
   const sci = buildReport("science", { nation: filled, states, cities, lenses: [] });
   assert.equal(sci.breakdown.groups[0].rows.length, 2);
-  assert.match(n(sci.breakdown.groups[0].rows[1].sub), /20,0 % aller Erwerbstätigen/);
+  assert.match(n(sci.breakdown.groups[0].rows[1].sub), /20,0 % der SV-Beschäftigten/);
   assert.equal(buildReport("culture", { nation: filled, states, cities, lenses: [] }).breakdown, null); // R ist null
 });
 
@@ -177,4 +189,79 @@ test("count3: deutsche Einheiten", () => {
   assert.equal(n(count3(4.219e12)), "4,22 Bio.");
   assert.equal(n(count3(12345)), "12,3 Tsd.");
   assert.equal(count3(null), "–");
+});
+
+test("Wörterbuch: auch Schlüssel aus Tabellen und Ternären sind definiert (jedes gepunktete Kleinbuchstaben-Literal)", () => {
+  const dict = { ...core, ...ui };
+  const files = ["cityPanel", "infoPanel", "lenses", "pedia", "statePanel", "tooltip", "topbar", "yieldReport"].map((f) => `../js/ui/${f}.js`);
+  files.push("../js/app/search.js", "../js/app/api.js");
+  const missing = [];
+  for (const f of files) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    for (const m of src.matchAll(/"((?:[a-z0-9_]+\.)+[a-z0-9_]+)"/g)) {
+      const k = m[1];
+      if (/^(\d+\.)+\d+$/.test(k) || /\.(js|json|css)$/.test(k) || /^(button|a|div|span)\./.test(k)) continue; // Zahlen, Dateinamen, CSS-Selektoren
+      if (!(k in dict)) missing.push(`${f}: ${k}`);
+    }
+  }
+  assert.deepEqual(missing, []);
+  // ADVISOR_FOR-Beschriftungen und SV_LABEL sind Schlüssel
+  for (const k of ["adv.people", "adv.economy", "adv.land", "adv.economy.farming", "adv.economy.manufacturing", "adv.energy", "adv.knowledge", "adv.prosperity", "sv.J", "sv.M", "sv.R"]) assert.ok(k in dict, k);
+});
+
+test("Hex-Tooltip nennt die Art (Landkreis, Kreisfreie Stadt, Metropolregion)", () => {
+  const celle = cities.find((c) => c.id === "DE931");
+  assert.match(n(cityTipLine(celle)), /Landkreis Celle<\/b> <span class="muted">· 172 Tsd\. Einwohner/);
+  assert.match(cityTipLine(cities.find((c) => c.id === "DED41")), /Kreisfreie Stadt Chemnitz/);
+  assert.match(cityTipLine(cities.find((c) => c.id === "DE001MC")), /Berlin \(Metropolregion\)/);
+  assert.match(cityTipLine({ name: "X", population: 1000 }), /<b>X<\/b>/); // ohne full: Name
+});
+
+test("Ressourcen-Tooltip: Quelle und Stand aus der Typbeschreibung", () => {
+  const res = json("resources");
+  const by = Object.fromEntries(res.types.map((x) => [x.id, x]));
+  assert.equal(resourceSource(by.wind), "MaStR, Stand 2026-11-26");
+  assert.equal(resourceSource(by.coal_plant), "OPSD, Stand 2020-10-01");
+  assert.equal(resourceSource({ description: "ohne" }), "");
+  assert.equal(resourceSource(null), "");
+});
+
+test("Kein sichtbares Dollarzeichen: Wörterbücher, Icon, Ersatz-Emoji", () => {
+  for (const [k, v] of Object.entries({ ...core, ...ui })) assert.ok(!v.includes("$"), `${k}: ${v}`);
+  assert.ok(!svgIcon("l-income").includes("v19.2"), "l-income ist kein Dollar-Strich mehr");
+  assert.match(svgIcon("l-income"), /h10\.6/); // Euro: zwei Querbalken
+  for (const f of ["../js/ui/infoPanel.js", "../js/ui/lenses.js", "../js/ui/yieldReport.js", "../js/ui/pedia.js", "../js/format.js"]) {
+    const src = readFileSync(new URL(f, import.meta.url), "utf8");
+    assert.ok(!src.includes("💵"), f);
+    assert.ok(!/"\$"|"\$ |'\$'/.test(src), f);
+  }
+});
+
+test("Länderpanel: Energiezeile ehrlich beschriftet, null zeigt nichts", () => {
+  assert.equal(energyHtml(null, null), "");
+  assert.equal(energyHtml(undefined, null), "");
+  assert.equal(n(powerText(12345)), "12,3 GW");
+  assert.equal(n(powerText(850)), "850 MW");
+  assert.equal(powerText(null), "–");
+  const types = new Map([["wind", { name: "Windpark", icon: "r-wind", emoji: "🌬️" }]]);
+  const html = n(energyHtml({ unit: "MW", total: 3200, by_type: { wind: 3000, solar: 200, coal_plant: 0 }, sites: { wind: 4, solar: 1 }, note: "x" }, { typeById: types }));
+  assert.match(html, /12|3,2 GW/);
+  assert.match(html, /Windpark/);
+  assert.match(html, /1 Standort(?!e)/); // Singular bei einem Standort (solar: 2 Standorte)
+  assert.match(html, /4 Standorte/);
+  assert.ok(!/coal_plant/.test(html), "Typen mit 0 MW entfallen");
+  assert.match(html, /nicht der Kraftwerksbestand des Landes/);
+  assert.match(html, /Windparks auf See gehören zu keinem Land/);
+  assert.match(html, /Stand 2020/);
+  assert.match(n(energyHtml({ unit: "MW", total: 0, by_type: { wind: 0 }, sites: {} }, null)), /Kein Standort/);
+});
+
+test("Almanach: Einheit der Skala steht nur einmal", () => {
+  const by = Object.fromEntries(lensFile.lenses.map((l) => [l.id, l]));
+  const d = n(lensScaleText(by.density));
+  assert.equal((d.match(/km²/g) || []).length, 1, d); // „… 39 bis 1,4 Tsd. (Einwohner je km²)“: Einheit nur in der Klammer
+  assert.ok(!/Einw\./.test(d), d);
+  const g = n(lensScaleText(by.gdp_per_capita));
+  assert.equal((g.match(/€/g) || []).length, 2, g); // zwei Werte mit €, Klammer nur „je Einwohner“
+  assert.equal(lensScaleText(by.religion), "");
 });

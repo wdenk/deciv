@@ -1,8 +1,35 @@
 import { css } from "../color.js";
-import { esc, popShort } from "../format.js";
-import { t, term } from "../i18n.js";
+import { esc, int, popShort } from "../format.js";
+import { fix, t, term } from "../i18n.js";
 import { isCapital } from "../world.js";
+import { icon, glyph } from "./icon.js";
 import { yieldGrid, amenities, industries, gdpRow, popLine, growthSpan, showPanel } from "./infoPanel.js";
+
+// Leistung deutsch: ab 1.000 MW in GW mit einer Nachkommastelle („12,3 GW“), sonst ganze MW; fehlend „–“.
+export function powerText(mw) {
+  if (mw == null || !Number.isFinite(mw)) return "–";
+  return mw >= 1000 ? `${fix(mw / 1000, 1)}\u00a0GW` : `${int(mw)}\u00a0MW`;
+}
+
+// Kraftwerke aus states.json `energy`: NUR die Standorte, die als Symbol auf der Karte stehen (je Typ ab einer Schwelle,
+// Anlagen mit veröffentlichter Koordinate; Kohle/Gas/Öl Stand 2020; Windparks auf See gehören zu keinem Land). Das ist
+// nicht der Kraftwerksbestand des Landes, und die Überschrift und der Hinweis sagen das. Null: kein Abschnitt.
+export function energyHtml(energy, resources) {
+  if (!energy || typeof energy !== "object" || !energy.by_type) return "";
+  const rows = Object.entries(energy.by_type).filter(([, v]) => Number.isFinite(v) && v > 0).sort((a, b) => b[1] - a[1]);
+  const typeOf = (id) => resources?.typeById?.get(id);
+  const body = rows.length
+    ? `<div class="stat-row"><span class="sl">${icon(null, "⚡", { size: 14 })}${esc(t("state.energy.total"))}</span><span><b>${powerText(energy.total)}</b></span></div>${rows
+        .map(([id, v]) => {
+          const ty = typeOf(id);
+          const n = energy.sites?.[id];
+          return `<div class="stat-row"><span class="sl">${ty ? glyph(ty, 14) : icon(null, "⚡", { size: 14 })}${esc(ty?.name || id)}</span><span><b>${powerText(v)}</b>${
+            Number.isFinite(n) ? `<span class="cmp">${esc(t(n === 1 ? "state.energy.site1" : "state.energy.sites", { n }))}</span>` : ""}</span></div>`;
+        })
+        .join("")}`
+    : `<p class="muted">${esc(t("state.energy.none"))}</p>`;
+  return `${body}<p class="muted">${esc(t("state.energy.hint"))}</p>`;
+}
 
 /**
  * Öffnet das Panel für das Land `idx` (Index in world.json states / states.json).
@@ -47,6 +74,7 @@ export function openStatePanel(idx, ctx) {
       },
       hasEcon && { title: esc(t("panel.amenities")), html: amenities(st, n) + gdpRow(st) },
       st.jobs && { title: esc(t("state.industries")), html: industries(st, nation, 8) },
+      st.energy && { title: esc(t("state.energy.title")), html: energyHtml(st.energy, w.resources) },
       { title: esc(t("state.cities")), html: cityRows },
       !hasEcon && { title: esc(t("state.nodata.title")), html: `<p class="muted">${esc(t("state.nodata"))}</p>` },
     ],

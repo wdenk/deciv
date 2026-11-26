@@ -6,6 +6,19 @@ import { parseHex, luminance } from "../color.js";
 import { icon, glyph } from "./icon.js";
 import { formatLensValue, lensTexts, resolutionName } from "./lenses.js";
 
+// Die Einheit steht nur einmal: bei int/float hängt formatLensValue sie an jeden Wert (dann ohne Einheit formatieren und
+// sie einmal danach nennen), bei eur/years trägt der Wert sie schon (nur der Zusatz wie „je Einwohner“ bleibt).
+export function lensScaleText(l) {
+  if (l.format === "category" || !Array.isArray(l.domain)) return "";
+  const own = l.format === "int" || l.format === "float";
+  const bare = own ? { ...l, unit: null } : l;
+  const range = t("pedia.lens.scale", { scale: t(l.scale === "log" ? "pedia.lens.log" : "pedia.lens.linear"), a: formatLensValue(bare, l.domain[0]), b: formatLensValue(bare, l.domain[1]) });
+  let unit = l.unit || "";
+  if (l.format === "eur") unit = unit.replace(/^€\s*/, "");
+  if (l.format === "years" && /^Jahre$/i.test(unit)) unit = "";
+  return unit ? `${range} (${unit})` : range;
+}
+
 const COVER_ICON = { forest_deciduous: "l-forest", forest_evergreen: "l-forest", forest_mixed: "l-forest", cropland: "l-farmland", pasture: "l-farmland", urban: "l-developed" };
 // Symbolfarbe, die auf einer Ressourcenmedaille lesbar ist (dunkel auf hellen Flächen wie Kernkraft-Gelb oder Silber).
 const inkOn = (hex) => {
@@ -88,10 +101,9 @@ export function initPedia(data) {
         const ls = data.lenses.lenses.filter((l) => !g.id || l.group === g.id);
         if (!ls.length) return "";
         return `${g.name ? `<h3 class="grp">${icon(`g-${g.id}`, "", { size: 16 })} ${esc(g.name)}</h3>` : ""}${ls.map((l) => {
-          const { desc, year } = lensTexts(l);
+          const { desc, stand } = lensTexts(l);
           const res = resolutionName(l);
-          const scale = l.format === "category" || !Array.isArray(l.domain) ? ""
-            : t("pedia.lens.scale", { scale: t(l.scale === "log" ? "pedia.lens.log" : "pedia.lens.linear"), a: formatLensValue(l, l.domain[0]), b: formatLensValue(l, l.domain[1]) });
+          const scale = lensScaleText(l);
           const better = l.higher_is === "good" ? ` · ${t("legend.better")}` : l.higher_is === "bad" ? ` · ${t("legend.worse")}` : "";
           return `
           <div class="lens-entry"><div class="le-ic">${glyph(l, 26)}</div><div>
@@ -99,8 +111,8 @@ export function initPedia(data) {
           <i class="le-ramp" style="background:linear-gradient(90deg, ${(l.ramp || []).map(esc).join(",")})"></i>
           <span class="muted">${[
             res && `${esc(t("legend.resolution"))}: ${esc(res)}`,
-            year != null && esc(t("legend.year", { y: year })),
-            scale && `${esc(scale)}${l.unit ? ` (${esc(l.unit)})` : ""}${esc(better)}`,
+            stand != null && esc(t("legend.year", { y: stand })),
+            scale && `${esc(scale)}${esc(better)}`,
             l.source && esc(srcName(l.source)),
           ].filter(Boolean).join(" · ")}</span>
           ${l.note ? `<br><span class="muted">${esc(l.note)}</span>` : ""}</p></div></div>`;

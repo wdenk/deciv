@@ -26,6 +26,7 @@ export function renderTopbar(nation) {
   const full = [nation.vintage, nation.gdp_vintage ? t("panel.source.gdp", { v: nation.gdp_vintage }) : ""].filter(Boolean).join("; ");
   turn.innerHTML = `${esc(t("topbar.stand"))} <b>${esc(nation.year ?? "")}</b>`;
   turn.title = full;
+  turn.setAttribute("role", "note");
   turn.setAttribute("aria-label", `${t("topbar.stand.aria")}: ${full}`);
 }
 
