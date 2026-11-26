@@ -133,25 +133,50 @@ class LAEA:
 
 @dataclass
 class MapProjection:
-    """lon/lat → map km (origin top-left, y down)."""
+    """lon/lat → map km (origin top-left, y down).
+
+    `native` is the projection plane in km with y up: kind "laea" is LAEA (E/1000, N/1000),
+    by default EPSG:3035, `params` overriding its arguments; kind "albers_us" is the
+    spherical US Albers of the original (km). `to_dict` round-trips through MapProjection(**d).
+    """
 
     min_x: float
     max_y: float
     margin: float
+    kind: str = "laea"
+    params: dict | None = None
+    epsg: int | None = None
 
     def __post_init__(self):
-        self._albers = Albers()
+        if self.kind == "laea":
+            self._plane = LAEA(**(self.params or {}))
+        elif self.kind == "albers_us":
+            self._plane = Albers(**(self.params or {}))
+        else:
+            raise ValueError(f"unknown projection kind {self.kind!r} (known: laea, albers_us)")
+
+    def native(self, lon: float, lat: float) -> tuple[float, float]:
+        """lon/lat → km in the projection plane (y up)."""
+        x, y = self._plane(lon, lat)
+        return (x / 1000, y / 1000) if self.kind == "laea" else (x, y)
+
+    def from_native(self, xn: float, yn: float) -> tuple[float, float]:
+        """Projection-plane km → map km."""
+        return xn - self.min_x + self.margin, self.max_y - yn + self.margin
 
     def __call__(self, lon: float, lat: float) -> tuple[float, float]:
-        x, y = self._albers(lon, lat)
-        return x - self.min_x + self.margin, self.max_y - y + self.margin
+        return self.from_native(*self.native(lon, lat))
 
     def inverse(self, x: float, y: float) -> tuple[float, float]:
         """map km → (lon, lat)."""
-        return self._albers.inverse(x + self.min_x - self.margin, self.max_y + self.margin - y)
+        xn, yn = x + self.min_x - self.margin, self.max_y + self.margin - y
+        if self.kind == "laea":
+            return self._plane.inverse(xn * 1000, yn * 1000)
+        return self._plane.inverse(xn, yn)
 
     def to_dict(self) -> dict:
-        return {"min_x": self.min_x, "max_y": self.max_y, "margin": self.margin}
+        return {"min_x": self.min_x, "max_y": self.max_y, "margin": self.margin,
+                "kind": self.kind, "params": dict(self.params) if self.params else None, "epsg": self.epsg}
 
 
 def ring_contains(ring: list[tuple[float, float]], x: float, y: float) -> bool:
