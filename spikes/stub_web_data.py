@@ -1,11 +1,13 @@
-"""Nur für den frühen Sichttest; P5b überschreibt beide Dateien.
+"""Nur für den frühen Sichttest (überholt seit P5b: cities.json und nation.json bauen jetzt die echten Builder).
 
-Schreibt einen Platzhalter für web/data/cities.json (eine Stadt: Berlin, DE001MC) und web/data/nation.json, beide
-gültig nach Datenvertrag v3 (docs/DATA_CONTRACTS.md), damit die Web-App die echte world.json zeigen kann, bevor
-pipeline/build/cities.py (P5b) läuft. Alle Wirtschaftswerte sind null (fehlende Daten, nie 0), außer der
-Einwohnerzahl der Stub-Stadt. Die Zelle der Stadt kommt aus der gebauten world.json.
+Schreibt einen Platzhalter für cities.json (eine Stadt: Berlin, DE001MC) und nation.json, beide gültig nach
+Datenvertrag v3 (docs/DATA_CONTRACTS.md). Alle Wirtschaftswerte sind null (fehlende Daten, nie 0), außer der
+Einwohnerzahl der Stub-Stadt. Die Zelle der Stadt kommt aus der gebauten web/data/world.json.
 
-    uv run python spikes/stub_web_data.py
+Das Skript schreibt NUR in das ausdrücklich angegebene Zielverzeichnis und weigert sich, in web/data zu schreiben
+(dort liegen die echten Dateien; ein versehentlicher Aufruf überschrieb sie, Schlussreview M4):
+
+    uv run python spikes/stub_web_data.py <zielverzeichnis>
 """
 
 from __future__ import annotations
@@ -20,7 +22,6 @@ sys.path.insert(0, str(ROOT))
 from pipeline.core import profile  # noqa: E402
 from pipeline.core.geo import MapProjection  # noqa: E402
 from pipeline.core.hexgrid import HexGrid  # noqa: E402
-from pipeline.core.store import write_web  # noqa: E402
 
 YIELD_KEYS = ["food", "production", "gold", "science", "culture"]
 JOB_KEYS = ["agriculture", "manufacturing", "industry_other", "construction", "trade_transport_ict",
@@ -78,10 +79,24 @@ def nation() -> dict:
     }
 
 
-def main() -> None:
+def target_dir(argv: list[str]) -> Path:
+    """Das Zielverzeichnis aus der Kommandozeile; ohne Angabe oder mit web/data als Ziel bricht das Skript ab."""
+    if len(argv) != 2:
+        raise SystemExit("usage: stub_web_data.py <zielverzeichnis>  (schreibt cities.json und nation.json dorthin, nie nach web/data)")
+    target = Path(argv[1]).resolve()
+    if target == (ROOT / "web" / "data").resolve():
+        raise SystemExit("refusing to write into web/data: it holds the real data files; pass another directory")
+    return target
+
+
+def main(argv: list[str] | None = None) -> None:
+    target = target_dir(sys.argv if argv is None else argv)
     world = json.loads((ROOT / "web" / "data" / "world.json").read_text())
-    write_web("cities.json", cities(world))
-    write_web("nation.json", nation())
+    target.mkdir(parents=True, exist_ok=True)
+    for name, data in (("cities.json", cities(world)), ("nation.json", nation())):
+        text = json.dumps(data, separators=(",", ":"), allow_nan=False)
+        (target / name).write_text(text)
+        print(f"    → {target / name} ({len(text) / 1e3:.0f} kB)")
 
 
 if __name__ == "__main__":

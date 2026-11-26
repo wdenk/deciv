@@ -216,8 +216,8 @@ source class codes in `worldcover` (v2: `nlcd`). ESA WorldCover 2021 classes map
 | 100 moss and lichen | 5 `grassland` |
 
 Dominant cover per cell = the largest group among its land samples (sample spacing `profile.raster_step_km` = R/12). A
-cell is **urban** if WorldCover 50 is ≥ `profile.urban_min_pct` (`de`: 20) % of its land samples. If package P3b had to use
-CORINE instead (variant B), `worldcover` holds the CLC codes and the table rule says so.
+cell is **urban** if WorldCover 50 is ≥ `profile.urban_min_pct` (`de`: 20) % of its land samples. The table above is the
+one in use (`worldcover` holds WorldCover codes); CORINE is not used.
 
 ## cities.json
 
@@ -315,8 +315,9 @@ cities share a `name` (builder check FAIL). `full`: metro „<name> (Metropolreg
 
 **Growth** (cities, states and `nation.nation`): `growth = population(end) / population(start) - 1`, a fraction, over
 `growth_years = [start, end]`, where `end` equals nation.json `year`; `|growth| > 25%` is nulled. In A1 there is no
-population series, so `growth` and `growth_years` are **null everywhere** (`pipeline/build/growth.py` runs with
-`pep=None`; a later package can add `demo_r_pjanaggr3`). `check` still fails if rows disagree on `growth_years`, if it
+population series, so `growth` and `growth_years` are **null everywhere** (`yields.py` writes `null`; the helper
+`pipeline/build/growth.py` has no caller in the profile `de`, a later package can wire it in with `demo_r_pjanaggr3`).
+`check` still fails if rows disagree on `growth_years`, if it
 does not end at nation.json `year`, or if a state or the nation has no rate while `growth_years` is set.
 
 ## states.json
@@ -571,9 +572,12 @@ The plants come from **two sources with different data stands**:
   Schleswig-Holstein's land hexes carry a symbol. `resources.check()` WARNs when such a Land has no symbol of the type.
   Oil and biomass have their own keys (P10d). `in_operation` and `mapped` do not depend on the thresholds. A profile
   without a key stops the build with its name. Icons: `icon` = `r-<id>` for every type (`r-wind_offshore`, `r-biomass` since P10d).
-* Each item also has `"state": "TH"` (the abbr of the Land the site lies in, else the Land owning its `cell`) and
-  `"cbsa": "DE032M"` (the id of the cities.json city whose member counties contain the county at the cell's centre,
-  `world.county[cell]`, or `null`). `state` is the owner of the cell (a site is not tested against the state polygon).
+* Each item also has `"state": "TH"` (the abbr of the Land that owns the item's `cell`, i.e. its hex; `null` for
+  offshore parks) and `"cbsa": "DE032M"` (the id of the cities.json city whose member counties contain the county at the
+  cell's centre, `world.county[cell]`, or `null`). `state` is the owner of the cell; the item's position is not tested
+  against the state polygon. A bundled symbol therefore carries the Land of its hex and, at a Land border, may bundle
+  plants whose own coordinates lie in the neighbouring Land. The per-Land sums (`mapped.by_state`, states.json `energy`)
+  do not come from `item.state` but from each plant's own coordinate in the GISCO outline (`plant_states`).
   Offshore parks (`wind_offshore`) stay on their water cell with `state` and `cbsa` `null` (see above; the profile field
   `offshore_rings` was removed in P10d); every other type has a land cell and `x`/`y` stay the true position.
 * Items are the meaningful sites only. The frontend draws at most one icon per cell at low zoom (the highest-ranked
@@ -1104,7 +1108,8 @@ saved by `download_prefix()` has a `partial` note in the manifest, and its `sha2
 
 * `world.js`: `prepareWorld(world, cities, extras) → w` with `w.grid`, `w.raw`, `w.stateColor[]`, `w.cityByCell: Map<cell, city>`,
   and `w.profile = world.profile ?? null`: every web module reads profile values (disabled
-  modules, terms, camera and banner thresholds) only there, there is no second list in the JS;
+  modules, terms, camera and banner thresholds) only there. The one second list in the JS is `DEFAULT_TERMS` in `i18n.js`
+  (the eight area terms, the fallback until `setTerms(world.profile.terms)` runs, and for keys a profile leaves out);
   `applyLens(w, lens, band = null)` sets `w.colors`/`w.rgb`; exports `WATER = -1`, `FOREIGN = -2`.
 * `i18n.js` (text layer): `t(key, vars)`, `setTerms(world.profile.terms)` once after loading, `term(key)` for the area
   terms (`l1`, `l1s`, `l3`, `l3s`, `metro`, `metros`, `nation`, `code`), German number formats `nf`, `nfCompact`, `nfEur`,

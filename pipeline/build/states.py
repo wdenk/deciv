@@ -1,7 +1,8 @@
 """Länder (NUTS 1): Wirtschaftsprofil aus den Eurostat-Zeilen der Ebene 1, Ränge und ein Beschriftungsanker.
 
-Dazu die Landbedeckungsanteile über die Hexe des Landes und die MW der in resources.json kartierten Kraftwerke
-(nur Standorte oberhalb der Schwelle des jeweiligen Typs, also nicht die gesamte Leistung des Landes).
+Dazu die Landbedeckungsanteile über die Hexe des Landes und die MW der Kraftwerke mit veröffentlichter Koordinate
+(resources.json mapped.by_state, auch die unter der Symbolschwelle der Karte; nicht der gesamte Bestand des Landes:
+Anlagen ohne Koordinate fehlen, Kohle, Gas und Öl stammen aus OPSD, Stand 2020).
 
 Ränge laufen über alle 16 Länder (1 = größter Wert, null bei fehlendem Ertrag, Gleichstand nach Einwohnern). Der
 Beschriftungsanker ist der „Pol der Unzugänglichkeit“ des Landes auf der Hexkarte (das Hex mit dem größten Abstand zur

@@ -106,7 +106,7 @@ test("Panels: Nullfelder erscheinen als „–“, nie als NaN, $ oder leer", ()
   const city = cities.find((c) => c.id === "DE001MC");
   const html = [
     yieldGrid(nation, city.yields, city.ranks, cities.length, "tip"),
-    amenities(city, nation.nation),
+    amenities({ ...city, unemployment: 0.045 }, nation.nation), // ein Wert da: die vier fehlenden erscheinen als „–“
     industries(city, nation),
     gdpRow(city),
     popLine(city, growthSpan(city, nation.nation)),
@@ -391,4 +391,19 @@ test("Vorläufige Eurostat-Werte: Ertragsberichte sagen es, Jahr aus nation.json
   assert.match(t("pedia.yields.flags", { y: "2023" }), /vorläufig/);
   assert.match(t("pedia.yields.flags", { y: "2023" }), /wenig zuverlässig/);
   assert.match(t("pedia.lenses.flags"), /wenig zuverlässig/);
+});
+
+test("Panels: ohne Wohlstandswerte keine Leerzeilen „–“, nur der Satz; mit einem Wert alle fünf Zeilen (Schlussreview M1)", () => {
+  const city = cities.find((c) => c.id === "DE001MC");
+  const leer = amenities(city, nation.nation);
+  assert.ok(!leer.includes("stat-row"), "keine fünf Zeilen mit „–“");
+  assert.match(n(leer), /keine Quelle/);
+  // jedes echte Stadt- und Länderpanel: dieselbe Antwort
+  for (const o of [...cities, ...states]) assert.ok(!amenities(o, nation.nation).includes("stat-row"), o.id || o.abbr);
+  // mit einem gefüllten Wert (spätere Quelle) erscheinen die Zeilen; die übrigen fehlenden bleiben „–“, nie 0
+  const mit = n(amenities({ ...city, unemployment: 0.045 }, nation.nation));
+  assert.equal((mit.match(/class="stat-row"/g) || []).length, 5);
+  assert.match(mit, /4,5 %/);
+  assert.ok(!/keine Quelle/.test(mit));
+  assert.equal((mit.match(/<b>–<\/b>/g) || []).length, 4);
 });

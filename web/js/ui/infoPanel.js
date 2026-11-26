@@ -66,14 +66,14 @@ export function statRow(ic, fallback, label, v, nv, fmt, higherIsGood) {
 
 export function amenities(o, n) {
   const keys = ["unemployment", "median_income", "home_value", "median_rent", "rent_burden"];
-  const none = keys.every((k) => o[k] == null);
+  // Fehlt jeder der fünf Werte (so in A1 überall), steht nur der Satz „keine Quelle“ statt fünf Zeilen mit „–“.
+  if (keys.every((k) => o[k] == null)) return `<p class="muted">${esc(t("amen.none"))}</p>`;
   return `
     ${statRow("unemployment", "😐", t("amen.unemployment"), o.unemployment, n.unemployment, (x) => pct(x), false)}
     ${statRow("l-income", "💶", t("amen.income"), o.median_income, n.median_income, dollars, true)}
     ${statRow("l-home", "🏠", t("amen.home"), o.home_value, n.home_value, dollars, null)}
     ${statRow("l-homeownership", "🔑", t("amen.rent"), o.median_rent, n.median_rent, dollars, false)}
-    ${statRow(null, "⚖️", t("amen.burden"), o.rent_burden, n.rent_burden, (x) => pct(x), false)}
-    ${none ? `<p class="muted">${esc(t("amen.none"))}</p>` : ""}`;
+    ${statRow(null, "⚖️", t("amen.burden"), o.rent_burden, n.rent_burden, (x) => pct(x), false)}`;
 }
 
 // Erwerbstätige nach Wirtschaftszweig mit Spezialisierung gegenüber dem Bund. limit = höchstens so viele Zeilen (0 = alle).
