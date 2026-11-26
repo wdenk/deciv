@@ -79,6 +79,7 @@ function layerOpts(ctx, vp, w, opts, extra) {
  *   lens            a lenses.json lens or null (terrain)
  *   showResources   draw resource icons
  *   resourceFilter  {types?: Set<typeId>, minValue?: number} | null: only matching resources are drawn
+ *   compact         narrow screen (phones): fewer, slightly smaller resource icons per zoom (see resourceSpacing)
  *   selectedCity    the selected city (passed to the city art as `selected`)
  *   edgeFog = true  sea mist beyond the world's edges
  *   labels = true   the big state names
@@ -213,7 +214,7 @@ export function drawStatic(ctx, vp, w, opts) {
   // 8. Screen-space bits: resources, then the big state names.
   upTo(Z.RESOURCES);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const placed = opts.showResources && w.resources ? drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, opts.resourceFilter) : [];
+  const placed = opts.showResources && w.resources ? drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, opts.resourceFilter, !!opts.compact) : [];
   if (opts.hits) opts.hits.resources = placed;
   lap("resources");
   upTo(Z.LABELS);
@@ -366,6 +367,28 @@ const RES_SLOTS = {
   city: [[[0.46, 0.4]], [[0.46, 0.4], [-0.46, 0.4]], [[0.46, 0.4], [-0.46, 0.4], [0, 0.66]]],
 };
 
+// Narrow screens (opts.compact, set by main.js on phones): the same map area holds a third of the pixels, so the full
+// view would stand icon by icon (every wind-park hex around Hamburg). There the icons are a little smaller and keep
+// more room between them; the declutter below still goes best-first (energy before minerals before farming, then the
+// site's share of its type's largest site), so what thins out is the smaller sites. Zoomed in far enough that the
+// hexes are wider than the extra room, nothing more is dropped.
+const RESOURCE_COMPACT_SCALE = 0.85;
+const RESOURCE_COMPACT_GAP = 2.4; // min centre distance in (r1 + r2) units on narrow screens, vs 0.85-1.3 otherwise
+
+/**
+ * How resource icons share the screen at this zoom: {perCell, gap, scale, badges}. gap is the squared factor on
+ * (r1 + r2) that two icon centres must be apart; scale multiplies resourceIconSize. Only the zoomed-in view thins
+ * out on narrow screens; the overview (Rpx < RESOURCE_MIN_RPX) is already one icon per state and type.
+ */
+export function resourceSpacing(Rpx, { compact = false } = {}) {
+  const overview = Rpx < RESOURCE_MIN_RPX;
+  if (overview) return { perCell: 1, gap: 1.6 ** 2, scale: 1, badges: false };
+  const near = 1.3 - 0.45 * smoothstep(13, 30, Rpx);
+  const perCell = Rpx < 26 ? 1 : Rpx < 42 ? 2 : 3;
+  if (!compact) return { perCell, gap: near ** 2, scale: 1, badges: Rpx >= 24 };
+  return { perCell: Rpx < 42 ? 1 : 2, gap: Math.max(near, RESOURCE_COMPACT_GAP) ** 2, scale: RESOURCE_COMPACT_SCALE, badges: Rpx >= 24 };
+}
+
 /** Icon diameter (css px) for a resource at this zoom; very large sites get a boost. */
 export function resourceIconSize(Rpx, norm = 0) {
   if (Rpx < RESOURCE_MIN_RPX) return 11 + 3 * smoothstep(RESOURCE_OVERVIEW_MIN_RPX, RESOURCE_MIN_RPX, Rpx) + 3 * smoothstep(0.6, 1, norm);
@@ -430,15 +453,14 @@ export function resourceFilterSig(f) {
   return `${f.types ? [...f.types].sort().join(",") : "*"}|${f.minValue ?? ""}`;
 }
 
-function drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, filterSpec = null) {
+function drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, filterSpec = null, compact = false) {
   if (Rpx < RESOURCE_OVERVIEW_MIN_RPX) return [];
   const filter = resourcePredicate(filterSpec);
   const overview = Rpx < RESOURCE_MIN_RPX ? overviewItems(w, filter, resourceFilterSig(filterSpec)) : null;
   const { grid } = w;
   const R = grid.R;
   const { typeById, byCell, norm } = w.resources;
-  const perCell = overview ? 1 : Rpx < 26 ? 1 : Rpx < 42 ? 2 : 3;
-  const badges = !overview && Rpx >= 24;
+  const { perCell, gap, scale, badges } = resourceSpacing(Rpx, { compact });
   const toS = (x, y) => [(x - vp.x0) * vp.s, (y - vp.y0) * vp.s];
 
   // Visible cells, best first (the first item of each list is that cell's best), so the most important
@@ -461,8 +483,7 @@ function drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, filterSpec = null) {
   cells.sort((a, b) => prio(a[1][0]) - prio(b[1][0]));
 
   const placed = []; // [x, y, r]
-  // Zoomed out, icons keep clear of each other (fewer, more important ones); zoomed in they may touch.
-  const gap = overview ? 1.6 ** 2 : (1.3 - 0.45 * smoothstep(13, 30, Rpx)) ** 2;
+  // Zoomed out, icons keep clear of each other (fewer, more important ones); zoomed in they may touch (see resourceSpacing).
   const free = (x, y, r) => placed.every(([px, py, pr]) => (px - x) ** 2 + (py - y) ** 2 > (pr + r) ** 2 * gap);
   const draws = [], extras = [];
   for (const [i, list] of cells) {
@@ -471,7 +492,7 @@ function drawResources(ctx, vp, w, r0, r1, c0, c1, Rpx, filterSpec = null) {
     let shown = 0, last = null;
     for (let k = 0; k < n; k++) {
       const it = list[k];
-      const size = resourceIconSize(Rpx, norm?.get(it) ?? 0);
+      const size = resourceIconSize(Rpx, norm?.get(it) ?? 0) * scale;
       const [sx, sy] = toS(grid.cx(i) + slots[k][0] * R, grid.cy(i) + slots[k][1] * R);
       if (!free(sx, sy, size / 2)) continue;
       placed.push([sx, sy, size / 2]);
