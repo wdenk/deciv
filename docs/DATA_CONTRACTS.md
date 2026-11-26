@@ -184,7 +184,7 @@ city:
   "footprint": [3721, 3722, 3845, "..."],                 // land cells of the city, sorted (see below)
   "pop_series": null,                                     // null in A1
   "ranks": {"population": 1, "gdp": 1, "gdp_per_capita": 12, "growth": null,
-            "food": 1, "production": 1, "gold": 1, "science": 1, "culture": 1},     // 1 = top; null if value null
+            "food": 1, "production": 1, "gold": 1, "science": null, "culture": null},   // 1 = top; null if value null
   "peers": ["DE038M", "..."]                    // ids of the 5 cities closest in population
 }
 ```
