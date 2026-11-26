@@ -22,7 +22,7 @@ from ..core.store import load_interim, load_interim_payload, write_web
 from .growth import Growth
 from .yields import GDP_INDUSTRIES, INDUSTRY_LINES, YIELDS, bea_combos, economy, gdp_profile, sum_counties
 
-REQUIRES = ["_world", "census_gazetteer", "acs_1yr", "acs_5yr", "cbsa_delineation", "bea_gdp", "pep_population"]
+REQUIRES = ["_world", "census_gazetteer", "acs_1yr", "acs_5yr", "cbsa_delineation", "bea_gdp"]
 PRODUCES = ["cities.json", "nation.json"]
 
 NON_CONUS = {"AK", "HI", "PR"}
@@ -201,7 +201,10 @@ def build() -> None:
     places_by_geoid = {p["geoid"]: p for p in gaz["places"]}
     county_pop = {k[9:]: r.get("B01003_001") for k, r in acs5.items()}
     combos = bea_combos(bea, gaz["counties"])
-    pep = load_interim("pep_population")
+    try:
+        pep = load_interim("pep_population")
+    except FileNotFoundError:  # PEP ist in Profil de abgeschaltet (optional)
+        pep = None
     growth = Growth(pep, acs["year"])
     no_growth: dict[str, list[str]] = {}
 

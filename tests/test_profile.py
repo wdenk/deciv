@@ -105,6 +105,12 @@ class ImportChainTest(unittest.TestCase):
         self.assertFalse(gone & set(counties.REQUIRES))
         self.assertFalse(gone & set(lenses.REQUIRES))
 
+    def test_pep_and_mine_sources_optional(self):
+        from pipeline.build import cities, resources, states
+        self.assertNotIn("pep_population", cities.REQUIRES)
+        self.assertNotIn("pep_population", states.REQUIRES)
+        self.assertFalse({"eia_coal", "msha_mines", "eia_shale_plays"} & set(resources.REQUIRES))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,8 +26,7 @@ from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
 from ..core.store import load_interim, load_interim_payload, write_web
 
-REQUIRES = ["_world", "eia_860m", "eia_coal", "msha_mines", "eia_shale_plays", "census_boundaries",
-            "cbsa_delineation", "cities.json"]
+REQUIRES = ["_world", "eia_860m", "census_boundaries", "cbsa_delineation", "cities.json"]
 PRODUCES = ["resources.json"]
 
 # --- thresholds (MW = net summer capacity) -------------------------------------
@@ -506,8 +505,6 @@ def build() -> None:
     world = load_interim("_world")
     place = Placer(world)
     items = power_plants(place)
-    mines, missing = coal_mines(place)
-    items += mines + metal_mines(place) + shale_plays(place)
     items.sort(key=lambda it: (RANK[it["type"]], -(it["value"] or 0)))
     moved = _settle(items, place.grid)
 
@@ -521,5 +518,3 @@ def build() -> None:
     print("    " + ", ".join(f"{t['id']} {counts[t['id']]}" for t in TYPES))
     energy = sum(n for t, n in counts.items() if TYPES[RANK[t]]["source"] == ENERGY_SRC)
     print(f"    {len(items)} items ({energy} power plants); {moved} sat off their land hex and were moved to its centre")
-    if missing:
-        print(f"    ! {len(missing)} large coal mines without MSHA coordinates: {missing[:5]}")
