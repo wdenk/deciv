@@ -16,10 +16,14 @@ import importlib
 import pkgutil
 from types import ModuleType
 
+from ..core import profile
+
 
 def _discover() -> dict[str, ModuleType]:
     mods = {}
     for m in pkgutil.iter_modules(__path__):
+        if profile.is_disabled(m.name):
+            continue
         mod = importlib.import_module(f"{__name__}.{m.name}")
         if callable(getattr(mod, "build", None)) and hasattr(mod, "PRODUCES"):
             mods[m.name] = mod

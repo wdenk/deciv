@@ -922,9 +922,12 @@ def builder_checks() -> list[tuple[str, object]]:
     import pkgutil
 
     from . import build as build_pkg
+    from .core import profile
 
     out = []
     for m in sorted(pkgutil.iter_modules(build_pkg.__path__), key=lambda m: m.name):
+        if profile.is_disabled(m.name):
+            continue
         mod = importlib.import_module(f"{build_pkg.__name__}.{m.name}")
         fn = getattr(mod, "check", None)
         if callable(fn):

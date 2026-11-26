@@ -1,8 +1,12 @@
 import os
+from dataclasses import replace
 import unittest
 from unittest import mock
 
+from pipeline import check
+from pipeline.build import BUILDERS
 from pipeline.core import profile
+from pipeline.sources import SOURCES
 
 EXPECTED_SOURCES = {
     "acs", "bea_gdp", "bls_qcew", "cbsa_delineation", "cdc_places", "census_boundaries",
@@ -33,6 +37,48 @@ class SkeletonTest(unittest.TestCase):
         self.assertEqual(set(profile.DE.disabled_sources), EXPECTED_SOURCES)
         self.assertNotIn("etopo", profile.DE.disabled_sources)
         self.assertNotIn("natural_earth", profile.DE.disabled_sources)
+
+
+class DiscoveryTest(unittest.TestCase):
+    def test_active_builders(self):
+        self.assertEqual(
+            set(BUILDERS),
+            {"world", "cities", "counties", "infrastructure", "lenses", "resources", "states", "catalog"},
+        )
+
+    def test_active_sources(self):
+        self.assertEqual({s.id for s in SOURCES}, {"etopo", "natural_earth", "natural_earth_roads"})
+
+    def test_builder_checks_skip_disabled(self):
+        names = {n for n, _ in check.builder_checks()}
+        self.assertFalse(names & set(profile.DE.disabled))
+
+    def test_broken_disabled_module_does_not_disturb_discovery(self):
+        # Künstlicher Modulname in der Abschaltliste, dessen Import scheitern würde.
+        import importlib
+        import pkgutil
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        from pipeline import build as build_pkg
+        from pipeline import sources as sources_pkg
+
+        fake = "zz_broken_fixture"
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / f"{fake}.py").write_text("raise RuntimeError('Import darf nicht passieren')\n")
+            patched = replace(profile.DE, disabled=profile.DE.disabled + (fake,),
+                              disabled_sources=profile.DE.disabled_sources + (fake,))
+            with mock.patch.dict(profile.PROFILES, {"de": patched}):
+                for pkg in (build_pkg, sources_pkg):
+                    with mock.patch.object(pkg, "__path__", list(pkg.__path__) + [d]):
+                        if pkg is build_pkg:
+                            self.assertNotIn(fake, build_pkg._discover())
+                            self.assertNotIn(fake, {n for n, _ in check.builder_checks()})
+                        else:
+                            sources_pkg._discover()
+                self.assertNotIn(f"pipeline.build.{fake}", sys.modules)
+                self.assertNotIn(f"pipeline.sources.{fake}", sys.modules)
 
 
 if __name__ == "__main__":
