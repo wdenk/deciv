@@ -16,10 +16,12 @@ from __future__ import annotations
 import math
 import re
 
+from ..core import profile
 from ..core.geo import MapProjection
 from ..core.hexgrid import HexGrid
 from ..core.store import load_interim, load_interim_payload, write_web
 from .growth import Growth
+from .yields import yield_defs
 from .yields_us import GDP_INDUSTRIES, INDUSTRY_LINES, YIELDS, bea_combos, economy, gdp_profile, sum_counties
 
 REQUIRES = ["_world", "census_gazetteer", "acs_1yr", "acs_5yr", "cbsa_delineation", "bea_gdp"]
@@ -77,6 +79,87 @@ def delineated_place(principals: list[dict], places_by_geoid: dict, name: str, s
     return None
 
 
+# ---------------------------------------------------------------- names (eurostat_lau, GeoNames)
+
+_ST = re.compile(r"(?<![\w.])st\.\s*")  # "St. Wendel" = "Sankt Wendel"
+_ABBR = re.compile(r"\s+[a-zäöü]{1,2}\.")  # "i.OB", "a.d.Aisch", "b.Coburg", "a. d. Lahn"
+_PREP = re.compile(r"\s+(?:an der|an|am|im|in|bei|ob der|vor der|auf der)\s+")  # "Weilheim in Oberbayern"
+
+
+def display_name(lau_name: str) -> str:
+    """Anzeigename einer Gemeinde aus eurostat_lau: Text vor dem ersten Komma, getrimmt ("Stuttgart,
+    Landeshauptstadt" → "Stuttgart", "Weilheim i.OB, St" → "Weilheim i.OB"); Leerraum um "/" und doppelter
+    Leerraum entfallen ("Herxheim bei Landau/ Pfalz" → "Herxheim bei Landau/Pfalz")."""
+    name = lau_name.split(",", 1)[0]
+    return " ".join(re.sub(r"\s*/\s*", "/", name).split())
+
+
+def norm(name: str) -> str:
+    """Vergleichsform eines Ortsnamens: Kleinschrift, ß → ss, "St." → "Sankt", Leerraum vereinheitlicht."""
+    s = " ".join(re.sub(r"\s*/\s*", "/", name.casefold()).split())
+    return _ST.sub("sankt ", s).strip()
+
+
+def base_name(name: str) -> str:
+    """Stammform für den zweiten Abgleich: norm() ohne Klammerzusatz, Zweitnamen nach "/", abgekürzte und
+    ausgeschriebene Lagezusätze ("Weilheim i.OB" = "Weilheim in Oberbayern" → "weilheim")."""
+    s = re.split(r"[(/]", norm(name), maxsplit=1)[0]
+    s = _ABBR.split(s, maxsplit=1)[0]
+    s = _PREP.split(s, maxsplit=1)[0]
+    return s.strip()
+
+
+# ---------------------------------------------------------------- cities and their counties
+
+
+def select_metros(metros: dict, counties: list[str]) -> tuple[dict, list[tuple[str, str]]]:
+    """(Metros des Profilgebiets, deren Mitglieder alle Kreise der Karte sind; [(id, Grund)] der übrigen).
+    Die Kreise einer weggelassenen Metro bekommen Kreisbanner (z. B. CH003M Basel mit DE139 Lörrach)."""
+    area = profile.get()
+    known = set(counties)
+    kept, dropped = {}, []
+    for mid, m in sorted(metros.items()):
+        if not area.in_area(mid):
+            dropped.append((mid, f"Metro außerhalb des Profilgebiets {area.country}"))
+            continue
+        missing = [g for g in m["members"] if g not in known]
+        if missing:
+            dropped.append((mid, f"Mitglieder nicht auf der Karte: {', '.join(missing)}"))
+            continue
+        kept[mid] = m
+    return kept, dropped
+
+
+def city_members(metros: dict, counties: list[str]) -> dict[str, dict]:
+    """id → {"metro", "name", "members"}: jede Metro mit ihren Kreisen, dazu (Profil county_banners) ein
+    Kreisbanner je übrigem Kreis (id = NUTS-3-Code, name = None, wird nach dem größten Ort benannt).
+    Ein Kreis in zwei Metros ist ein Fehler (ValueError)."""
+    out: dict[str, dict] = {}
+    seen: dict[str, str] = {}
+    for mid, m in metros.items():
+        for g in m["members"]:
+            if g in seen:
+                raise ValueError(f"Kreis {g} gehört zu zwei Metropolregionen: {seen[g]} und {mid}")
+            seen[g] = mid
+        out[mid] = {"metro": True, "name": m["name"], "members": sorted(m["members"])}
+    if profile.get().county_banners:
+        for g in counties:
+            if g not in seen:
+                out[g] = {"metro": False, "name": None, "members": [g]}
+    return out
+
+
+def city_of_county(cities: list[dict]) -> dict[str, str]:
+    """NUTS-3-Code → Stadt-id (00 §5.9); jeder Kreis genau einmal (ValueError sonst)."""
+    out: dict[str, str] = {}
+    for c in cities:
+        for g in c["counties"]:
+            if g in out:
+                raise ValueError(f"Kreis {g} gehört zu zwei Städten: {out[g]} und {c['id']}")
+            out[g] = c["id"]
+    return out
+
+
 def ring_search(grid: HexGrid, start: int, max_rings: int):
     """Yield (ring, cell) for every cell within `max_rings` steps of `start`, nearest rings first."""
     seen = {start}
@@ -125,7 +208,7 @@ def free_cell(grid: HexGrid, owner, taken: set, cell: int, x: float, y: float, s
 
 FOOTPRINT_MAJORITY = 4  # of a cell's 7 county samples
 PEERS = 5
-RANK_KEYS = ["population", "gdp", "gdp_per_capita", "growth"] + [y["key"] for y in YIELDS]
+RANK_KEYS = ["population", "gdp", "gdp_per_capita", "growth"] + [y["key"] for y in yield_defs(False)]
 
 
 def footprints(world: dict, members: dict[str, list[str]]) -> dict[str, set[int]]:
