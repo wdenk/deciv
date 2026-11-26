@@ -139,6 +139,39 @@ class RoadsTest(unittest.TestCase):
                          "lines": [[(70.0, y), (190.0, y)]]}]}
         self.assertEqual(infra.build_roads(GRID, IdentityProj(), owner, ne, ForeignEast()), [])
 
+    def test_a_road_ending_in_a_water_hex_loses_that_link_a_road_through_one_keeps_it(self):
+        # P10d: Sackgasse im Wasser (Fähranleger, Hafen, Insel ohne Landhex) entfällt; ein Wasser-Hex, das die
+        # Straße zwischen zwei Landhexen durchquert (Brücke, Damm, Uferstraße), bleibt.
+        owner = [0] * GRID.size
+        dead, through = GRID.index(6, 3), GRID.index(6, 6)
+        owner[dead] = owner[through] = -1
+        y3, y6 = centre(dead)[1], centre(through)[1]
+        ne = {"roads": [
+            {"type": "Major Highway", "name": "A1", "expressway": 1, "scalerank": 3, "lines": [[(1.0, y3), (centre(dead)[0], y3)]]},
+            {"type": "Major Highway", "name": "B9", "expressway": 0, "scalerank": 5, "lines": [[(1.0, y6), (115.0, y6)]]},
+        ], "rail": [{"scalerank": 4, "category": 2, "lines": [[(1.0, y3), (centre(dead)[0], y3)]]}]}
+        roads = infra.build_roads(GRID, IdentityProj(), owner, ne, NoForeign())
+        self.assertFalse(any(dead in r[:2] for r in roads), "Sackgasse im Wasser entfällt")
+        self.assertTrue(any(r[3] == "A 1" for r in roads), "der Rest der Straße bleibt")
+        self.assertEqual(sum(1 for r in roads if through in r[:2]), 2, "Durchgang bleibt")
+        rail = infra.build_rail(GRID, IdentityProj(), owner, ne, NoForeign())
+        self.assertTrue(rail)
+        self.assertFalse(any(dead in r[:2] for r in rail), "auch bei der Bahn")
+
+    def test_drop_water_dead_ends(self):
+        owner = [0] * GRID.size
+        w = GRID.index(4, 4)
+        owner[w] = -1
+        n = GRID.neighbours(w)
+        links = [[min(w, n[0]), max(w, n[0]), 0], [min(n[0], n[1]), max(n[0], n[1]), 0]]
+        self.assertEqual(infra.drop_water_dead_ends(links, owner), [links[1]])
+        links.append([min(w, n[3]), max(w, n[3]), 1])  # zweite Verbindung: Durchgang, beide bleiben
+        self.assertEqual(infra.drop_water_dead_ends(links, owner), links)
+
+    def test_rules_name_the_water_rule(self):
+        for key in ("roads", "rail"):
+            self.assertIn("Wasser-Hex", infra.RULES[key])
+
     def test_rail_stops_at_foreign_land(self):
         owner = [0] * GRID.size
         y = centre(GRID.index(0, 4))[1]
@@ -388,6 +421,20 @@ class CheckTest(unittest.TestCase):
         owner = [0] * GRID.size
         owner[doc["roads"][0][1]] = -2
         self.assertIn("FAIL", self.levels(self.run_check(doc, owner)))
+
+    def test_links_with_a_water_end_are_counted_as_note(self):
+        doc = good_doc()
+        owner = [0] * GRID.size
+        a, b = doc["roads"][0][:2]
+        owner[b] = -1
+        lines = self.run_check(doc, owner)
+        notes = [m for lv, m in lines if lv == "NOTE" and "Wasser-Ende" in m]
+        self.assertEqual(len(notes), 1, lines)
+        self.assertIn("roads 1 (1 Sackgasse", notes[0])
+        self.assertIn("rail 1 (1 Sackgasse", notes[0])
+        owner[b] = 0
+        notes = [m for lv, m in self.run_check(doc, owner) if lv == "NOTE" and "Wasser-Ende" in m]
+        self.assertEqual(notes, ["infrastructure.json Verbindungen mit Wasser-Ende: roads 0, rail 0"])
 
     def test_unmapped_ports_are_reported_as_note(self):
         lines = self.run_check(good_doc())
