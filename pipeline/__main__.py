@@ -18,6 +18,8 @@ and sources skip their discovery requests ("is there a newer year?") and use the
 newest cached release instead. 'fetch' then only checks that every needed raw file
 is cached, listing the sources that are incomplete, so 'all --offline' fails
 before processing anything when a file is missing. (--force can't be combined.)
+
+--profile X (or EUCIV_PROFILE=X): the region profile, pipeline/core/profile.py (default: de).
 """
 
 from __future__ import annotations
@@ -31,11 +33,16 @@ import time
 from pathlib import Path
 from types import ModuleType
 
-from .build import BUILDERS
-from .core import fetch
-from .core.paths import INTERIM, WEB, WEB_DATA
-from .core.store import save_interim
-from .sources import BY_ID, SOURCES
+# --profile must reach EUCIV_PROFILE before the registries import: their discovery reads it once.
+from .core import profile as _profile
+
+_profile.select_from_argv(sys.argv)
+
+from .build import BUILDERS  # noqa: E402
+from .core import fetch  # noqa: E402
+from .core.paths import INTERIM, WEB, WEB_DATA  # noqa: E402
+from .core.store import save_interim  # noqa: E402
+from .sources import BY_ID, SOURCES  # noqa: E402
 
 
 def _pick(names, registry, kind):
@@ -174,6 +181,7 @@ def main(argv=None):
     p.add_argument("--deps", action="store_true", help="build: also run upstream builders of the named ones")
     p.add_argument("--offline", action="store_true", help="use cached downloads only; never touch the network")
     p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--profile", default="de", choices=sorted(_profile.PROFILES), help="Gebietsprofil (Standard: de)")
     a = p.parse_args(argv)
     fetch.OFFLINE = a.offline
     if a.command == "fetch":

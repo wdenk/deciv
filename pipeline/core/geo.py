@@ -1,8 +1,9 @@
 """Small, dependency-free geometry helpers.
 
-Everything on the map lives in "map km": an Albers equal-area projection of the
-contiguous US, shifted so the top-left of the map is (0, 0) and y points *down*
-(like screen coordinates). Both the hex grid and the browser use this space.
+Everything on the map lives in "map km": EPSG:3035 (ETRS89 LAEA Europe, see LAEA)
+in kilometres, shifted so the top-left of the map is (0, 0) and y points *down*
+(like screen coordinates). Both the hex grid and the browser use this space. The
+spherical Albers of the US original remains available as MapProjection kind "albers_us".
 """
 
 from __future__ import annotations
@@ -75,27 +76,107 @@ class AlbersEllipsoid:
         return rho * math.sin(theta), self.rho0 - rho * math.cos(theta)
 
 
+class LAEA:
+    """Ellipsoidal Lambert Azimuthal Equal Area (EPSG method 9820, IOGP Guidance Note 7-2), metres.
+
+    Defaults are EPSG:3035 (ETRS89-extended / LAEA Europe): GRS80, lat0 52, lon0 10,
+    false easting 4 321 000 m, false northing 3 210 000 m.
+    """
+
+    def __init__(self, lat0=52.0, lon0=10.0, false_easting=4321000.0, false_northing=3210000.0,
+                 a=6378137.0, inv_f=298.257222101):
+        f = 1 / inv_f
+        self.a = a
+        self.e2 = f * (2 - f)
+        self.e = math.sqrt(self.e2)
+        self.fe, self.fn = false_easting, false_northing
+        self.lon0 = math.radians(lon0)
+        self.lat0, self.lon0_deg = lat0, lon0
+        phi0 = math.radians(lat0)
+        self.qp = self._q(math.pi / 2)
+        self.beta0 = math.asin(self._q(phi0) / self.qp)
+        self.rq = a * math.sqrt(self.qp / 2)
+        s0 = math.sin(phi0)
+        self.d = a * (math.cos(phi0) / math.sqrt(1 - self.e2 * s0 * s0)) / (self.rq * math.cos(self.beta0))
+
+    def _q(self, phi: float) -> float:
+        s, e = math.sin(phi), self.e
+        return (1 - self.e2) * (s / (1 - self.e2 * s * s) - math.log((1 - e * s) / (1 + e * s)) / (2 * e))
+
+    def __call__(self, lon: float, lat: float) -> tuple[float, float]:
+        beta = math.asin(max(-1.0, min(1.0, self._q(math.radians(lat)) / self.qp)))
+        dlon = math.radians(lon) - self.lon0
+        sb0, cb0, sb, cb = math.sin(self.beta0), math.cos(self.beta0), math.sin(beta), math.cos(beta)
+        b = self.rq * math.sqrt(2 / (1 + sb0 * sb + cb0 * cb * math.cos(dlon)))
+        e = self.fe + b * self.d * cb * math.sin(dlon)
+        n = self.fn + (b / self.d) * (cb0 * sb - sb0 * cb * math.cos(dlon))
+        return e, n
+
+    def inverse(self, e: float, n: float) -> tuple[float, float]:
+        """(E, N) in metres → (lon, lat)."""
+        x, y = e - self.fe, n - self.fn
+        rho = math.hypot(x / self.d, self.d * y)
+        if rho == 0.0:  # the origin itself: C = 0 and the formulas below would divide by zero
+            return self.lon0_deg, self.lat0
+        c = 2 * math.asin(min(1.0, rho / (2 * self.rq)))
+        sb0, cb0, sc, cc = math.sin(self.beta0), math.cos(self.beta0), math.sin(c), math.cos(c)
+        beta_p = math.asin(max(-1.0, min(1.0, cc * sb0 + self.d * y * sc * cb0 / rho)))
+        lon = self.lon0 + math.atan2(x * sc, self.d * rho * cb0 * cc - self.d * self.d * y * sb0 * sc)
+        # GN 7-2 series for the latitude, truncated after e^6: residual below 1e-8 degrees (~1 mm)
+        e2, e4, e6 = self.e2, self.e2 ** 2, self.e2 ** 3
+        lat = (beta_p
+               + (e2 / 3 + 31 * e4 / 180 + 517 * e6 / 5040) * math.sin(2 * beta_p)
+               + (23 * e4 / 360 + 251 * e6 / 3780) * math.sin(4 * beta_p)
+               + (761 * e6 / 45360) * math.sin(6 * beta_p))
+        return math.degrees(lon), math.degrees(lat)
+
+
 @dataclass
 class MapProjection:
-    """lon/lat → map km (origin top-left, y down)."""
+    """lon/lat → map km (origin top-left, y down).
+
+    `native` is the projection plane in km with y up: kind "laea" is LAEA (E/1000, N/1000),
+    by default EPSG:3035, `params` overriding its arguments; kind "albers_us" is the
+    spherical US Albers of the original (km). `to_dict` round-trips through MapProjection(**d).
+    """
 
     min_x: float
     max_y: float
     margin: float
+    kind: str = "laea"
+    params: dict | None = None
+    epsg: int | None = None
 
     def __post_init__(self):
-        self._albers = Albers()
+        if self.kind == "laea":
+            self._plane = LAEA(**(self.params or {}))
+        elif self.kind == "albers_us":
+            self._plane = Albers(**(self.params or {}))
+        else:
+            raise ValueError(f"unknown projection kind {self.kind!r} (known: laea, albers_us)")
+
+    def native(self, lon: float, lat: float) -> tuple[float, float]:
+        """lon/lat → km in the projection plane (y up)."""
+        x, y = self._plane(lon, lat)
+        return (x / 1000, y / 1000) if self.kind == "laea" else (x, y)
+
+    def from_native(self, xn: float, yn: float) -> tuple[float, float]:
+        """Projection-plane km → map km."""
+        return xn - self.min_x + self.margin, self.max_y - yn + self.margin
 
     def __call__(self, lon: float, lat: float) -> tuple[float, float]:
-        x, y = self._albers(lon, lat)
-        return x - self.min_x + self.margin, self.max_y - y + self.margin
+        return self.from_native(*self.native(lon, lat))
 
     def inverse(self, x: float, y: float) -> tuple[float, float]:
         """map km → (lon, lat)."""
-        return self._albers.inverse(x + self.min_x - self.margin, self.max_y + self.margin - y)
+        xn, yn = x + self.min_x - self.margin, self.max_y + self.margin - y
+        if self.kind == "laea":
+            return self._plane.inverse(xn * 1000, yn * 1000)
+        return self._plane.inverse(xn, yn)
 
     def to_dict(self) -> dict:
-        return {"min_x": self.min_x, "max_y": self.max_y, "margin": self.margin}
+        return {"min_x": self.min_x, "max_y": self.max_y, "margin": self.margin,
+                "kind": self.kind, "params": dict(self.params) if self.params else None, "epsg": self.epsg}
 
 
 def ring_contains(ring: list[tuple[float, float]], x: float, y: float) -> bool:
