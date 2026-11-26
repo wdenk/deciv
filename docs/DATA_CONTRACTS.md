@@ -155,12 +155,26 @@ city:
 * **Metro regions** (Eurostat metropolitan regions, `eurostat_metro`): `id` = metro code (`DE001MC`, `DE032M`),
   `metro: true`, `counties` = the member NUTS 3 regions, translated to 2024.
 * **County banners** for every county outside a metro region: `id` = its NUTS 3 code, `metro: false`,
-  `counties: [own code]`, `name` = its largest municipality (`eurostat_lau`, by population), `full` = the county name.
+  `counties: [own code]`, `place` = its largest municipality (`eurostat_lau`, by population; the position),
+  `county_name`/`county_kind` = the county (see below), `name` and `full` by the naming rule below.
+
+**Names** (P5b, Korrekturrunde 1). `place` (every city) = display name of the largest municipality of the member
+counties (LAU name before the first comma, e.g. „Stuttgart, Landeshauptstadt“ → „Stuttgart“; a Sorbian second name
+after „/“ is dropped when GeoNames knows the place by the first part). `county_name` (county banners; `null` for
+metros) = the GISCO county name without „, Kreisfreie Stadt“, „, Stadtkreis“, „, Landkreis“, „ (DE)“. `county_kind`
+(county banners; `null` for metros) = `"kreisfrei"` (GISCO suffix „Kreisfreie Stadt“/„Stadtkreis“; equals „one
+municipality“ in `eurostat_lau`) or `"landkreis"`. `name` (the banner text): metro = the Eurostat metro name; kreisfrei
+= `place`; landkreis = `county_name`, prefixed „Lkr. “ when another city already carries that name (e.g. „Lkr. Passau“
+next to „Passau“); names that already carry a genus („Rhein-Sieg-Kreis“, „Region Hannover“, „Landkreis Rostock“) stay
+as they are. No two cities share a `name` (builder check FAIL). `full`: metro „<name> (Metropolregion)“, kreisfrei
+„Kreisfreie Stadt <county_name>“, landkreis „Landkreis <county_name>“ (or `county_name` alone when it carries a genus).
 
 ```jsonc
 {
   "id": "DE001MC",                // metro code (^[A-Z]{2}\d{3}MC?$) or NUTS 3 code; nuts.CITY_ID_RE
-  "name": "Berlin", "full": "Berlin",
+  "name": "Berlin", "full": "Berlin (Metropolregion)",   // banner DE228: "Lkr. Passau", "Landkreis Passau"
+  "place": "Berlin",              // largest municipality of the member counties (banner DE228: "Vilshofen an der Donau")
+  "county_name": null, "county_kind": null,   // county banners: "Passau", "landkreis" | "kreisfrei"
   "states": ["BE", "BB"], "metro": true, "capital": true,   // capital: exactly one city, id = profile.capital (DE001MC)
   "x": 4552.1, "y": 3270.4,       // position of the largest place of the member counties (map km)
   "place_source": "geonames",     // "geonames" | "urau" | "kreismitte" (no place match: the county centre; counted as NOTE)

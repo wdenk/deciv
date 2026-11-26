@@ -1,14 +1,17 @@
-"""States: the same economic profile as a city (ACS 1-year + BEA GDP), ranks, and a label anchor.
+"""Länder (NUTS 1): Wirtschaftsprofil aus den Eurostat-Zeilen der Ebene 1, Ränge und ein Beschriftungsanker.
 
-Also land-cover shares over the state's hexes and the MW of the power plants mapped in resources.json
-(only the sites above each type's threshold, so not the state's total capacity).
+Dazu die Landbedeckungsanteile über die Hexe des Landes und die MW der in resources.json kartierten Kraftwerke
+(nur Standorte oberhalb der Schwelle des jeweiligen Typs, also nicht die gesamte Leistung des Landes).
 
-Ranks are among the lower 48 + DC (1 = largest). The label anchor is the state's
-"pole of inaccessibility" on the hex map (the hex farthest from the border, by hex
-steps, or one nearly as deep that fits a bigger name), turned along the state's long axis
-when that helps, and sized to fit the run of the state's own hexes through the anchor.
-`size` assumes ~0.6 em per character; for very small states (RI, DE) the 14 km minimum
-can exceed the state, so the frontend should still clamp or hide those labels.
+Ränge laufen über alle 16 Länder (1 = größter Wert, null bei fehlendem Ertrag, Gleichstand nach Einwohnern). Der
+Beschriftungsanker ist der „Pol der Unzugänglichkeit“ des Landes auf der Hexkarte (das Hex mit dem größten Abstand zur
+Grenze in Hexschritten oder eines fast so tiefen, auf das ein größerer Name passt), bei länglichen Ländern entlang der
+Hauptachse gedreht und auf die Länge des Landes durch den Anker zugeschnitten. `size` rechnet mit ~0,6 em je Zeichen
+und wird auf `profile.label_km` begrenzt; bei Stadtstaaten (Berlin, Hamburg, Bremen) kann das Minimum größer sein als
+das Land, das Frontend sollte solche Beschriftungen trotzdem begrenzen oder ausblenden.
+
+Science und Culture der Länder kommen aus den eigenen Eurostat-Zeilen (J + M_N, R-U); es gibt keine BA-Quelle, `sv_*`
+bleibt null.
 """
 
 from __future__ import annotations
@@ -17,16 +20,15 @@ import json
 import math
 from collections import deque
 
+from ..core import profile
 from ..core.hexgrid import HexGrid
 from ..core.paths import WEB_DATA
-from ..core.store import load_interim, write_web
-from .growth import Growth
-from .yields_us import YIELDS, economy, gdp_profile
+from ..core.store import load_interim, load_interim_payload, write_web
+from .yields import economy, yield_defs
 
-REQUIRES = ["_world", "census_boundaries", "acs_1yr", "bea_gdp", "resources.json"]
+# resources.json ist optional (fehlt sie, ist "energy" null); es gibt keine BA-Quelle (kein ba_beschaeftigte).
+REQUIRES = ["_world", "gisco_nuts", "nuts_stats", "resources.json"]
 PRODUCES = ["states.json"]
-
-MIN_LABEL_KM, MAX_LABEL_KM = 14.0, 110.0  # suggested font height range, map km
 
 
 def label_anchor(grid: HexGrid, owner: list[int], s: int, name: str) -> dict | None:
@@ -34,6 +36,7 @@ def label_anchor(grid: HexGrid, owner: list[int], s: int, name: str) -> dict | N
 
     angle: degrees, clockwise on screen (y down), in (-90, 90]. size: suggested font height in map km.
     """
+    lo, hi = profile.get().label_km
     cells = [i for i, o in enumerate(owner) if o == s]
     if not cells:
         return None
@@ -108,14 +111,14 @@ def label_anchor(grid: HexGrid, owner: list[int], s: int, name: str) -> dict | N
         "x": round(px, 1),
         "y": round(py, 1),
         "angle": round(math.degrees(angle), 1),
-        "size": round(max(MIN_LABEL_KM, min(MAX_LABEL_KM, size)), 1),
+        "size": round(max(lo, min(hi, size)), 1),
     }
 
 
 PCT_KEYS = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"]
-ENERGY_NOTE = ("Only the power plants and wind/solar/battery clusters mapped as resources, each above its type's "
-               "size threshold (e.g. gas plants of 1,500 MW or more), are counted: this is not the state's total "
-               "generating capacity.")
+ENERGY_NOTE = ("Nur die als Ressourcen kartierten Kraftwerke und Wind-, Solar- und Speichercluster, jeweils oberhalb "
+               "der Schwelle des Typs (siehe Typbeschreibung), werden gezählt: das ist nicht die gesamte "
+               "Erzeugungsleistung des Landes.")
 
 
 def land_shares(world: dict, s: int) -> dict | None:
@@ -130,8 +133,8 @@ def land_shares(world: dict, s: int) -> dict | None:
 
 
 def energy_by_state() -> dict[str, dict] | None:
-    """abbr → {unit, total, by_type, sites, note} summed from resources.json items of every MW type
-    (states without a mapped site get zeros under "", the default row); None if resources.json is not built."""
+    """Kürzel → {unit, total, by_type, sites, note}, summiert aus den resources.json-Standorten aller MW-Typen
+    (Länder ohne kartierten Standort bekommen die Nullzeile unter ""); None, wenn resources.json nicht gebaut ist."""
     path = WEB_DATA / "resources.json"
     if not path.exists():
         return None
@@ -151,50 +154,48 @@ def energy_by_state() -> dict[str, dict] | None:
     return out
 
 
-def build() -> None:
-    world = load_interim("_world")
-    acs_all = load_interim("acs_1yr")
-    acs = acs_all["geos"]
-    try:
-        pep = load_interim("pep_population")
-    except FileNotFoundError:  # PEP ist in Profil de abgeschaltet (optional)
-        pep = None
-    growth = Growth(pep, acs_all["year"])  # Census estimates, see growth.py
-    bea = load_interim("bea_gdp")
-    grid = HexGrid(**world["grid"])
-    owner = world["owner"]
-    names = {s["fips"]: s for s in load_interim("census_boundaries")["states"]}
-
-    energy = energy_by_state()
-    if energy is None:
-        print("    resources.json not built yet: energy left null")
-    states = []
-    for i, fips in enumerate(world["states"]):
-        meta = names.get(fips, {"abbr": None, "name": fips})
-        rec = acs.get("0400000US" + fips, {})
-        econ = economy(rec, gdp_profile(bea["states"].get(fips), bea["year"]))
-        states.append(
-            {
-                "fips": fips,
-                "abbr": meta["abbr"],
-                "name": meta["name"],
-                **econ,
-                "growth": growth.state(fips),
-                "growth_years": growth.years,
-                "ranks": {},
-                "label": label_anchor(grid, owner, i, meta["name"]),
-                "land": land_shares(world, i),
-                "energy": dict(energy.get(meta["abbr"]) or energy[""]) if energy is not None else None,
-            }
-        )
-    for y in YIELDS:
-        key = y["key"]
-        ranked = sorted((s for s in states if s["yields"][key] is not None), key=lambda s: -s["yields"][key])
-        for r, s in enumerate(ranked, 1):
+def rank_states(states: list[dict]) -> None:
+    """ranks[key]: 1 = größter Wert unter allen Ländern, null bei fehlendem Ertrag; Gleichstand nach Einwohnern."""
+    for s in states:
+        s["ranks"] = {}
+    for key in (y["key"] for y in yield_defs(False)):
+        have = sorted((s for s in states if s["yields"][key] is not None),
+                      key=lambda s: (-s["yields"][key], -(s["population"] or 0)))
+        for r, s in enumerate(have, 1):
             s["ranks"][key] = r
         for s in states:
             s["ranks"].setdefault(key, None)
+
+
+def build() -> None:
+    world = load_interim("_world")
+    gisco = load_interim("gisco_nuts")
+    stats = load_interim_payload("nuts_stats")["data"]
+    regions, years = stats["regions"], stats["years"]
+    grid = HexGrid(**world["grid"])
+    owner = world["owner"]
+    names = {s["fips"]: s["name"] for s in gisco["states"]}
+    abbr = dict(zip(world["states"], world["state_abbr"]))
+
+    energy = energy_by_state()
+    if energy is None:
+        print("    resources.json nicht gebaut: energy bleibt null")
+    states = []
+    for i, fips in enumerate(world["states"]):
+        name = names.get(fips, fips)
+        states.append(
+            {
+                "fips": fips,
+                "abbr": abbr[fips],
+                "name": name,
+                **economy(regions[fips], None, years, None),  # keine BA-Quelle: sv_* null, Science/Culture aus Eurostat
+                "ranks": {},
+                "label": label_anchor(grid, owner, i, name),
+                "land": land_shares(world, i),
+                "energy": dict(energy.get(abbr[fips]) or energy[""]) if energy is not None else None,
+            }
+        )
+    rank_states(states)
     write_web("states.json", states)
     no_label = [s["abbr"] for s in states if not s["label"]]
-    print(f"    {len(states)} states" + (f"; no hexes (no label anchor): {', '.join(no_label)}" if no_label else ""))
-
+    print(f"    {len(states)} Länder" + (f"; ohne Hex (kein Anker): {', '.join(no_label)}" if no_label else ""))
