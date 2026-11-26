@@ -82,6 +82,35 @@ brought the sections it touched to the built files. P11 reconciles the remaining
   place match (`cities`, P5b), the relief calibration points (`world`, P3d), the power-plant `vintage` (`resources`, P8b),
   a NOTE per lens dropped because its source is missing (`lenses`, P6a).
 
+## Profile (`pipeline/core/profile.py`)
+
+The profile is the source of every area-dependent value; this table is its reference (00-uebersicht §5.1 is superseded
+where it differs, see the orchestrator's addendum there). Values of `de` as built in P10d; derived values in brackets.
+
+| Field | `de` | Meaning |
+|---|---|---|
+| `id`, `country`, `nuts_version` | `"de"`, `"DE"`, 2024 | profile id, NUTS country prefix (`in_area`), NUTS version |
+| `radius_km` | 8.0 | hex radius R (world.json `grid.radius`) |
+| `margin_factor` | 20.0 | map margin = factor · R (`margin_km` 160) |
+| `grid_anchor_km` | (3871.6162664362396, 3710.094456892732) | projection-plane point (km, y up) of an even-row hex centre; the hex grid snaps to it (P10d, see world.json) |
+| `projection`, `projection_epsg`, `projection_params` | `"laea"`, 3035, ETRS89-LAEA | the map plane (`MapProjection`) |
+| `bbox_lonlat` | (2.0, 45.0, 19.0, 57.0) | source window: every raster/vector source is cut to it |
+| `country_bbox_lonlat` | (5.866, 47.270, 15.042, 55.059) | outermost points of the country (Selfkant, Haldenwanger Eck, Neißeaue, List auf Sylt); with the margin they give the WorldCover fetch window (`sources/worldcover.window`); `None` = `bbox_lonlat` (P10d, was `COUNTRY_BBOX` in code) |
+| `gisco_scale` | `"03M"` | GISCO scale of the Land, county and foreign outlines (1:3 Mio.; P10c) |
+| `etopo_stride`, `coast_depth_m`, `relief`, `urban_min_pct`, `river_max_rank` | 1, −20.0, `Relief(...)`, 20, 10 | relief and water rules of world.json (calibrated by P3d) |
+| `capital` | `"DE001MC"` | city id of the national capital (`capital: true`) |
+| `state_capitals` | 16 × (NUTS 3, town) | the Landeshauptstädte, checked against eurostat_lau; cities.json `state_capital` (P10d) |
+| `plant_min_mw` | hydro 100, coal 500, gas 500, oil 500, pumped_storage 300 | single-plant thresholds (MW) |
+| `cluster_min_base_mw` | wind 800, solar 900, wind_offshore 1000, battery 400, geothermal 100, biomass 500 | bundle thresholds at R = 25 km (`cluster_min_mw` = base · (R/25)²: 82, 92, 102, 41, 10, 51) |
+| `cluster_state_min_mw` | wind 1000, solar 1000 | a Land with at least this much power with coordinates of the type should show a symbol of it (resources check WARN; P10d) |
+| `airport_classes` | L 10 Mio., M 2 Mio., S 200,000, N 1 | airport classes by passengers |
+| `county_banners`, `lenses` | true, 22 lens ids | city mode (metros + county banners), active lenses |
+| `disabled`, `disabled_sources` | 8 modules, 26 US sources | switched-off modules and sources |
+| `terms`, `art`, `web` | see world.json `profile` | the part the browser reads (`web_dict()`; `web.port_tiers_t` [30 Mio., 5 Mio.] t) |
+| `calibration_relief`, `calibration_urban`, `lowland_states` | 6 points, 5 cities, 6 Länder | check points of `world.check()` |
+
+Removed in P10d: `offshore_reach_km` and the property `offshore_rings` (unused since P8b).
+
 ## world.json
 
 Built by P3c, calibrated by P3d; grid position anchored by P10d.
