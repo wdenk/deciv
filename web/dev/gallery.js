@@ -90,12 +90,16 @@ function hexPathAt(ctx, grid, i, f = 1) {
   ctx.closePath();
 }
 
+let realProfile = null; // set by loadProfile() before any section is drawn
+
 // A world.json-shaped object for prepareWorld(). cell(c, r) → {owner, water, relief, cover, elev, pct: {..}}.
 function synthWorld(cols, rows, cell, { rivers = [], states = 2 } = {}) {
   const n = cols * rows;
   const W = Math.sqrt(3) * R, H = 1.5 * R;
   const keys = ["forest", "crop", "pasture", "grass", "shrub", "wetland", "developed"];
   const world = {
+    // the real map's profile block (loadProfile), so the layers model and the city art see the same limits as the app
+    profile: realProfile,
     version: 2, grid: { radius: R, cols, rows }, width: cols * W + W / 2, height: (rows - 1) * H + 2 * R, margin: 0,
     owner: new Array(n), county: new Array(n).fill(-1), elev: new Array(n), water: new Array(n), relief: new Array(n),
     cover: new Array(n), pct: Object.fromEntries(keys.map((k) => [k, new Array(n).fill(0)])),
@@ -688,7 +692,8 @@ async function loadProfile() {
   const r = await fetch("../data/world.json");
   if (!r.ok) throw new Error(`data/world.json: HTTP ${r.status}`);
   const world = await r.json();
-  setActiveProfile(requireProfile(world));
+  realProfile = requireProfile(world);
+  setActiveProfile(realProfile);
 }
 
 async function renderAll() {

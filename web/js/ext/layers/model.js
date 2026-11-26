@@ -75,7 +75,9 @@ export const SITE_RULES = {
 
 export function createModel(w) {
   // port tier limits in t, [big, medium]: world.json profile.web.port_tiers_t, checked by world.js requireProfile
-  const tiersT = w.profile.web.port_tiers_t;
+  // (w.profile is null for a world built without a profile block, e.g. the art gallery's synthetic ones)
+  const tiersT = w.profile?.web?.port_tiers_t;
+  if (!tiersT) throw new Error(t("loading.noProfile"));
   const m = {
     w, version: 0, data: {},
     net: null, ports: [], airports: [], installations: [], ranges: [], parks: [], wonders: [], routes: [],

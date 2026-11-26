@@ -8,6 +8,7 @@ import { Camera, cameraLimits } from "../js/camera.js";
 import { onPlateau, inGreatBasin, pivotCountry, geoTable } from "../js/render/art/terrain.js";
 import { minimapSize } from "../js/ui/minimap.js";
 import { toggleSpec, layersFor } from "../js/ext/layers/index.js";
+import { createModel } from "../js/ext/layers/model.js";
 
 // Start values of P10b (= the constants the JS had before), the calibrated ones are in world.json.
 const PROFILE_CITY = {
@@ -275,4 +276,12 @@ test("Spill prüft den Rang (rankPop), nicht die nackte Einwohnerzahl", () => {
   assert.equal(metroSpill(w, { ...PROFILE_CITY, landkreis_weight: 0.2 }).size, 0);
   const w2 = { ...w, cityByCell: new Map([[0, { id: "M", cell: 0, population: 2e6, county_kind: null, footprint: [0, 1, 2] }]]) };
   assert.equal(metroSpill(w2, PROFILE_CITY).size, 2);
+});
+
+test("createModel liest die Hafenstufen aus w.profile und meldet ein fehlendes Profil mit Klartext (Galerie, Abnahmebefund 1)", () => {
+  // Die Galerie baut künstliche Welten; ohne Profil im Weltobjekt gab es einen TypeError statt einer Meldung.
+  assert.throws(() => createModel({ profile: null }), (e) => !(e instanceof TypeError) && /Profilblock/.test(e.message));
+  assert.throws(() => createModel({ profile: { web: {} } }), (e) => !(e instanceof TypeError) && /Profilblock/.test(e.message));
+  const m = createModel({ profile: DE });
+  assert.deepEqual(m.ports, []);
 });
