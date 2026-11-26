@@ -51,6 +51,7 @@ class GiscoNutsTest(RawDirCase):
         self.assertEqual(c["name"], "Stuttgart, Stadtkreis")
         self.assertEqual(d["nuts_version"], 2024)
         self.assertEqual(d["vintage"], f"GISCO NUTS 2024, {gisco_nuts.scale_label()}")
+        self.assertEqual(d["scale"], gisco_nuts.scale_label())  # P10d: die Linsen-Notiz nennt den Maßstab der Daten
         self.assertEqual(d["_files"], [gisco_nuts.files()[1], gisco_nuts.files()[3]])
 
     def test_centroid_uses_largest_ring(self):

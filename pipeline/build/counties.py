@@ -306,7 +306,8 @@ def check(web_dir) -> list[tuple[str, str]]:
     if not bad:
         out.append(("PASS", f"quality: {len(q)} Kreise je einmal, raster_ratio, coverage und own_hex plausibel"
                             + (" (coverage gleich lenses.json)" if lens_cov else "")))
-    # Kreise mit eigenem Hex, deren Kartenzelle zu einem anderen Kreis gehört (grobe Kreisgrenzen)
+    # Kreise mit eigenem Hex, deren Kartenzelle (Hex am Kreismittelpunkt) mehrheitlich zu einem anderen Kreis gehört:
+    # Mittelpunkt nahe der Kreisgrenze oder, bei einem Landkreis um eine kreisfreie Stadt, in der Stadt
     wpath = web_dir / "world.json"
     if wpath.exists() and "cell" in cols:
         world = json.loads(wpath.read_text(encoding="utf-8"))
@@ -317,5 +318,6 @@ def check(web_dir) -> list[tuple[str, str]]:
                and cell_county[r[cols.index("cell")]] != idx.get(g)]
         if off:
             out.append(("NOTE", f"{len(off)} Kreis{'e' if len(off) != 1 else ''} mit eigenem Hex, deren Kartenzelle (cell) "
-                                f"im Nachbarkreis liegt (grobe Kreisgrenzen): {', '.join(off)}"))
+                                f"im Nachbarkreis liegt (Hex am Kreismittelpunkt gehört mehrheitlich zum Nachbarkreis, etwa beim "
+                                f"Landkreis um eine kreisfreie Stadt): {', '.join(off)}"))
     return out

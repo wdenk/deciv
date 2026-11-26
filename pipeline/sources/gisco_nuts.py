@@ -95,6 +95,7 @@ class GiscoNuts(Source):
             "vintage": f"GISCO NUTS {YEAR}, {scale_label()}",
             "_files": list(files().values()),
             "nuts_version": YEAR,
+            "scale": scale_label(),  # Bezeichnung des Maßstabs der Umrisse, für Notizen der Builder (P10d)
             "states": states,
             "counties": counties,
         }
